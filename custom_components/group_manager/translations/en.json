@@ -18,7 +18,7 @@
           "z2m_base_topic": "Zigbee2MQTT base topic"
         },
         "data_description": {
-          "z2m_base_topic": "The base topic of Zigbee2MQTT. Its groups come in on <base topic>/bridge/groups. The default is zigbee2mqtt."
+          "z2m_base_topic": "The base topic of Zigbee2MQTT. Group Manager reads the groups from the topic bridge/groups below it. The default is zigbee2mqtt."
         }
       }
     }

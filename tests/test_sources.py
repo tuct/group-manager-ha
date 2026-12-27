@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 import json
 from types import SimpleNamespace as NS
 
+import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.group_manager.index import GroupIndex
@@ -105,13 +107,31 @@ async def test_deconz_not_loaded(hass: HomeAssistant) -> None:
     assert snapshot(hass, DeconzSource()) == {"groups": [], "errors": []}
 
 
+@pytest.fixture
+def zha_loaded(hass: HomeAssistant) -> Iterator[None]:
+    """ZHA is set up; not loaded again after the test, so the teardown does not unload it."""
+    entry = MockConfigEntry(domain="zha", state=ConfigEntryState.LOADED)
+    entry.add_to_hass(hass)
+    yield
+    entry.mock_state(hass, ConfigEntryState.NOT_LOADED)
+
+
+async def test_zha_component_without_setup(hass: HomeAssistant) -> None:
+    """The zha component is loaded, but ZHA is not set up: no groups, no error."""
+    hass.config.components.add("zha")
+
+    def no_gateway(_hass):
+        raise ValueError("No gateway object exists")
+
+    assert snapshot(hass, ZhaSource(no_gateway)) == {"groups": [], "errors": []}
+
+
 def zha_proxy(groups: dict) -> object:
     return lambda _hass: NS(group_proxies=groups)
 
 
-async def test_zha(hass: HomeAssistant) -> None:
+async def test_zha(hass: HomeAssistant, zha_loaded: None) -> None:
     """A ZHA group: its group entity and the members' lights; an empty one gets a warning."""
-    hass.config.components.add("zha")
     entry, group_dev = add_device(hass, "zha", "Kitchen group", identifiers={("zha", "grp_2")})
     add_entity(hass, "zha", "light.kitchen_group", device=group_dev, entry=entry)
     members = []
@@ -141,9 +161,8 @@ async def test_zha(hass: HomeAssistant) -> None:
     assert data["Unused"]["entity_id"] is None
 
 
-async def test_native_group_with_other_members(hass: HomeAssistant) -> None:
+async def test_native_group_with_other_members(hass: HomeAssistant, zha_loaded: None) -> None:
     """A light group that also has a plug says so; two endpoints of a lamp show it once."""
-    hass.config.components.add("zha")
     entry, group_dev = add_device(hass, "zha", "Desk group", identifiers={("zha", "grp_4")})
     add_entity(hass, "zha", "light.desk_group", device=group_dev, entry=entry)
     _, lamp = add_device(hass, "zha", "Lamp", connections={("zigbee", "00:0d:01")})

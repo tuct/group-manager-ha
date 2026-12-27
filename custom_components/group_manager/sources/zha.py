@@ -44,7 +44,8 @@ class ZhaSource(StaticSource):
     @callback
     def groups(self, hass: HomeAssistant) -> list[Group]:
         """The groups of ZHA's gateway, one per group entity."""
-        if ZHA_DOMAIN not in hass.config.components:
+        # not hass.config.components: the zha component can be there with no ZHA set up
+        if not hass.config_entries.async_loaded_entries(ZHA_DOMAIN):
             return []
         devices = dr.async_get(hass)
         groups = []
