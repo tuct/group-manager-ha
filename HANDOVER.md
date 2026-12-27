@@ -1,0 +1,108 @@
+# Handover: Group Manager 0.1.0
+
+Status on 2026-12-27. For the next person or session that works on this repo.
+
+## State
+
+- One local commit on `main` (`2e2daad`, "Group Manager 0.1.0: all light and switch groups on one page").
+- **There is no GitHub repo yet.** The name `tuct/group-manager-ha` is confirmed by the owner. Do not create or push the repo until the owner says so.
+- It is not tested on a real Home Assistant installation. Say "not tested on hardware" until the owner reports a run.
+- The owner's setup: deCONZ (most Zigbee groups), IKEA Matter-over-Thread devices, Group helpers. ZHA and Zigbee2MQTT are supported but are not in their setup.
+
+## What it does
+
+A sidebar page **Groups** (administrators only) shows every light and switch group:
+
+- the members, each with its protocol (Zigbee, Matter, MQTT, ...);
+- the source (HA group, YAML group, deCONZ, ZHA, Zigbee2MQTT, Matter Binding Helper);
+- the mechanism: **At once** (native multicast, one message) or **One by one** (one command per member, the "popcorn" effect);
+- **Mixed** when the members use different protocols.
+
+Group helpers can be made, changed, renamed and deleted on the page. Native groups are read-only, with a link to where they are edited.
+
+## Structure
+
+The structure is copied from `room-climate-ha`: a plain web component with no build step, `panel_custom`, WebSocket commands, pytest-homeassistant-custom-component and node tests.
+
+| File | What |
+|---|---|
+| `custom_components/group_manager/__init__.py` | Setup: builds the `GroupIndex` with the six sources, starts it after HA has started, registers the panel |
+| `model.py` | `Group` and `Member` dataclasses; `member_protocol()` maps an entity to its protocol (zha/deconz and MQTT devices with the `zigbee2mqtt_` identifier map to `zigbee`, matter to `matter`) |
+| `sources/__init__.py` | The `Source` protocol, `StaticSource`, and `device_groups()`, shared by ZHA and Zigbee2MQTT (one Group for each group entity on the group's device) |
+| `sources/helper.py` | Group helpers: config entries of domain `group`, `options["group_type"]` light/switch, members from `options["entities"]` |
+| `sources/yaml_group.py` | YAML groups: states with an `entity_id` attribute on platform `group` with no config entry. Skips Group helpers and entities of other sources |
+| `sources/deconz.py` | `entry.runtime_data.api.groups`. Group entity unique id `<bridgeid>-<deconz_id>`; member lights by `light.unique_id`, as a light or (plugs) a switch |
+| `sources/zha.py` | `zha.helpers.get_zha_gateway_proxy(hass).group_proxies`; members by the device registry connection `("zigbee", ieee)` |
+| `sources/z2m.py` | Subscribes to the retained `<base>/bridge/groups`. Group device identifier `("mqtt", "zigbee2mqtt_1221051039810110150109113116116_<id>")`, members `("mqtt", "zigbee2mqtt_<ieee>")` |
+| `sources/matter_helper.py` | Entities with the attribute `matter_group_id` (Matter Binding Helper). Panel path `/matter-binding-helper-panel` |
+| `index.py` | `GroupIndex`: asks every source, catches errors for each source (shown as `errors`), and follows changes with a 1 s debounce. It listens to registry events, member changes (the `entity_id` attribute), `SIGNAL_CONFIG_ENTRY_CHANGED` and source events |
+| `helpers_flow.py` | Create, update and delete Group helpers through the core flows. Checks: domain, members exist, no duplicates, no group inside itself (at any depth). A rename sets the entry title and reloads, because the group entity takes its name from the title |
+| `websocket.py` | `group_manager/groups` (a subscription: the full snapshot now and after each change); `group_manager/helper/create`, `update` and `delete` |
+| `config_flow.py` | One entry. The option is the Zigbee2MQTT base topic (default `zigbee2mqtt`) |
+| `panel.py` | Copied from room-climate-ha without the dashboard cards. URL `/group-manager`, static `/group_manager_static`, version and hash cache key, 60 s grace on reload |
+| `frontend/group-manager-panel.js` | The panel: filters, sections by area or source, group cards, member chips, the edit dialog with a member picker (uses `hass.entities`, `hass.devices`, `hass.areas`) |
+
+## Differences from the plan
+
+- `group_manager/groups` is one subscription command. The plan had a separate `subscribe` command.
+- The minimum in `hacs.json` is **2026.10.0**, not 2026.11.0. The reason: the tests can only run on 2026.10.4 (refer to Tests).
+- Device lookups use `device_registry.async_get_devices(...)`. HA 2026.10 deprecates `async_get_device(identifiers=..., connections=...)`; it breaks in 2027.8.
+
+## Tests
+
+| What | Command | Result on 2026-12-27 |
+|---|---|---|
+| Backend | `pytest -q -p no:cacheprovider` | 21 passed, HA 2026.10.4 |
+| Panel | `node --test tests/frontend_panel.mjs` | 8 passed |
+| Lint | `ruff check .` and `ruff format --check .` | clean |
+
+**On Windows:** HA does not support Windows. Use a Python 3.14.8 venv from uv and a POSIX shim on `PYTHONPATH`. The memory note `ha-tests-on-windows` has the details. The session's copies (`gm-venv`, `gm-shim` in the scratchpad) can be gone; build them again:
+
+1. Run `uv venv -p 3.14.8 <venv>`.
+2. Run `uv pip install -p <venv>/Scripts/python.exe -r requirements_test.txt`.
+3. Make the shim: `fcntl.py` and `resource.py` stubs, and a `sitecustomize.py` that fixes `socket.socketpair` and registers a stub `bluetooth_adapters.systems.linux.LinuxAdapters`. That class needs `adapters` as a **class** attribute.
+4. Run `PYTHONPATH=<shim> <venv>/Scripts/python.exe -m pytest -q -p no:cacheprovider`.
+
+Node is not installed. Run the panel tests with `uvx --from nodejs-wheel-binaries python -c "import nodejs_wheel,sys; sys.exit(nodejs_wheel.node(sys.argv[1:]))" --test tests/frontend_panel.mjs`.
+
+**HA 2026.12:** the newest test plugin (0.13.375) pins HA 2026.10.4. HA 2026.12.3 does not run under it, also with `uv --override`: 2026.12 aliases `httpx` to `httpx2`, and the plugin imports the removed `logger._clear_logger_overwrites`. On 2026.12.3, only these checks were possible:
+- every module imports;
+- the core APIs the code uses exist (group flow steps and option keys, `group_proxies`, the deCONZ unique id format, `async_get_devices`, the config entry signal).
+
+Run the full tests on 2026.12 when a newer plugin is on PyPI.
+
+**Stubs:** deCONZ and ZHA are not installed in the test venv (no `pydeconz`, no `zha`). Their tests use `SimpleNamespace` stubs that copy the core data shapes. The deCONZ test sets the stub entry back to `NOT_LOADED` before teardown. Otherwise HA tries to unload it and imports `pydeconz`.
+
+## Known gaps and risks
+
+- **No real run yet.** The deCONZ, ZHA and Zigbee2MQTT adapters rest on the HA core source code, not on a live system. Expect fixes after the first run on the owner's system.
+- deCONZ: groups with no lights are skipped, as the deCONZ integration skips them. Light groups only; deCONZ has no switch groups.
+- ZHA and Zigbee2MQTT: a group with no entity is shown once, with the warning `no_entity`, in the domain its members have (default light).
+- Zigbee2MQTT: the link to its frontend is missing (the ingress URL is not known). The card says "Edit in the Zigbee2MQTT frontend" with no link.
+- The **Mixed** flag ignores members of the protocol `group` (nested groups).
+- The member picker shows only entities that have a state. Its protocol comes from `hass.entities[...].platform`; an MQTT entity shows "MQTT" even when it is a Zigbee2MQTT device (the panel does not read device identifiers).
+- Only `light` and `switch`. Old-style `group.*` entities and cover, fan and valve groups are not shown.
+- `images/overview.png` and `images/edit-group.png` show **example data** from a fake `hass` in headless Edge, not a real installation. Replace them after the first real run.
+
+## Next steps
+
+In this order:
+
+1. **Owner decision:** create the public repo `tuct/group-manager-ha` and push. HACS needs it to install the integration.
+2. The owner installs it through HACS (custom repository) and reports. Do not connect to or test on the owner's HA yourself.
+3. Fix what the first run shows. Then take real screenshots, ideally with `scripts/screenshots.py` from room-climate-ha, adapted.
+4. Copy the Starlight `site/` folder and `pages.yml` from room-climate-ha, with a new `site/config.json`.
+5. Release 0.1.0: a git tag and a GitHub release. Add a card to `tuct.github.io` (the `index.html` of the repo `tuct/tuct.github.io`).
+6. v2 ideas from the plan:
+   - Suggestions, for example "these lights are all on ZHA: make a native group". The `zha/group/add` and `zha/group/members/add` commands exist.
+   - Edit native ZHA and Zigbee2MQTT groups on the page.
+   - Matter groupcast when HA supports it (OpenHomeFoundation roadmap #216).
+   - Hue groups (`is_hue_group`), and cover, fan and valve groups.
+
+## Rules from the owner
+
+- Write READMEs and user docs in ASD-STE100 (Simplified Technical English).
+- Do not commit secrets, tokens or photo EXIF data.
+- The owner merges PRs and decides about pushes. Ask before an outward action.
+- Do not poll CI in long foreground waits. The owner watches CI.
+- Plan: `C:\Users\tobis\.claude\plans\hazy-tickling-nautilus-of-7c4c7e74-544c-42c1-8f5b-b103537e54dd.md`.
