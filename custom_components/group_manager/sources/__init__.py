@@ -18,6 +18,10 @@ from ..model import Group, area_of, device_entities, make_member
 
 # a native group with no entity in Home Assistant (ZHA makes none for an empty group)
 WARNING_NO_ENTITY = "no_entity"
+# the group can control other devices than the members shown: a device has no entity
+# in the group's domain, or more than one. The panel then does not suggest the group
+# in place of its members.
+WARNING_OTHER_MEMBERS = "other_members"
 
 
 class Source(Protocol):
@@ -54,17 +58,21 @@ def device_groups(
     key: str,
     name: str,
     group_device_id: str | None,
-    member_devices: list[dr.DeviceEntry | None],
+    member_devices: list[dr.DeviceEntry],
+    member_count: int,
     edit_url: str | None = None,
 ) -> list[Group]:
     """A native group whose entities sit on a device of its own (ZHA, Zigbee2MQTT).
 
     One Group per light or switch entity on the group's device, with the
     members' entities of the same domain. With no such entity, one Group with
-    the warning no_entity, in the domain the members have.
+    the warning no_entity, in the domain the members have. member_count is the
+    number of members the group has in its own integration; when the entities
+    found do not match it one to one, the group gets the warning other_members.
     """
     registry = er.async_get(hass)
-    devices = [d for d in member_devices if d is not None]
+    # a device can be a member with more than one endpoint
+    devices = list({d.id: d for d in member_devices}.values())
 
     def members(domain: str) -> list:
         return [
@@ -92,6 +100,9 @@ def device_groups(
     groups = []
     for entity_id in entity_ids:
         domain = entity_id.split(".", 1)[0]
+        exact = len(devices) == member_count and all(
+            len(device_entities(hass, d.id, (domain,))) == 1 for d in devices
+        )
         groups.append(
             Group(
                 id=f"{source}:{key}:{domain}",
@@ -99,6 +110,7 @@ def device_groups(
                 entity_id=entity_id,
                 area_id=area_of(hass, registry.async_get(entity_id)),
                 members=members(domain),
+                warnings=[] if exact else [WARNING_OTHER_MEMBERS],
                 **base,
             )
         )

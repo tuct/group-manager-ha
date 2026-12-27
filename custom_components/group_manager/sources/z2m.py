@@ -94,5 +94,6 @@ class Z2mSource:
                         identifiers={(MQTT_DOMAIN, f"{Z2M_ID_PREFIX}{m.get('ieee_address')}")}
                     )[:1]
                 ],
+                member_count=len(data.get("members", [])),
             )
         return groups

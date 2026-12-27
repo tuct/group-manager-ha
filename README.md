@@ -5,9 +5,9 @@
 # Group Manager
 
 **All light and switch groups in Home Assistant on one page.**
-See the members of each group, the protocol of each member, and how the group switches them.
+See how many commands each group needs, and make slow groups faster.
 
-<img src="https://raw.githubusercontent.com/tuct/group-manager-ha/main/images/overview.png?v=0.1.0" width="720" alt="The Groups page with example groups by area: a Matter Binding Helper group, a Home Assistant group with Zigbee and Matter members marked Mixed, a deCONZ group marked At once, a switch group, and a ZHA group with no entity">
+<img src="https://raw.githubusercontent.com/tuct/group-manager-ha/main/images/overview.png?v=0.1.0" width="720" alt="The Groups page with example data. The list shows native, hybrid and software groups by area. The Kitchen group is selected: it needs 4 commands and can need 2 with the native group Kitchen counter">
 
 **Status: 0.1.0, the first version.** It shows the groups and makes and changes Group helpers.
 It is not tested on a real Home Assistant installation yet.
@@ -26,12 +26,15 @@ Home Assistant has groups, but they are in many places:
 - deCONZ, ZHA and Zigbee2MQTT keep their own Zigbee groups, each in their own page.
 - Home Assistant has no Matter groups yet.
 
-A group also switches its members in one of two ways:
+A group also switches its members in one of three ways:
 
-- **At once**: a native Zigbee group sends one message on the network. All members switch at the same moment.
-- **One by one**: a Home Assistant group sends one command to each member. On Zigbee and Thread, the members can switch one after another. This is the "popcorn" effect.
+| Kind | How it switches | Commands |
+|---|---|---|
+| **Native** | The devices know the group. All members switch at once. | One |
+| **Hybrid** | A Home Assistant group contains a native group. | One for each native group, and one for each other member |
+| **Software** | Home Assistant sends a command to each member. The members can switch unevenly. | One for each member |
 
-Group Manager shows all groups together, with the way each group switches.
+Group Manager shows all groups together, with the kind and the number of commands. It also shows which groups can need fewer commands.
 
 ## What it shows
 
@@ -47,11 +50,12 @@ Group Manager shows all groups together, with the way each group switches.
 For each group, the page shows:
 
 - The name, the state and a toggle.
-- The source and the way it switches: **At once** or **One by one**.
-- The members, with their state and protocol. A click on a member opens its details.
-- **Mixed** when the members use different protocols. Such a group cannot be one native group.
+- The kind and the number of commands, for example **Software · 4 commands**.
+- The source and the protocols of the members.
+- The members, with their state and protocol. Select a member to open its details.
+- **Can be hybrid** or **Can be native**, when the group can need fewer commands.
 
-<img src="https://raw.githubusercontent.com/tuct/group-manager-ha/main/images/edit-group.png?v=0.1.0" width="560" alt="The Edit group dialog: the name, a member list with search and check boxes, Hide the members, and On only when all members are on">
+<img src="https://raw.githubusercontent.com/tuct/group-manager-ha/main/images/edit-group.png?v=0.1.0" width="560" alt="The Edit group form with example data: the name, the member list with search and check boxes, the number of commands, and the options Hide the members and On only when all members are on">
 
 ## Requirements
 
@@ -72,28 +76,45 @@ The page **Groups** appears in the sidebar. Only administrators see it.
 
 ## Use
 
-### Make a group
+### Create a group
 
-1. Select **New group**.
+1. Select **Create group**.
 2. Type a name.
 3. Select **Light group** or **Switch group**.
 4. Select the members. Use the search field to find them.
 5. Optional: select **Hide the members** or **On only when all members are on**.
 6. Select **Create**.
 
+The form shows the number of commands while you select the members. A native group counts as one member.
+
 Group Manager makes a normal Group helper. It is the same helper as the one from *Settings > Helpers*.
 
 ### Change or delete a group
 
-1. Find the group on the page.
-2. Select **Edit** or **Delete**. These buttons are on Group helpers only.
+1. Select the group in the list.
+2. Select **Edit group** or **Delete**. These buttons are on Group helpers only.
 
 For a native group, select **Edit in …**. This opens the page where you change that group.
 
-### Find groups that switch one by one
+### Make a group faster
 
-1. Select **Only one by one**.
-2. Look at the members of each group. When all members are Zigbee devices on one coordinator, a native Zigbee group switches them at once.
+1. Select **Can be faster**. The list shows the groups that can need fewer commands.
+2. Select a group.
+3. Read the hint.
+4. If the hint shows a **Use …** button, select it. The native group replaces its members in your group.
+5. If the hint tells you to create a native group, create it in deCONZ, ZHA or Zigbee2MQTT. Then add it to your group.
+
+To go back after step 4, select **Undo** in the message.
+
+Group Manager gives a hint only in these conditions:
+
+- The members are on the same Zigbee network.
+- The native group contains no other devices.
+
+There is no hint for these groups:
+
+- Groups with only Matter members. Home Assistant has no native Matter groups yet.
+- Groups of switches on deCONZ. deCONZ has groups for lights only.
 
 ## Options
 

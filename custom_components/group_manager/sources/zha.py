@@ -63,6 +63,7 @@ class ZhaSource(StaticSource):
                         connections={(ZIGBEE_CONNECTION, str(m.device.ieee))}
                     )[:1]
                 ],
+                member_count=len(proxy.group.members),
                 edit_url=f"/config/zha/group/{group_id}",
             )
         return groups

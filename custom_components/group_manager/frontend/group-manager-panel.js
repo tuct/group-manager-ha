@@ -1,7 +1,9 @@
-// Group Manager sidebar panel: every light and switch group, its members and
-// how it switches them. Plain web component, no build step; the groups come
-// from the integration's WebSocket commands (group_manager/*), admins only.
-// Live states come from the hass object.
+// Group Manager sidebar panel: every light and switch group, how many commands
+// it needs, and how it can need fewer. Plain web component, no build step; the
+// groups come from the integration's WebSocket commands (group_manager/*),
+// admins only. Live states and the entity registry come from the hass object.
+//
+// The look and the words follow contributors.home-assistant.io/design.
 
 // The version this code was loaded as (panel.py adds ?v=<version>). After an
 // update the old code keeps running until the page is reloaded; it says so.
@@ -10,19 +12,18 @@ const versionOf = (v) => String(v).replace(/-[0-9a-f]{10}$/, "");
 
 const ICONS = {
   menu: "M3,6H21V8H3V6M3,11H21V13H3V11M3,16H21V18H3V16Z",
+  back: "M20,11V13H8L13.5,18.5L12.08,19.92L4.16,12L12.08,4.08L13.5,5.5L8,11H20Z",
   plus: "M19,13H13V19H11V13H5V11H11V5H13V11H19V13Z",
-  pencil:
-    "M20.71,7.04C21.1,6.65 21.1,6 20.71,5.63L18.37,3.29C18,2.9 17.35,2.9 16.96,3.29L15.12,5.12L18.87,8.87M3,17.25V21H6.75L17.81,9.93L14.06,6.18L3,17.25Z",
-  delete: "M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z",
-  open: "M14,3V5H17.59L7.76,14.83L9.17,16.24L19,6.41V10H21V3M19,19H5V5H12V3H5C3.89,3 3,3.9 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19V12H19V19Z",
-  close:
-    "M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z",
+  info: "M11,9H13V7H11M12,20C7.59,20 4,16.41 4,12C4,7.59 7.59,4 12,4C16.41,4 20,7.59 20,12C20,16.41 16.41,20 12,20M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M11,17H13V11H11V17Z",
+  warning: "M12,2L1,21H23M12,6L19.53,19H4.47M11,10V14H13V10M11,16V18H13V16",
+  error:
+    "M11,15H13V17H11V15M11,7H13V13H11V7M12,2C6.47,2 2,6.5 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M12,20A8,8 0 0,1 4,12A8,8 0 0,1 12,4A8,8 0 0,1 20,12A8,8 0 0,1 12,20Z",
   bulbs:
     "M12,2A7,7 0 0,0 5,9C5,11.38 6.19,13.47 8,14.74V17A1,1 0 0,0 9,18H15A1,1 0 0,0 16,17V14.74C17.81,13.47 19,11.38 19,9A7,7 0 0,0 12,2M9,21A1,1 0 0,0 10,22H14A1,1 0 0,0 15,21V20H9V21Z",
 };
 
 const SOURCES = {
-  helper: { label: "HA group", where: "" },
+  helper: { label: "Home Assistant group", where: "" },
   yaml_group: { label: "YAML group", where: "configuration.yaml" },
   deconz: { label: "deCONZ", where: "deCONZ (Phoscon)" },
   zha: { label: "ZHA", where: "ZHA" },
@@ -32,29 +33,30 @@ const SOURCES = {
 
 const PROTOCOLS = { zigbee: "Zigbee", matter: "Matter", group: "Group", unknown: "Unknown", mqtt: "MQTT", esphome: "ESPHome", hue: "Hue" };
 
-const MECHANISMS = {
-  native_multicast: {
-    label: "At once",
-    cls: "ok",
-    tip: "A native group: one message on the network, so all members switch at the same moment.",
-  },
-  per_member: {
-    label: "One by one",
-    cls: "warn",
-    tip: "Home Assistant sends one command to each member. On Zigbee and Thread the members can switch one after another (the popcorn effect).",
-  },
+// How a group switches its members. A native group is known to the devices
+// themselves; a software group is Home Assistant sending a command to each
+// member; a hybrid group is a software group with a native group in it.
+const KINDS = {
+  native: { label: "Native", text: "The devices know this group. One command switches all members at once." },
+  hybrid: { label: "Hybrid", text: "Each native group in this group needs only one command. Every other member gets its own command." },
+  software: { label: "Software", text: "Home Assistant sends a command to each member. The members can switch unevenly." },
 };
 
 const WARNINGS = {
-  no_entity: "This group has no entity in Home Assistant (for example, it has no members yet).",
+  no_entity: "This group has no entity in Home Assistant, for example because it has no members yet.",
+  other_members: "This group can also control devices or lights that are not listed here.",
 };
 
-// the members a Group helper can have: a platform's protocol, for the picker
-const PLATFORM_PROTOCOL = { zha: "zigbee", deconz: "zigbee", matter: "matter", group: "group" };
+// where a new native group is made, by the integration of its members
+const NETWORK_APPS = { deconz: "deCONZ (Phoscon)", zha: "ZHA", z2m: "Zigbee2MQTT" };
 
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const listed = (names) => names.join(", ").replace(/, ([^,]*)$/, names.length > 2 ? ", and $1" : " and $1");
 const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const icon = (path) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"></path></svg>`;
+const alertBox = (type, title, text, action = "") =>
+  `<div class="alert ${type}"${type === "error" ? ' role="alert"' : ""}>${icon(ICONS[type])}<div>${title ? `<div class="alert-title">${esc(title)}</div>` : ""}<div>${esc(text)}</div>${action}</div></div>`;
 
 class GroupManagerPanel extends HTMLElement {
   constructor() {
@@ -64,19 +66,25 @@ class GroupManagerPanel extends HTMLElement {
     this._error = null;
     this._unsub = null;
     this._subscribing = false;
-    this._filter = { search: "", source: "", domain: "", perMember: false, by: "area" };
-    this._dialog = null; // the open edit dialog: {mode, entryId, domain, name, entities, hide_members, all, search, error, saving}
-    this._confirm = null; // the group waiting for a delete confirmation
-    this._shown = ""; // the list as last rendered, so a state update without changes renders nothing
+    this._filter = { search: "", source: "", domain: "", kind: "", faster: false, by: "area" };
+    this._sel = null; // the id of the selected group; none: the first in the list
+    this._pending = null; // the id of a group just created, until it is in the data
+    this._open = false; // narrow screens show the list or the selected group
+    this._busy = false; // a swap is on its way
+    this._draft = null; // the open form: {mode, entryId, ownEntity, domain, name, entities, hide_members, all, search, order, saved, errName, errMembers, error, saving}
+    this._beforeUnload = (e) => {
+      if (this._dirty()) e.preventDefault();
+    };
   }
 
   set hass(hass) {
     this._hass = hass;
     if (!this._unsub && !this._subscribing) this._subscribe();
-    this._renderList();
+    this._renderLive();
   }
 
   set narrow(narrow) {
+    if (this._narrow === narrow) return;
     this._narrow = narrow;
     this._render();
   }
@@ -86,11 +94,13 @@ class GroupManagerPanel extends HTMLElement {
   }
 
   connectedCallback() {
+    window.addEventListener("beforeunload", this._beforeUnload);
     if (this._hass && !this._unsub && !this._subscribing) this._subscribe();
     this._render();
   }
 
   disconnectedCallback() {
+    window.removeEventListener("beforeunload", this._beforeUnload);
     if (this._unsub) {
       this._unsub.then((unsub) => unsub()).catch(() => {});
       this._unsub = null;
@@ -105,6 +115,8 @@ class GroupManagerPanel extends HTMLElement {
         (data) => {
           this._data = data;
           this._error = null;
+          this._busy = false;
+          if (this._pending && data.groups.some((g) => g.id === this._pending)) this._pending = null;
           this._render();
         },
         { type: "group_manager/groups" },
@@ -129,30 +141,190 @@ class GroupManagerPanel extends HTMLElement {
     return entityId ? this._hass?.states?.[entityId] : undefined;
   }
 
-  _filtered() {
-    const f = this._filter;
-    const q = f.search.trim().toLowerCase();
-    return (this._data?.groups || []).filter((g) => {
-      if (f.source && g.source !== f.source) return false;
-      if (f.domain && g.domain !== f.domain) return false;
-      if (f.perMember && g.mechanism !== "per_member") return false;
-      if (!q) return true;
-      const hay = [g.name, g.entity_id, this._areaName(g.area_id), ...g.members.flatMap((m) => [m.name, m.entity_id])]
-        .join(" ")
-        .toLowerCase();
-      return hay.includes(q);
-    });
+  _name(entityId) {
+    return this._state(entityId)?.attributes?.friendly_name || this._member(entityId)?.name || entityId;
   }
 
-  _sections(groups) {
-    const by = this._filter.by;
-    const sections = new Map();
-    for (const g of groups) {
-      const key = by === "source" ? SOURCES[g.source]?.label || g.source : this._areaName(g.area_id) || "No area";
-      if (!sections.has(key)) sections.set(key, []);
-      sections.get(key).push(g);
+  // the group that an entity is, if it is one on this page
+  _groupOf(entityId) {
+    this._index();
+    return this._groupsByEntity.get(entityId);
+  }
+
+  _member(entityId) {
+    this._index();
+    return this._membersByEntity.get(entityId);
+  }
+
+  _index() {
+    if (this._indexed === this._data && this._groupsByEntity) return;
+    this._indexed = this._data;
+    this._groupsByEntity = new Map();
+    this._membersByEntity = new Map();
+    for (const g of this._data?.groups || []) {
+      if (g.entity_id) this._groupsByEntity.set(g.entity_id, g);
+      for (const m of g.members) this._membersByEntity.set(m.entity_id, m);
     }
-    const last = by === "source" ? null : "No area";
+  }
+
+  _isNative(g) {
+    return g?.mechanism === "native_multicast";
+  }
+
+  // What an entity talks over, and the Zigbee network it is on. Only members of
+  // one network can be one native group.
+  _talks(entityId) {
+    const reg = this._hass?.entities?.[entityId];
+    const platform = reg?.platform;
+    const device = reg?.device_id ? this._hass?.devices?.[reg.device_id] : undefined;
+    const entry = device?.primary_config_entry || device?.config_entries?.[0] || "";
+    if (platform === "deconz" || platform === "zha") return { protocol: "zigbee", app: platform, network: `${platform}:${entry}` };
+    if (platform === "mqtt" && (device?.identifiers || []).some(([d, id]) => d === "mqtt" && String(id).startsWith("zigbee2mqtt_")))
+      return { protocol: "zigbee", app: "z2m", network: `z2m:${device.via_device_id || ""}` };
+    return { protocol: platform || this._member(entityId)?.protocol || "unknown", app: null, network: null };
+  }
+
+  // The commands these members need, the entities they end in, and whether a
+  // native group is among them, through groups in groups.
+  _walk(entityIds, seen = new Set()) {
+    const result = { commands: 0, leaves: new Set(), native: false };
+    for (const id of entityIds) {
+      const g = this._groupOf(id);
+      if (!g) {
+        result.commands += 1;
+        result.leaves.add(id);
+      } else if (this._isNative(g)) {
+        result.commands += 1;
+        result.native = true;
+        for (const m of g.members) result.leaves.add(m.entity_id);
+      } else if (!seen.has(id)) {
+        const inner = this._walk(
+          g.members.map((m) => m.entity_id),
+          new Set([...seen, id]),
+        );
+        result.commands += inner.commands;
+        result.native ||= inner.native;
+        for (const leaf of inner.leaves) result.leaves.add(leaf);
+      }
+    }
+    return result;
+  }
+
+  // Everything the page says about a set of members, for a group or for the form.
+  _facts(entityIds, domain, native = false) {
+    const walk = this._walk(entityIds);
+    const kind = native ? "native" : walk.native ? "hybrid" : "software";
+    const commands = native ? 1 : walk.commands;
+    const protocols = [...new Set([...walk.leaves].map((id) => this._talks(id).protocol))]
+      .map((p) => this._protocolLabel(p))
+      .sort((a, b) => a.localeCompare(b));
+    const advice = native ? null : this._advise(entityIds, domain, commands);
+    return {
+      kind,
+      commands,
+      protocols,
+      advice,
+      label: KINDS[kind].label + (entityIds.length ? ` · ${plural(commands, "command")}` : ""),
+      text: KINDS[kind].text + (native || advice ? "" : this._limit([...walk.leaves], domain)),
+    };
+  }
+
+  // Why a software group cannot need fewer commands, when there is a known reason.
+  _limit(leaves, domain) {
+    const talks = leaves.map((id) => this._talks(id));
+    if (talks.length > 1 && talks.every((t) => t.protocol === "matter")) return " Home Assistant has no native Matter groups yet.";
+    if (domain === "switch" && talks.length > 1 && talks.every((t) => t.app === "deconz")) return " deCONZ has no native groups for switches.";
+    return "";
+  }
+
+  // Fewer commands for these members: a native group that already has some of
+  // them, else members on one Zigbee network that can become a native group.
+  _advise(entityIds, domain, commands) {
+    const chosen = new Set(entityIds);
+    const ready = (this._data?.groups || [])
+      .filter(
+        (g) =>
+          this._isNative(g) &&
+          g.entity_id &&
+          g.domain === domain &&
+          !chosen.has(g.entity_id) &&
+          g.members.length > 1 &&
+          !(g.warnings || []).length &&
+          g.members.every((m) => chosen.has(m.entity_id)),
+      )
+      .sort((a, b) => b.members.length - a.members.length)[0];
+    let replaced;
+    let where = "";
+    if (ready) replaced = ready.members.map((m) => m.entity_id);
+    else {
+      const networks = new Map();
+      for (const id of chosen) {
+        const { app, network } = this._talks(id);
+        // a group entity on the network is not a device; deCONZ groups are light groups
+        if (!network || this._groupOf(id) || (app === "deconz" && domain !== "light")) continue;
+        if (!networks.has(network)) networks.set(network, { app, ids: [] });
+        networks.get(network).ids.push(id);
+      }
+      const best = [...networks.values()].sort((a, b) => b.ids.length - a.ids.length)[0];
+      if (!best || best.ids.length < 2) return null;
+      replaced = best.ids;
+      where = NETWORK_APPS[best.app];
+    }
+    const whole = replaced.length === chosen.size;
+    const names = listed(replaced.map((id) => this._name(id)));
+    return {
+      ready: ready || null,
+      whole,
+      replaced,
+      title: `Can be ${whole ? "native" : "hybrid"}: ${plural(commands - replaced.length + 1, "command")}`,
+      text: ready
+        ? whole
+          ? `The native group ${ready.name} has the same members. Use it in place of this group.`
+          : `The native group ${ready.name} already contains ${names}.`
+        : `Create a native group in ${where} with ${names}. Then use it ${whole ? "in place of this group" : "here in place of these members"}.`,
+    };
+  }
+
+  _factsOf(g) {
+    return this._facts(
+      g.members.map((m) => m.entity_id),
+      g.domain,
+      this._isNative(g),
+    );
+  }
+
+  // the groups that match every filter but "Can be faster", with their facts
+  _matching() {
+    const f = this._filter;
+    const q = f.search.trim().toLowerCase();
+    return (this._data?.groups || [])
+      .map((group) => ({ group, facts: this._factsOf(group) }))
+      .filter(({ group: g, facts }) => {
+        if (f.source && g.source !== f.source) return false;
+        if (f.domain && g.domain !== f.domain) return false;
+        if (f.kind && facts.kind !== f.kind) return false;
+        if (!q) return true;
+        return [g.name, g.entity_id, this._areaName(g.area_id), ...g.members.flatMap((m) => [m.name, this._name(m.entity_id), m.entity_id])]
+          .join(" ")
+          .toLowerCase()
+          .includes(q);
+      });
+  }
+
+  _filtered(matching = this._matching()) {
+    return this._filter.faster ? matching.filter(({ facts }) => facts.advice) : matching;
+  }
+
+  _sections(rows) {
+    const bySource = this._filter.by === "source";
+    const sections = new Map();
+    for (const row of rows) {
+      const g = row.group;
+      const key = bySource ? SOURCES[g.source]?.label || g.source : this._areaName(g.area_id) || "No area";
+      if (!sections.has(key)) sections.set(key, []);
+      sections.get(key).push(row);
+    }
+    const last = bySource ? null : "No area";
     return [...sections.entries()].sort(([a], [b]) => (a === last) - (b === last) || a.localeCompare(b));
   }
 
@@ -160,219 +332,296 @@ class GroupManagerPanel extends HTMLElement {
     return PROTOCOLS[protocol] || protocol;
   }
 
-  _pickerEntities(domain, search, selected) {
+  _current() {
+    const groups = this._data?.groups || [];
+    const found = groups.find((g) => g.id === this._sel);
+    if (found) return found;
+    if (this._sel && this._sel === this._pending) return null;
+    return this._sections(this._filtered())[0]?.[1][0].group || groups[0] || null;
+  }
+
+  // The entities a group of this domain can have: the ones in `first`, then native groups, then the rest.
+  _pickerEntities(domain, search, first) {
     const q = (search || "").trim().toLowerCase();
-    const chosen = new Set(selected);
-    const own = this._dialog?.ownEntity;
+    const top = new Set(first);
+    const own = this._draft?.ownEntity;
     return Object.values(this._hass?.states || {})
       .filter((s) => s.entity_id.startsWith(`${domain}.`) && s.entity_id !== own)
       .map((s) => {
         const reg = this._hass?.entities?.[s.entity_id];
         const device = reg?.device_id ? this._hass?.devices?.[reg.device_id] : undefined;
-        const areaId = reg?.area_id || device?.area_id;
+        const group = this._groupOf(s.entity_id);
+        const native = this._isNative(group);
         return {
           entity_id: s.entity_id,
           name: s.attributes.friendly_name || s.entity_id,
-          protocol: PLATFORM_PROTOCOL[reg?.platform] || reg?.platform || "unknown",
-          area: this._areaName(areaId),
-          chosen: chosen.has(s.entity_id),
+          type: native ? "Native group" : group ? "Group" : this._protocolLabel(this._talks(s.entity_id).protocol),
+          area: this._areaName(reg?.area_id || device?.area_id),
+          rank: top.has(s.entity_id) ? 0 : native ? 1 : 2,
         };
       })
       .filter((e) => !q || `${e.name} ${e.entity_id} ${e.area}`.toLowerCase().includes(q))
-      .sort((a, b) => b.chosen - a.chosen || a.name.localeCompare(b.name));
+      .sort((a, b) => a.rank - b.rank || a.name.localeCompare(b.name));
   }
 
   // ---- rendering ----
 
   _render() {
-    if (!this.shadowRoot) return;
-    if (!this.shadowRoot.querySelector(".content")) {
-      this.shadowRoot.innerHTML = `<style>${STYLE}</style>
-        <div class="toolbar">
-          ${this._narrow ? `<button class="icon-btn" data-action="menu" aria-label="Menu">${icon(ICONS.menu)}</button>` : ""}
-          <div class="title">Groups</div>
-          <button class="tb-btn" data-action="new">${icon(ICONS.plus)}New group</button>
-        </div>
+    const root = this.shadowRoot;
+    if (!root) return;
+    if (!root.querySelector(".content")) {
+      root.innerHTML = `<style>${STYLE}</style>
+        <div class="toolbar"></div>
         <div class="content">
           <div class="notice-slot"></div>
-          <div class="filters"></div>
-          <div class="list"></div>
+          <div class="cols">
+            <section class="left" aria-label="All groups"><div class="filters"></div><div class="list"></div></section>
+            <section class="right" aria-label="Selected group"><div class="detail"></div><div class="editor"></div></section>
+          </div>
           <div class="footer muted"></div>
         </div>
         <div class="dialog-slot"></div>`;
-      this.shadowRoot.addEventListener("click", (e) => this._onClick(e));
-      this.shadowRoot.addEventListener("input", (e) => this._onInput(e));
-      this.shadowRoot.addEventListener("change", (e) => this._onInput(e));
+      root.addEventListener("click", (e) => this._onClick(e));
+      root.addEventListener("input", (e) => this._onInput(e));
+      root.addEventListener("change", (e) => this._onInput(e));
+      this._renderFilters();
     }
     const version = this._panel?.config?.version;
-    this.shadowRoot.querySelector(".notice-slot").innerHTML =
+    this._put(
+      ".notice-slot",
       version && LOADED_VERSION && version !== LOADED_VERSION
-        ? `<div class="notice">Group Manager was updated to ${esc(versionOf(version))}; this page still runs ${esc(versionOf(LOADED_VERSION))}. <button class="btn primary" data-action="reload">Reload this page</button></div>`
-        : "";
-    this.shadowRoot.querySelector(".footer").textContent = `Group Manager${version ? ` ${versionOf(version)}` : ""}`;
-    this._renderFilters();
-    this._shown = "";
-    this._renderList();
-    this._renderDialog();
+        ? alertBox(
+            "info",
+            "",
+            `Group Manager was updated to ${versionOf(version)}. This page still runs ${versionOf(LOADED_VERSION)}.`,
+            '<button class="btn plain" data-action="reload">Reload page</button>',
+          )
+        : "",
+    );
+    root.querySelector(".footer").textContent = `Group Manager${version ? ` ${versionOf(version)}` : ""}`;
+    this._renderLive();
+  }
+
+  // the parts that follow the states; the form stays as it is
+  _renderLive() {
+    const root = this.shadowRoot;
+    if (!root?.querySelector(".content")) return;
+    const inside = this._open || !!this._draft;
+    root.querySelector(".cols").className = `cols${this._narrow ? (inside ? " narrow inside" : " narrow") : ""}`;
+    const lead = !this._narrow
+      ? ""
+      : inside
+        ? `<button class="icon-btn" data-action="back" aria-label="Back">${icon(ICONS.back)}</button>`
+        : `<button class="icon-btn" data-action="menu" aria-label="Menu">${icon(ICONS.menu)}</button>`;
+    this._put(".toolbar", `${lead}<h1 class="title">Groups</h1><button class="tb-btn" data-action="new">${icon(ICONS.plus)}Create group</button>`);
+    const matching = this._data ? this._matching() : [];
+    const seg = (on, value, label, count) =>
+      `<button class="${on ? "on" : ""}" data-action="faster" data-value="${value}" aria-pressed="${on}">${label} ${count}</button>`;
+    this._put(
+      ".seg-slot",
+      seg(!this._filter.faster, "", "All", matching.length) +
+        seg(this._filter.faster, "1", "Can be faster", matching.filter(({ facts }) => facts.advice).length),
+    );
+    this._put(".list", this._listHtml(matching));
+    this._put(".detail", this._draft ? "" : this._detailHtml());
+    root.querySelector(".right").classList.toggle("empty", !this._draft && !this._current() && !this._pending);
+  }
+
+  // Replace a part when it changed, and keep the keyboard focus in it.
+  _put(selector, html) {
+    const el = this.shadowRoot.querySelector(selector);
+    if (!el || el._html === html) return;
+    const active = this.shadowRoot.activeElement;
+    const key = active && el.contains(active) ? { ...active.dataset } : null;
+    el._html = html;
+    el.innerHTML = html;
+    if (key?.action)
+      [...el.querySelectorAll("[data-action]")].find((n) => Object.keys(key).every((k) => n.dataset[k] === key[k]))?.focus({ preventScroll: true });
   }
 
   _renderFilters() {
-    const el = this.shadowRoot?.querySelector(".filters");
-    if (!el || el.dataset.ready) return;
-    el.dataset.ready = "1";
     const opt = (v, label) => `<option value="${esc(v)}">${esc(label)}</option>`;
-    el.innerHTML = `
-      <input class="search" type="search" placeholder="Search groups, members, areas" data-filter="search" aria-label="Search">
+    this.shadowRoot.querySelector(".filters").innerHTML = `
+      <input class="search" type="search" placeholder="Search groups, members, and areas" data-filter="search" aria-label="Search groups, members, and areas">
+      <div class="seg seg-slot" role="group" aria-label="Show"></div>
+      <select data-filter="kind" aria-label="Kind">${opt("", "All kinds")}${Object.entries(KINDS).map(([k, v]) => opt(k, v.label)).join("")}</select>
       <select data-filter="source" aria-label="Source">${opt("", "All sources")}${Object.entries(SOURCES).map(([k, v]) => opt(k, v.label)).join("")}</select>
       <select data-filter="domain" aria-label="Type">${opt("", "Lights and switches")}${opt("light", "Lights")}${opt("switch", "Switches")}</select>
-      <select data-filter="by" aria-label="Group by">${opt("area", "By area")}${opt("source", "By source")}</select>
-      <label class="check"><input type="checkbox" data-filter="perMember"> Only one by one</label>`;
+      <select data-filter="by" aria-label="Sort by">${opt("area", "By area")}${opt("source", "By source")}</select>`;
   }
 
-  _summary(groups) {
-    const all = this._data?.groups || [];
-    const atOnce = all.filter((g) => g.mechanism === "native_multicast").length;
-    const parts = [`${all.length} group${all.length === 1 ? "" : "s"}`, `${atOnce} at once`, `${all.length - atOnce} one by one`];
-    if (groups.length !== all.length) parts.push(`${groups.length} shown`);
-    return parts.map(esc).join('<span class="dot">·</span>');
-  }
-
-  _renderList() {
-    const el = this.shadowRoot?.querySelector(".list");
-    if (!el) return;
-    let html;
-    if (this._error) html = `<div class="card empty"><p class="bad">${esc(this._error)}</p></div>`;
-    else if (!this._data) html = `<div class="card empty"><p class="muted">Loading the groups…</p></div>`;
-    else html = this._listHtml();
-    if (html === this._shown) return;
-    this._shown = html;
-    el.innerHTML = html;
-  }
-
-  _listHtml() {
-    const groups = this._filtered();
+  _listHtml(matching = this._matching()) {
+    if (this._error) return alertBox("error", "Could not load the groups", this._error);
+    if (!this._data) return '<p class="muted" role="status">Loading groups…</p>';
     const errors = (this._data.errors || [])
-      .map((e) => `<div class="notice">Could not read the ${esc(SOURCES[e.source]?.label || e.source)} groups: ${esc(e.error)}</div>`)
+      .map((e) => alertBox("warning", "", `Could not read the ${SOURCES[e.source]?.label || e.source} groups: ${e.error}`))
       .join("");
+    const empty = (title, text) => `${errors}<div class="empty-state">${icon(ICONS.bulbs)}<h2>${title}</h2><p>${text}</p></div>`;
     if (!(this._data.groups || []).length)
-      return `${errors}<div class="card empty"><div class="big-icon">${icon(ICONS.bulbs)}</div>
-        <p>No light or switch groups yet.</p>
-        <p class="muted">Group Manager shows Group helpers, YAML groups, deCONZ, ZHA and Zigbee2MQTT groups, and Matter groups from the Matter Binding Helper.</p>
-        <p><button class="btn primary" data-action="new">New group</button></p></div>`;
-    const sections = this._sections(groups)
-      .map(([title, list]) => `<h2 class="section">${esc(title)}</h2><div class="grid">${list.map((g) => this._groupCard(g)).join("")}</div>`)
-      .join("");
-    return `${errors}<div class="summary">${this._summary(groups)}</div>${sections || '<div class="card empty"><p class="muted">No group matches the filter.</p></div>'}`;
+      return empty("No groups yet", "Create a group to switch several lights or switches together. Groups from deCONZ, ZHA, and Zigbee2MQTT show here too.");
+    const rows = this._filtered(matching);
+    if (!rows.length) return empty("No results found", "No group matches. Try changing the search or the filters.");
+    const current = this._narrow ? null : this._current();
+    return (
+      errors +
+      this._sections(rows)
+        .map(([title, list]) => `<h2 class="section">${esc(title)}</h2><div class="card">${list.map((r) => this._row(r, r.group === current)).join("")}</div>`)
+        .join("")
+    );
   }
 
-  _groupCard(g) {
+  _toggle(g) {
+    if (!g.entity_id) return "";
     const st = this._state(g.entity_id);
     const on = st?.state === "on";
-    const unavailable = !st || st.state === "unavailable";
-    const mech = MECHANISMS[g.mechanism] || { label: g.mechanism, cls: "", tip: "" };
+    return `<button class="toggle${on ? " on" : ""}" role="switch" data-action="toggle" data-entity="${esc(g.entity_id)}" ${!st || st.state === "unavailable" ? "disabled" : ""} aria-checked="${on}" aria-label="${esc(g.name)}"><span></span></button>`;
+  }
+
+  _row({ group: g, facts }, selected) {
+    const line = [SOURCES[g.source]?.label || g.source, g.members.length ? facts.protocols.join(" + ") : "no members"].join(" · ");
+    return `<div class="row${selected ? " sel" : ""}">
+      <button class="row-main" data-action="select" data-id="${esc(g.id)}" aria-pressed="${selected}">
+        <span class="name">${esc(g.name)}</span>
+        <span class="sub"><span class="kind ${facts.kind}">${esc(facts.label)}</span><span>${esc(line)}</span></span>
+        ${facts.advice ? `<span class="tip">${icon(ICONS.info)}${esc(facts.advice.title)}</span>` : ""}
+      </button>${this._toggle(g)}</div>`;
+  }
+
+  _detailHtml() {
+    if (!this._data || this._error) return "";
+    const g = this._current();
+    if (!g) return this._pending ? '<p class="muted" role="status">Loading the group…</p>' : "";
+    const facts = this._factsOf(g);
     const src = SOURCES[g.source] || { label: g.source, where: "" };
-    const protocols = g.protocols || [];
-    const mixed = protocols.filter((p) => p !== "group").length > 1;
-    const members = g.members.length
-      ? g.members.map((m) => this._memberChip(m)).join("")
-      : '<span class="muted">No members</span>';
-    const warnings = (g.warnings || []).map((w) => `<div class="warn-text small">${esc(WARNINGS[w] || w)}</div>`).join("");
+    const meta = [src.label, this._areaName(g.area_id) || "No area", ...(facts.protocols.length ? [facts.protocols.join(" + ")] : [])];
+    const a = facts.advice;
+    const swap =
+      a?.ready && !a.whole && g.editable
+        ? `<button class="btn accent" data-action="swap" data-id="${esc(g.id)}" ${this._busy ? "disabled" : ""}>Use ${esc(a.ready.name)}</button>`
+        : "";
     let actions = "";
     if (g.editable)
-      actions = `<button class="btn text icon-text" data-action="edit" data-id="${esc(g.id)}">${icon(ICONS.pencil)}Edit</button>
-        <button class="btn text icon-text" data-action="delete" data-id="${esc(g.id)}">${icon(ICONS.delete)}Delete</button>`;
-    else if (g.edit_url)
-      actions = `<button class="btn text icon-text" data-action="navigate" data-path="${esc(g.edit_url)}">${icon(ICONS.open)}Edit in ${esc(src.where || src.label)}</button>`;
-    else if (src.where) actions = `<span class="muted small">Edit in ${esc(src.where)}</span>`;
-    const confirm =
-      this._confirm === g.id
-        ? `<div class="confirm">Delete the group “${esc(g.name)}”? Its members stay.
-            <button class="btn" data-action="cancel-delete">Cancel</button>
-            <button class="btn danger" data-action="confirm-delete" data-id="${esc(g.id)}">Delete</button></div>`
-        : "";
-    return `<div class="card group">
-      <div class="g-head">
-        <div class="g-title">
-          <div class="name">${esc(g.name)}</div>
-          <div class="sub">${g.entity_id ? `<button class="link" data-action="more-info" data-entity="${esc(g.entity_id)}">${esc(g.entity_id)}</button>` : "no entity"}</div>
-        </div>
-        ${
-          g.entity_id
-            ? `<button class="toggle${on ? " on" : ""}" data-action="toggle" data-entity="${esc(g.entity_id)}" ${unavailable ? "disabled" : ""} aria-pressed="${on}" aria-label="Turn ${esc(g.name)} ${on ? "off" : "on"}"><span></span></button>`
-            : ""
-        }
-      </div>
-      <div class="badges">
-        <span class="badge">${esc(src.label)}</span>
-        <span class="badge ${mech.cls}" title="${esc(mech.tip)}">${esc(mech.label)}</span>
-        ${protocols.map((p) => `<span class="badge plain">${esc(this._protocolLabel(p))}</span>`).join("")}
-        ${mixed ? `<span class="badge warn" title="The members use different protocols; they cannot be one native group.">Mixed</span>` : ""}
-      </div>
-      <div class="members">${members}</div>
-      ${warnings}
-      <div class="g-actions">${actions}</div>
-      ${confirm}
-    </div>`;
+      actions = `<button class="btn plain danger-text" data-action="delete" data-id="${esc(g.id)}">Delete</button>
+        <button class="btn outlined" data-action="edit" data-id="${esc(g.id)}">Edit group</button>`;
+    else if (g.edit_url) actions = `<a class="btn plain" href="${esc(g.edit_url)}" data-action="navigate">Edit in ${esc(src.where || src.label)}</a>`;
+    else if (src.where) actions = `<span class="muted">Edit this group in ${esc(src.where)}.</span>`;
+    return `<div class="d-head"><div class="d-title"><h2>${esc(g.name)}</h2>
+        <div class="muted">${g.entity_id ? `<button class="link" data-action="more-info" data-entity="${esc(g.entity_id)}">${esc(g.entity_id)}</button> · ` : ""}${esc(meta.join(" · "))}</div></div>${this._toggle(g)}</div>
+      <div class="kind-box ${facts.kind}"><strong>${esc(facts.label)}</strong><div>${esc(facts.text)}</div></div>
+      ${a ? alertBox("info", a.title, a.text, swap) : ""}
+      ${(g.warnings || []).map((w) => alertBox("warning", "", WARNINGS[w] || w)).join("")}
+      <h3>${plural(g.members.length, "member")}</h3>
+      <div class="members">${g.members.map((m) => this._memberRow(m)).join("")}</div>
+      <div class="actions">${actions}</div>`;
   }
 
-  _memberChip(m) {
+  _memberRow(m) {
     const st = this._state(m.entity_id);
-    const off = !st || st.state === "unavailable";
-    const on = st?.state === "on";
-    return `<button class="chip${on ? " on" : ""}${off ? " off" : ""}" data-action="more-info" data-entity="${esc(m.entity_id)}" title="${esc(m.entity_id)}${off ? " (unavailable)" : ""}">
-      <span class="dot-state"></span>${esc(st?.attributes?.friendly_name || m.name)}<span class="proto">${esc(this._protocolLabel(m.protocol))}</span></button>`;
+    const group = this._groupOf(m.entity_id);
+    const names = { on: "On", off: "Off", unavailable: "Unavailable", unknown: "Unknown" };
+    const state = st ? this._hass.formatEntityState?.(st) || names[st.state] || st.state : "Unavailable";
+    const type = this._isNative(group) ? "Native group" : group ? "Group" : this._protocolLabel(m.protocol);
+    return `<button class="member" data-action="more-info" data-entity="${esc(m.entity_id)}">
+      <span class="m-name">${esc(this._name(m.entity_id))}<span class="sub">${esc(m.entity_id)}</span></span>
+      <span class="m-state">${esc(state)}<span class="sub">${esc(type)}</span></span></button>`;
   }
 
-  _renderDialog() {
-    const slot = this.shadowRoot?.querySelector(".dialog-slot");
-    if (!slot) return;
-    const d = this._dialog;
+  // The form is drawn when it opens; after that only its parts change, so typing and scrolling stay.
+  _renderEditor() {
+    const el = this.shadowRoot?.querySelector(".editor");
+    if (!el) return;
+    const d = this._draft;
     if (!d) {
-      slot.innerHTML = "";
+      el.innerHTML = "";
       return;
     }
-    const keepSearch = slot.querySelector('[data-dlg="search"]');
-    const hadFocus = keepSearch && this.shadowRoot.activeElement === keepSearch;
-    const picker = this._pickerEntities(d.domain, d.search, d.entities)
-      .map(
-        (e) => `<label class="pick${e.chosen ? " chosen" : ""}">
-          <input type="checkbox" data-dlg="member" value="${esc(e.entity_id)}" ${e.chosen ? "checked" : ""}>
-          <span class="pick-name">${esc(e.name)}<span class="sub">${esc(e.entity_id)}${e.area ? ` · ${esc(e.area)}` : ""}</span></span>
-          <span class="proto">${esc(this._protocolLabel(e.protocol))}</span></label>`,
-      )
-      .join("");
-    slot.innerHTML = `<div class="backdrop" data-action="dlg-cancel"></div>
-      <div class="dialog" role="dialog" aria-modal="true" aria-label="${d.mode === "create" ? "New group" : "Edit group"}">
-        <div class="dlg-head"><h2>${d.mode === "create" ? "New group" : "Edit group"}</h2>
-          <button class="icon-btn" data-action="dlg-cancel" aria-label="Close">${icon(ICONS.close)}</button></div>
-        <label class="field">Name<input type="text" data-dlg="name" value="${esc(d.name)}"></label>
-        ${
-          d.mode === "create"
-            ? `<div class="field">Type
-                <div class="seg">
-                  <button class="${d.domain === "light" ? "on" : ""}" data-action="dlg-domain" data-domain="light">Light group</button>
-                  <button class="${d.domain === "switch" ? "on" : ""}" data-action="dlg-domain" data-domain="switch">Switch group</button>
-                </div></div>`
-            : ""
-        }
-        <div class="field">Members <span class="muted">(${d.entities.length} chosen)</span>
-          <input type="search" data-dlg="search" placeholder="Search ${d.domain === "light" ? "lights" : "switches"}" value="${esc(d.search)}">
-          <div class="picker">${picker || '<p class="muted">Nothing matches.</p>'}</div>
-        </div>
-        <label class="check"><input type="checkbox" data-dlg="hide_members" ${d.hide_members ? "checked" : ""}> Hide the members</label>
-        <label class="check"><input type="checkbox" data-dlg="all" ${d.all ? "checked" : ""}> On only when all members are on</label>
-        <p class="muted small">This is a Home Assistant group: it sends one command to each member.</p>
-        ${d.error ? `<p class="bad">${esc(d.error)}</p>` : ""}
-        <div class="dlg-actions">
-          <button class="btn" data-action="dlg-cancel">Cancel</button>
-          <button class="btn primary" data-action="dlg-save" ${d.saving ? "disabled" : ""}>${d.saving ? "Saving…" : d.mode === "create" ? "Create" : "Save"}</button>
-        </div>
-      </div>`;
-    if (hadFocus) {
-      const input = slot.querySelector('[data-dlg="search"]');
-      input.focus();
-      input.setSelectionRange(input.value.length, input.value.length);
-    }
+    const create = d.mode === "create";
+    el.innerHTML = `<h2>${create ? "Create group" : "Edit group"}</h2>
+      <label class="field">Name *<input type="text" data-form="name" required value="${esc(d.name)}" aria-describedby="err-name"></label>
+      <p class="field-error" id="err-name" role="alert"></p>
+      ${create ? '<div class="seg type-slot" role="group" aria-label="Type"></div>' : ""}
+      <div class="field-title count-slot"></div>
+      <input type="search" data-form="search" placeholder="Search by name or area" aria-label="Search members">
+      <div class="picker" role="group" aria-label="Members"></div>
+      <p class="field-error" id="err-members" role="alert"></p>
+      <div class="facts-slot" aria-live="polite"></div>
+      <label class="check"><input type="checkbox" data-form="hide_members" ${d.hide_members ? "checked" : ""}>Hide the members</label>
+      <label class="check"><input type="checkbox" data-form="all" ${d.all ? "checked" : ""}>On only when all members are on</label>
+      <div class="error-slot"></div>
+      <div class="actions"><button class="btn plain" data-action="cancel">Cancel</button><button class="btn accent" data-action="save">${create ? "Create" : "Save"}</button></div>`;
+    this._renderPicker();
+    this._renderForm();
+  }
+
+  _renderPicker() {
+    const d = this._draft;
+    const list = this._pickerEntities(d.domain, d.search, d.order);
+    this.shadowRoot.querySelector(".picker").innerHTML =
+      list
+        .map(
+          (e) => `<label class="pick"><input type="checkbox" data-form="member" value="${esc(e.entity_id)}" ${d.entities.includes(e.entity_id) ? "checked" : ""}>
+          <span class="m-name">${esc(e.name)}<span class="sub">${esc(e.area || e.entity_id)}</span></span><span class="sub">${esc(e.type)}</span></label>`,
+        )
+        .join("") ||
+      `<p class="muted">${d.search ? "No results found. Try changing the search." : `No ${d.domain === "light" ? "lights" : "switches"} yet.`}</p>`;
+  }
+
+  _renderForm() {
+    const d = this._draft;
+    const root = this.shadowRoot;
+    const type = (domain, label) =>
+      `<button class="${d.domain === domain ? "on" : ""}" data-action="domain" data-domain="${domain}" aria-pressed="${d.domain === domain}">${label}</button>`;
+    this._put(".type-slot", type("light", "Light group") + type("switch", "Switch group"));
+    this._put(".count-slot", `Members * <span class="muted">(${d.entities.length} selected)</span>`);
+    const facts = this._facts(d.entities, d.domain);
+    this._put(
+      ".facts-slot",
+      `<div class="kind-box ${facts.kind}"><strong>${esc(facts.label)}</strong><div>${esc(
+        d.entities.length ? facts.text : "Each member you select gets one command. A native group counts as one member.",
+      )}</div></div>${facts.advice ? alertBox("info", facts.advice.title, facts.advice.text) : ""}`,
+    );
+    root.querySelector("#err-name").textContent = d.errName || "";
+    root.querySelector("#err-members").textContent = d.errMembers || "";
+    root.querySelector('[data-form="name"]').setAttribute("aria-invalid", String(!!d.errName));
+    this._put(".error-slot", d.error ? alertBox("error", "Could not save the group", d.error) : "");
+    const save = root.querySelector('[data-action="save"]');
+    save.disabled = !!d.saving;
+    save.textContent = d.saving ? "Saving…" : d.mode === "create" ? "Create" : "Save";
+  }
+
+  // Ask before something that cannot be undone. Cancel has the focus.
+  _ask({ title, text, label }, act) {
+    const slot = this.shadowRoot.querySelector(".dialog-slot");
+    slot.innerHTML = `<dialog role="alertdialog" aria-labelledby="ask-title" aria-describedby="ask-text">
+      <h2 id="ask-title">${esc(title)}</h2><p id="ask-text">${esc(text)}</p>
+      <div class="actions"><button class="btn plain" value="no" autofocus>Cancel</button><button class="btn danger" value="yes">${esc(label)}</button></div></dialog>`;
+    const dialog = slot.querySelector("dialog");
+    // not in the close event: browsers send that one only with the next frame
+    const finish = (value) => {
+      dialog.close();
+      slot.innerHTML = "";
+      if (value === "yes") act();
+    };
+    dialog.addEventListener("click", (e) => {
+      const value = e.target.closest("button")?.value;
+      if (value) finish(value);
+    });
+    dialog.addEventListener("cancel", (e) => {
+      e.preventDefault();
+      finish("no");
+    });
+    dialog.showModal();
+  }
+
+  // Home Assistant's own toast
+  _toast(message, undo) {
+    this.dispatchEvent(
+      new CustomEvent("hass-notification", {
+        bubbles: true,
+        composed: true,
+        detail: { message, duration: undo ? 8000 : 4000, ...(undo ? { action: { text: "Undo", action: undo } } : {}) },
+      }),
+    );
   }
 
   // ---- events ----
@@ -380,22 +629,28 @@ class GroupManagerPanel extends HTMLElement {
   _onInput(e) {
     const t = e.target;
     if (t.dataset?.filter) {
-      const key = t.dataset.filter;
-      this._filter[key] = t.type === "checkbox" ? t.checked : t.value;
-      this._renderList();
+      this._filter[t.dataset.filter] = t.value;
+      this._renderLive();
       return;
     }
-    const d = this._dialog;
-    if (!d || !t.dataset?.dlg) return;
-    const key = t.dataset.dlg;
-    if (key === "name") d.name = t.value;
-    else if (key === "search") {
-      d.search = t.value;
-      this._renderDialog();
-    } else if (key === "member" && e.type === "change") {
+    const d = this._draft;
+    const key = t.dataset?.form;
+    if (!d || !key) return;
+    if (key === "name") {
+      d.name = t.value;
+      d.errName = "";
+    } else if (key === "search") {
+      if (e.type === "input") {
+        d.search = t.value;
+        this._renderPicker();
+      }
+      return;
+    } else if (e.type !== "change") return;
+    else if (key === "member") {
       d.entities = t.checked ? [...d.entities, t.value] : d.entities.filter((x) => x !== t.value);
-      this._renderDialog();
-    } else if ((key === "hide_members" || key === "all") && e.type === "change") d[key] = t.checked;
+      d.errMembers = "";
+    } else d[key] = t.checked;
+    this._renderForm();
   }
 
   async _onClick(e) {
@@ -416,210 +671,344 @@ class GroupManagerPanel extends HTMLElement {
         await this._hass.callService("homeassistant", "toggle", { entity_id: target.dataset.entity });
         break;
       case "navigate":
-        history.pushState(null, "", target.dataset.path);
+        // a new tab or window stays the browser's
+        if (e.ctrlKey || e.metaKey || e.shiftKey) break;
+        e.preventDefault();
+        history.pushState(null, "", target.getAttribute("href"));
         window.dispatchEvent(new CustomEvent("location-changed"));
         break;
+      case "faster":
+        this._filter.faster = !!target.dataset.value;
+        this._renderLive();
+        break;
+      case "select":
+        this._guard(() => this._show(target.dataset.id, true));
+        break;
+      case "back":
+        this._guard(() => this._show(this._sel, false));
+        break;
       case "new":
-        this._openDialog(null);
+        this._guard(() => this._edit(null));
         break;
       case "edit":
-        if (group) this._openDialog(group);
+        if (group) this._edit(group);
+        break;
+      case "swap":
+        if (group) await this._swap(group);
         break;
       case "delete":
-        this._confirm = target.dataset.id;
-        this._shown = "";
-        this._renderList();
+        if (group)
+          this._ask(
+            {
+              title: "Delete group?",
+              text: `${group.name} will be permanently deleted from Home Assistant. Its members are not deleted.`,
+              label: "Delete",
+            },
+            () => this._delete(group),
+          );
         break;
-      case "cancel-delete":
-        this._confirm = null;
-        this._shown = "";
-        this._renderList();
-        break;
-      case "confirm-delete":
-        if (group) await this._delete(group);
-        break;
-      case "dlg-domain":
-        if (this._dialog && this._dialog.domain !== target.dataset.domain) {
-          this._dialog.domain = target.dataset.domain;
-          this._dialog.entities = [];
-          this._renderDialog();
+      case "domain":
+        if (this._draft && this._draft.domain !== target.dataset.domain) {
+          Object.assign(this._draft, { domain: target.dataset.domain, entities: [], order: [] });
+          this._renderPicker();
+          this._renderForm();
         }
         break;
-      case "dlg-cancel":
-        this._dialog = null;
-        this._renderDialog();
+      case "cancel":
+        this._draft = null;
+        this._renderEditor();
+        this._renderLive();
         break;
-      case "dlg-save":
+      case "save":
         await this._save();
         break;
     }
   }
 
-  _openDialog(group) {
-    this._dialog = group
-      ? {
-          mode: "edit",
-          entryId: group.entry_id,
-          ownEntity: group.entity_id,
-          domain: group.domain,
-          name: group.name,
-          entities: group.members.map((m) => m.entity_id),
-          hide_members: !!group.options?.hide_members,
-          all: !!group.options?.all,
-          search: "",
-          error: null,
-          saving: false,
-        }
-      : { mode: "create", domain: "light", name: "", entities: [], hide_members: false, all: false, search: "", error: null, saving: false };
-    this._renderDialog();
-    this.shadowRoot.querySelector('[data-dlg="name"]')?.focus();
+  _show(id, open) {
+    this._sel = id;
+    this._open = open;
+    this._draft = null;
+    this._renderEditor();
+    this._renderLive();
+    if (this._narrow) window.scrollTo(0, 0);
+  }
+
+  _content(d) {
+    return JSON.stringify([d.domain, d.name, [...d.entities].sort(), d.hide_members, d.all]);
+  }
+
+  _dirty() {
+    return !!this._draft && this._content(this._draft) !== this._draft.saved;
+  }
+
+  // leaving a changed form asks first
+  _guard(act) {
+    if (!this._dirty()) act();
+    else this._ask({ title: "Discard changes?", text: "The changes to this group are not saved.", label: "Discard" }, act);
+  }
+
+  _edit(group) {
+    const entities = group ? group.members.map((m) => m.entity_id) : [];
+    this._draft = {
+      mode: group ? "edit" : "create",
+      entryId: group?.entry_id,
+      ownEntity: group?.entity_id,
+      domain: group?.domain || "light",
+      name: group?.name || "",
+      entities,
+      order: entities, // these stay on top while the form is open
+      hide_members: !!group?.options?.hide_members,
+      all: !!group?.options?.all,
+      search: "",
+    };
+    this._draft.saved = this._content(this._draft);
+    if (group) this._sel = group.id;
+    this._renderLive();
+    this._renderEditor();
+    this.shadowRoot.querySelector('[data-form="name"]')?.focus();
   }
 
   _saveMessage(d) {
-    const base = { entities: d.entities, hide_members: d.hide_members, all: d.all };
+    const base = { name: d.name, entities: d.entities, hide_members: d.hide_members, all: d.all };
     return d.mode === "create"
-      ? { type: "group_manager/helper/create", domain: d.domain, name: d.name, ...base }
-      : { type: "group_manager/helper/update", entry_id: d.entryId, name: d.name, ...base };
+      ? { type: "group_manager/helper/create", domain: d.domain, ...base }
+      : { type: "group_manager/helper/update", entry_id: d.entryId, ...base };
   }
 
   async _save() {
-    const d = this._dialog;
+    const d = this._draft;
     if (!d || d.saving) return;
-    const problem = !d.name.trim() ? "Give the group a name." : !d.entities.length ? "Choose at least one member." : null;
-    if (problem) {
-      d.error = problem;
-      this._renderDialog();
+    d.errName = d.name.trim() ? "" : "Enter a name for the group.";
+    d.errMembers = d.entities.length ? "" : "Select at least one member.";
+    d.error = null;
+    if (d.errName || d.errMembers) {
+      this._renderForm();
+      this.shadowRoot.querySelector(`[data-form="${d.errName ? "name" : "search"}"]`)?.focus();
       return;
     }
     d.saving = true;
-    d.error = null;
-    this._renderDialog();
+    this._renderForm();
     try {
-      await this._hass.connection.sendMessagePromise(this._saveMessage(d));
-      this._dialog = null;
+      const result = await this._hass.connection.sendMessagePromise(this._saveMessage(d));
+      if (d.mode === "create" && result?.entry_id) {
+        this._sel = `helper:${result.entry_id}`;
+        if (!(this._data?.groups || []).some((g) => g.id === this._sel)) this._pending = this._sel;
+      }
+      this._toast("Successfully saved");
+      // the form can be closed, or another one opened, while the save ran
+      if (this._draft !== d) return;
+      this._draft = null;
+      this._open = true;
+      this._renderEditor();
+      this._renderLive();
     } catch (err) {
       d.saving = false;
       d.error = err?.message || String(err);
+      if (this._draft === d) this._renderForm();
     }
-    this._renderDialog();
+  }
+
+  // The members with the suggested native group in place of the ones it has.
+  _swapped(group, advice) {
+    const gone = new Set(advice.replaced);
+    return [advice.ready.entity_id, ...group.members.map((m) => m.entity_id).filter((id) => !gone.has(id))];
+  }
+
+  async _swap(group) {
+    const advice = this._factsOf(group).advice;
+    if (this._busy || !advice?.ready || advice.whole) return;
+    const message = (entities) =>
+      this._saveMessage({
+        mode: "edit",
+        entryId: group.entry_id,
+        name: group.name,
+        entities,
+        hide_members: !!group.options?.hide_members,
+        all: !!group.options?.all,
+      });
+    const send = async (entities, done) => {
+      this._busy = true;
+      this._renderLive();
+      try {
+        await this._hass.connection.sendMessagePromise(message(entities));
+        done();
+      } catch (err) {
+        this._busy = false;
+        this._renderLive();
+        this._toast(`Could not change ${group.name}: ${err?.message || err}`);
+      }
+    };
+    const before = group.members.map((m) => m.entity_id);
+    await send(this._swapped(group, advice), () =>
+      this._toast(`${group.name} now uses ${advice.ready.name}`, () => send(before, () => this._toast("Change undone"))),
+    );
   }
 
   async _delete(group) {
     try {
       await this._hass.connection.sendMessagePromise({ type: "group_manager/helper/delete", entry_id: group.entry_id });
-      this._confirm = null;
+      this._show(null, false);
+      this._toast("Successfully deleted");
     } catch (err) {
-      this._error = err?.message || String(err);
+      this._toast(`Could not delete ${group.name}: ${err?.message || err}`);
     }
-    this._shown = "";
-    this._renderList();
   }
 }
+
+// Home Assistant's design tokens, each with its value as the fallback.
+const sp = (n) => `var(--ha-space-${n}, ${n * 4}px)`;
+const FONT = { s: 12, m: 14, l: 16, xl: 20, "2xl": 24 };
+const fs = (size) => `var(--ha-font-size-${size}, ${FONT[size]}px)`;
+const RADIUS = { sm: 4, md: 8, lg: 12, "3xl": 24, pill: 9999 };
+const br = (size) => `var(--ha-border-radius-${size}, ${RADIUS[size]}px)`;
+const MEDIUM = "var(--ha-font-weight-medium, 500)";
+const BOLD = "var(--ha-font-weight-bold, 700)";
+const FAST = "var(--ha-animation-duration-fast, 150ms)";
 
 const STYLE = `
 :host {
   display: block; min-height: 100vh;
   background: var(--primary-background-color); color: var(--primary-text-color);
-  font-family: var(--ha-font-family-body, Roboto, sans-serif);
+  font-family: var(--ha-font-family-body, Roboto, sans-serif); font-size: ${fs("m")}; line-height: 1.4;
   -webkit-font-smoothing: antialiased;
-  --gm-accent-text: color-mix(in srgb, var(--primary-color) 72%, var(--primary-text-color));
-  --gm-ok: var(--success-color, #43a047);
-  --gm-warn: var(--warning-color, #ffa600);
+  --gm-card: var(--ha-card-background, var(--card-background-color, #fff));
+  --gm-line: var(--divider-color, #e0e0e0);
+  --gm-edge: var(--ha-color-border-neutral-loud, var(--secondary-text-color));
+  --gm-link: color-mix(in srgb, var(--primary-color) 60%, var(--primary-text-color));
+  --gm-soft: var(--ha-color-fill-primary-normal-resting, color-mix(in srgb, var(--primary-color) 14%, transparent));
+  --gm-quiet: var(--ha-color-fill-neutral-normal-resting, var(--secondary-background-color, rgba(127, 127, 127, 0.14)));
 }
-svg { width: 20px; height: 20px; fill: currentColor; flex: none; }
-.muted { color: var(--secondary-text-color); }
-.small { font-size: 12px; }
-.bad { color: var(--error-color, #db4437); }
-.warn-text { color: var(--gm-warn); }
+* { box-sizing: border-box; }
+svg { width: 24px; height: 24px; fill: currentColor; flex: none; }
+h1, h2, h3, p { margin: 0; }
+h2, h3 { font-weight: ${BOLD}; line-height: var(--ha-line-height-condensed, 1.2); }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible {
+  outline: 2px solid var(--ha-color-focus, var(--primary-color)); outline-offset: 2px; }
+.muted, .sub { color: var(--secondary-text-color); }
+.sub { font-size: ${fs("s")}; }
 .toolbar {
-  display: flex; align-items: center; gap: 4px; height: var(--header-height, 56px); padding: 0 8px 0 16px;
+  display: flex; align-items: center; gap: ${sp(1)}; height: var(--header-height, 56px); padding: 0 ${sp(3)};
   background: var(--app-header-background-color, var(--primary-color));
   color: var(--app-header-text-color, var(--text-primary-color, #fff));
   border-bottom: var(--app-header-border-bottom, none);
-  box-sizing: border-box; position: sticky; top: 0; z-index: 2;
+  position: sticky; top: 0; z-index: 2;
 }
-.toolbar .title { flex: 1; font-size: 20px; margin-left: 8px; }
-.icon-btn, .tb-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-  background: none; border: none; color: inherit; cursor: pointer; font: inherit; border-radius: 20px; height: 40px; }
-.icon-btn { width: 40px; }
-.tb-btn { padding: 0 12px; font-size: 14px; font-weight: 500; }
-.icon-btn:hover, .tb-btn:hover { background: rgba(127, 127, 127, 0.15); }
-.content { max-width: 1400px; margin: 0 auto; padding: 16px; box-sizing: border-box; }
-.filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
-.search { flex: 1 1 260px; }
+.title { flex: 1; font-size: ${fs("xl")}; font-weight: 400; margin-left: ${sp(1)}; }
+.toolbar button { background: none; border: none; border-radius: ${br("pill")}; }
+.toolbar button:hover { background: rgba(127, 127, 127, 0.15); }
+.toolbar button:focus-visible { outline-color: currentColor; outline-offset: -2px; }
+.icon-btn { display: grid; place-items: center; width: 48px; height: 48px; margin-left: calc(-1 * ${sp(2)}); }
+.tb-btn { display: inline-flex; align-items: center; gap: ${sp(1)}; height: 40px; padding: 0 ${sp(4)} 0 ${sp(2)}; font-weight: ${MEDIUM}; }
+.content { max-width: calc(var(--ha-content-width-wide, 1280px) + 2 * var(--ha-content-gutter, 16px)); margin: 0 auto;
+  padding: ${sp(5)} var(--ha-content-gutter, 16px) ${sp(8)}; }
+.cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr); gap: ${sp(6)}; align-items: start; }
+.cols.narrow { grid-template-columns: minmax(0, 1fr); }
+.cols.narrow:not(.inside) .right, .cols.narrow.inside .left { display: none; }
+.right { background: var(--gm-card); border: 1px solid var(--ha-card-border-color, var(--gm-line));
+  border-radius: var(--ha-card-border-radius, 12px); padding: ${sp(6)}; }
+.right.empty { visibility: hidden; }
+.cols:not(.narrow) .right { position: sticky; top: calc(var(--header-height, 56px) + ${sp(5)});
+  max-height: calc(100vh - var(--header-height, 56px) - ${sp(10)}); overflow: auto; }
+.cols.narrow .right { padding: ${sp(4)}; }
+.card { background: var(--gm-card); border: 1px solid var(--ha-card-border-color, var(--gm-line));
+  border-radius: var(--ha-card-border-radius, 12px); overflow: hidden; }
+.filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: ${sp(2)}; }
+.search, .filters .seg { grid-column: 1 / -1; }
 input[type="search"], input[type="text"], select {
-  font: inherit; font-size: 14px; color: var(--primary-text-color);
-  background: var(--input-fill-color, var(--secondary-background-color, transparent));
-  border: 1px solid var(--divider-color); border-radius: 8px; padding: 8px 10px; box-sizing: border-box;
-}
-.check { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; cursor: pointer; }
-.summary { margin: 4px 4px 4px; font-size: 14px; color: var(--secondary-text-color); }
-.summary .dot { margin: 0 8px; }
-h2.section { font-size: 14px; font-weight: 500; letter-spacing: 0.5px; text-transform: uppercase;
-  color: var(--secondary-text-color); margin: 20px 4px 8px; }
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 12px; }
-.card { background: var(--ha-card-background, var(--card-background-color, #fff));
-  border-radius: var(--ha-card-border-radius, 12px);
-  border: 1px solid var(--ha-card-border-color, var(--divider-color, #e0e0e0)); overflow: hidden; }
-.empty { padding: 32px 24px; text-align: center; }
-.big-icon svg { width: 48px; height: 48px; color: var(--secondary-text-color); }
-.group { padding: 14px 16px 10px; display: flex; flex-direction: column; gap: 10px; }
-.g-head { display: flex; align-items: flex-start; gap: 12px; }
-.g-title { flex: 1; min-width: 0; }
-.name { font-size: 16px; font-weight: 500; }
-.sub { font-size: 12px; color: var(--secondary-text-color); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.link { background: none; border: none; padding: 0; font: inherit; color: inherit; cursor: pointer; }
-.link:hover { color: var(--primary-color); text-decoration: underline; }
-.badges { display: flex; flex-wrap: wrap; gap: 6px; }
-.badge { font-size: 12px; font-weight: 500; padding: 2px 8px; border-radius: 10px;
-  background: color-mix(in srgb, var(--primary-color) 14%, transparent); color: var(--gm-accent-text); }
-.badge.plain { background: var(--secondary-background-color, rgba(127,127,127,.12)); color: var(--secondary-text-color); }
-.badge.ok { background: color-mix(in srgb, var(--gm-ok) 18%, transparent); color: color-mix(in srgb, var(--gm-ok) 75%, var(--primary-text-color)); cursor: help; }
-.badge.warn { background: color-mix(in srgb, var(--gm-warn) 20%, transparent); color: color-mix(in srgb, var(--gm-warn) 60%, var(--primary-text-color)); cursor: help; }
-.members { display: flex; flex-wrap: wrap; gap: 6px; }
-.chip { display: inline-flex; align-items: center; gap: 6px; font: inherit; font-size: 13px; cursor: pointer;
-  border: 1px solid var(--divider-color); border-radius: 16px; padding: 4px 10px; background: none; color: inherit; }
-.chip:hover { border-color: var(--primary-color); }
-.chip .dot-state { width: 8px; height: 8px; border-radius: 50%; background: var(--disabled-text-color, #bdbdbd); }
-.chip.on .dot-state { background: var(--state-light-on-color, #ffc107); }
-.chip.off { opacity: 0.55; text-decoration: line-through; }
-.proto { font-size: 11px; color: var(--secondary-text-color); }
-.g-actions { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; min-height: 8px; }
-.btn { font: inherit; font-size: 14px; font-weight: 500; cursor: pointer; border-radius: 18px; padding: 6px 14px;
-  background: none; color: var(--primary-color); border: 1px solid var(--divider-color); }
-.btn:hover { background: rgba(127, 127, 127, 0.1); }
-.btn.primary { background: var(--primary-color); color: var(--text-primary-color, #fff); border-color: var(--primary-color); }
-.btn.danger { background: var(--error-color, #db4437); color: #fff; border-color: var(--error-color, #db4437); }
-.btn.text { border-color: transparent; color: var(--gm-accent-text); }
-.btn.icon-text { display: inline-flex; align-items: center; gap: 6px; }
+  width: 100%; height: ${sp(11)}; padding: 0 ${sp(3)}; font-size: ${fs("l")};
+  background: var(--gm-card); border: 1px solid var(--gm-edge); border-radius: ${br("md")}; }
+select { font-size: ${fs("m")}; }
+input[aria-invalid="true"] { border-color: var(--error-color, #db4437); }
+.seg { display: flex; gap: ${sp(1)}; padding: ${sp(1)}; border-radius: ${br("lg")}; background: var(--gm-quiet); }
+.seg button { flex: 1; min-height: 40px; border: none; border-radius: ${br("md")}; background: none; }
+.seg button.on { background: var(--gm-card); font-weight: ${MEDIUM}; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25); }
+h2.section { margin: ${sp(5)} ${sp(1)} ${sp(2)}; font-size: ${fs("m")}; color: var(--secondary-text-color); }
+.row { display: flex; align-items: center; gap: ${sp(4)}; padding-right: ${sp(4)}; }
+.row + .row { border-top: 1px solid var(--gm-line); }
+.row:hover, .member:hover, .pick:hover { background: color-mix(in srgb, var(--primary-text-color) 4%, transparent); }
+.row.sel { background: var(--gm-soft); }
+.row-main { flex: 1; min-width: 0; padding: ${sp(3)} 0 ${sp(3)} ${sp(4)}; border: none; background: none; text-align: start; }
+.row-main:focus-visible, .member:focus-visible { outline-offset: -2px; }
+.name { display: block; font-weight: ${MEDIUM}; overflow-wrap: anywhere; }
+.row .sub { display: flex; flex-wrap: wrap; align-items: center; gap: ${sp(1)} ${sp(2)}; margin-top: ${sp(1)}; }
+.kind { padding: 2px ${sp(2)}; border-radius: ${br("pill")}; font-weight: ${MEDIUM}; color: var(--primary-text-color); white-space: nowrap; }
+.kind-box { padding: ${sp(3)} ${sp(4)}; border-radius: ${br("lg")}; }
+.native { background: var(--gm-soft); }
+.hybrid { box-shadow: inset 0 0 0 1px var(--primary-color); }
+.software { background: var(--gm-quiet); }
+.row.sel .native, .row.sel .software { background: var(--gm-card); }
+.tip { display: flex; align-items: center; gap: ${sp(1)}; margin-top: ${sp(1)}; font-size: ${fs("s")}; font-weight: ${MEDIUM}; }
+.tip svg { width: 16px; height: 16px; color: var(--info-color, #039be5); }
+.alert { display: flex; gap: ${sp(2)}; padding: ${sp(2)}; border-radius: ${br("sm")}; overflow-wrap: anywhere;
+  --gm-type: var(--info-color, #039be5); background: color-mix(in srgb, var(--gm-type) 12%, transparent); }
+.alert.warning { --gm-type: var(--warning-color, #ffa600); }
+.alert.error { --gm-type: var(--error-color, #db4437); }
+.alert > svg { color: var(--gm-type); }
+.alert > div { flex: 1; min-width: 0; padding: 2px 0; }
+.alert-title { font-weight: ${BOLD}; }
+.alert .btn { margin-top: ${sp(3)}; }
+.notice-slot .alert, .list .alert { margin-bottom: ${sp(3)}; }
+.list > .alert:first-child { margin-top: ${sp(3)}; }
+.list > p { padding: ${sp(6)} ${sp(1)}; }
+.detail, .editor { display: flex; flex-direction: column; gap: ${sp(3)}; }
+.detail:empty, .editor:empty { display: none; }
+.detail h2, .editor h2 { font-size: ${fs("2xl")}; overflow-wrap: anywhere; }
+.detail h3 { margin-top: ${sp(3)}; font-size: ${fs("m")}; }
+.d-head { display: flex; align-items: flex-start; gap: ${sp(4)}; }
+.d-title { flex: 1; min-width: 0; }
+.d-title .muted { margin-top: ${sp(1)}; overflow-wrap: anywhere; }
+.link { padding: 0; border: none; background: none; color: inherit; text-decoration: underline; text-align: start; }
+.member { display: flex; align-items: center; gap: ${sp(4)}; width: 100%; min-height: 48px; padding: ${sp(2)} 0;
+  border: none; border-bottom: 1px solid var(--gm-line); background: none; text-align: start; }
+.m-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.m-name .sub, .m-state .sub { display: block; }
+.m-state { text-align: end; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: ${sp(3)}; margin-top: ${sp(2)}; }
+.btn { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: ${sp(1)} ${sp(4)};
+  border: 1px solid transparent; border-radius: ${br("pill")}; background: none; color: var(--gm-link);
+  font-weight: ${MEDIUM}; text-decoration: none; transition: background ${FAST} ease-out; }
+.btn:hover { background: color-mix(in srgb, var(--primary-color) 10%, transparent); }
+.btn.outlined { border-color: var(--primary-color); }
+.btn.accent { background: var(--ha-color-fill-primary-loud-resting, var(--primary-color)); color: var(--ha-color-on-primary-loud, var(--text-primary-color, #fff)); }
+.btn.danger { background: var(--ha-color-fill-danger-loud-resting, var(--error-color, #db4437)); color: var(--ha-color-on-danger-loud, #fff); }
+.btn.accent:hover, .btn.danger:hover { filter: brightness(0.93); }
+.btn.danger-text { color: color-mix(in srgb, var(--error-color, #db4437) 80%, var(--primary-text-color)); }
 .btn:disabled { opacity: 0.5; cursor: default; }
-.toggle { flex: none; width: 44px; height: 24px; border-radius: 12px; border: none; cursor: pointer; padding: 0; position: relative;
-  background: var(--switch-unchecked-track-color, rgba(127,127,127,.4)); }
-.toggle span { position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: left .15s; }
-.toggle.on { background: var(--switch-checked-track-color, var(--primary-color)); }
-.toggle.on span { left: 23px; }
+.toggle { flex: none; position: relative; width: 48px; height: 24px; padding: 0; border: 1px solid var(--gm-edge); border-radius: ${br("pill")};
+  background: var(--gm-quiet); }
+.toggle::after { content: ""; position: absolute; inset: -9px; }
+.toggle span { position: absolute; top: 2px; inset-inline-start: 2px; width: 18px; height: 18px; border-radius: 50%; background: var(--gm-edge);
+  transition: inset-inline-start ${FAST} ease; }
+.toggle.on { background: var(--gm-soft); border-color: var(--primary-color); }
+.toggle.on span { inset-inline-start: 26px; background: var(--primary-color); }
 .toggle:disabled { opacity: 0.4; cursor: default; }
-.confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 14px; padding-top: 8px; border-top: 1px solid var(--divider-color); }
-.notice { padding: 10px 14px; margin-bottom: 12px; border-radius: 10px; font-size: 14px;
-  background: color-mix(in srgb, var(--gm-warn) 16%, transparent); }
-.footer { text-align: center; font-size: 12px; margin: 24px 0 8px; }
-.backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 10; }
-.dialog { position: fixed; z-index: 11; top: 50%; left: 50%; transform: translate(-50%, -50%);
-  width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - 32px); overflow: auto; box-sizing: border-box;
-  background: var(--card-background-color, #fff); border-radius: 16px; padding: 16px 20px; display: flex; flex-direction: column; gap: 12px; }
-.dlg-head { display: flex; align-items: center; justify-content: space-between; }
-.dlg-head h2 { margin: 0; font-size: 20px; font-weight: 400; }
-.field { display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
-.seg { display: flex; gap: 6px; }
-.seg button { font: inherit; font-size: 14px; flex: 1; padding: 8px; border-radius: 8px; cursor: pointer;
-  border: 1px solid var(--divider-color); background: none; color: inherit; }
-.seg button.on { border-color: var(--primary-color); background: color-mix(in srgb, var(--primary-color) 14%, transparent); }
-.picker { max-height: 280px; overflow: auto; border: 1px solid var(--divider-color); border-radius: 8px; }
-.pick { display: flex; align-items: center; gap: 10px; padding: 8px 10px; cursor: pointer; border-bottom: 1px solid var(--divider-color); }
-.pick:last-child { border-bottom: none; }
-.pick.chosen { background: color-mix(in srgb, var(--primary-color) 8%, transparent); }
-.pick-name { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.dlg-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.field, .field-title { font-weight: ${MEDIUM}; }
+.field input { display: block; margin-top: ${sp(2)}; font-weight: 400; }
+.field-title .muted { font-weight: 400; }
+.field-error { font-size: ${fs("s")}; color: color-mix(in srgb, var(--error-color, #db4437) 80%, var(--primary-text-color)); }
+.field-error:empty, .error-slot:empty { display: none; }
+.facts-slot { display: flex; flex-direction: column; gap: ${sp(2)}; }
+.picker { max-height: 320px; overflow: auto; border: 1px solid var(--gm-line); border-radius: ${br("md")}; }
+.picker > p { padding: ${sp(4)}; }
+.pick { display: flex; align-items: center; gap: ${sp(4)}; min-height: 48px; padding: ${sp(2)} ${sp(4)}; cursor: pointer; }
+.pick + .pick { border-top: 1px solid var(--gm-line); }
+.pick:has(input:checked) { background: var(--gm-soft); }
+input[type="checkbox"] { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--primary-color); }
+.check { display: flex; align-items: center; gap: ${sp(3)}; min-height: 40px; cursor: pointer; }
+.empty-state { max-width: 500px; margin: 0 auto; padding: ${sp(12)} ${sp(4)}; text-align: center; }
+.empty-state svg { width: 64px; height: 64px; color: var(--secondary-text-color); }
+.empty-state h2 { margin: ${sp(3)} 0 ${sp(2)}; font-size: ${fs("xl")}; }
+.empty-state p { color: var(--secondary-text-color); }
+.footer { text-align: center; font-size: ${fs("s")}; margin-top: ${sp(6)}; }
+dialog { width: min(var(--ha-dialog-width-sm, 320px), calc(100vw - 32px)); padding: ${sp(6)} ${sp(6)} ${sp(4)}; border: none;
+  border-radius: ${br("3xl")}; background: var(--card-background-color, #fff); color: inherit; }
+dialog::backdrop { background: rgba(0, 0, 0, 0.5); }
+dialog h2 { font-size: ${fs("xl")}; font-weight: ${MEDIUM}; }
+dialog p { margin: ${sp(3)} 0 ${sp(4)}; overflow-wrap: anywhere; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 `;
 
 if (!customElements.get("group-manager-panel")) customElements.define("group-manager-panel", GroupManagerPanel);

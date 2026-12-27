@@ -4,7 +4,8 @@ Status on 2026-12-27. For the next person or session that works on this repo.
 
 ## State
 
-- One local commit on `main` (`2e2daad`, "Group Manager 0.1.0: all light and switch groups on one page").
+- Local commits on `main`, not pushed. The first is `2e2daad` ("Group Manager 0.1.0: all light and switch groups on one page"). The commit "Redesign the Groups page" adds the new panel design.
+- The design is a private canvas: https://claude.ai/artifact/HGNNnKNfQr6GayJWrbMMuv. The panel is the reference where the two differ.
 - **There is no GitHub repo yet.** The name `tuct/group-manager-ha` is confirmed by the owner. Do not create or push the repo until the owner says so.
 - It is not tested on a real Home Assistant installation. Say "not tested on hardware" until the owner reports a run.
 - The owner's setup: deCONZ (most Zigbee groups), IKEA Matter-over-Thread devices, Group helpers. ZHA and Zigbee2MQTT are supported but are not in their setup.
@@ -15,8 +16,8 @@ A sidebar page **Groups** (administrators only) shows every light and switch gro
 
 - the members, each with its protocol (Zigbee, Matter, MQTT, ...);
 - the source (HA group, YAML group, deCONZ, ZHA, Zigbee2MQTT, Matter Binding Helper);
-- the mechanism: **At once** (native multicast, one message) or **One by one** (one command per member, the "popcorn" effect);
-- **Mixed** when the members use different protocols.
+- the kind and the number of commands: **Native** (the devices know the group, one command), **Hybrid** (a software group with a native group in it) or **Software** (one command for each member);
+- **Can be faster**: a hint when the group can need fewer commands, with a button that puts an existing native group in place of its members.
 
 Group helpers can be made, changed, renamed and deleted on the page. Native groups are read-only, with a link to where they are edited.
 
@@ -40,7 +41,7 @@ The structure is copied from `room-climate-ha`: a plain web component with no bu
 | `websocket.py` | `group_manager/groups` (a subscription: the full snapshot now and after each change); `group_manager/helper/create`, `update` and `delete` |
 | `config_flow.py` | One entry. The option is the Zigbee2MQTT base topic (default `zigbee2mqtt`) |
 | `panel.py` | Copied from room-climate-ha without the dashboard cards. URL `/group-manager`, static `/group_manager_static`, version and hash cache key, 60 s grace on reload |
-| `frontend/group-manager-panel.js` | The panel: filters, sections by area or source, group cards, member chips, the edit dialog with a member picker (uses `hass.entities`, `hass.devices`, `hass.areas`) |
+| `frontend/group-manager-panel.js` | The panel: list and detail side by side (one at a time when narrow), the form, the dialogs. `_walk` counts commands through nested groups, `_talks` finds the Zigbee network of an entity from `hass.entities` and `hass.devices`, `_advise` makes the hints. Toasts go through the `hass-notification` event |
 
 ## Differences from the plan
 
@@ -48,12 +49,16 @@ The structure is copied from `room-climate-ha`: a plain web component with no bu
 - The minimum in `hacs.json` is **2026.10.0**, not 2026.11.0. The reason: the tests can only run on 2026.10.4 (refer to Tests).
 - Device lookups use `device_registry.async_get_devices(...)`. HA 2026.10 deprecates `async_get_device(identifiers=..., connections=...)`; it breaks in 2027.8.
 
+- Hints for faster groups were a v2 idea. The owner moved them to v1.
+- The words are Native, Hybrid and Software (owner's choice), not "At once" and "One by one".
+- The sources add the warning `other_members` when a native group can control more than the members shown. The panel does not suggest such a group, because the swap would switch other devices too.
+
 ## Tests
 
 | What | Command | Result on 2026-12-27 |
 |---|---|---|
-| Backend | `pytest -q -p no:cacheprovider` | 21 passed, HA 2026.10.4 |
-| Panel | `node --test tests/frontend_panel.mjs` | 8 passed |
+| Backend | `pytest -q -p no:cacheprovider` | 22 passed, HA 2026.10.4 |
+| Panel | `node --test tests/frontend_panel.mjs` | 20 passed |
 | Lint | `ruff check .` and `ruff format --check .` | clean |
 
 **On Windows:** HA does not support Windows. Use a Python 3.14.8 venv from uv and a POSIX shim on `PYTHONPATH`. The memory note `ha-tests-on-windows` has the details. The session's copies (`gm-venv`, `gm-shim` in the scratchpad) can be gone; build them again:
@@ -79,8 +84,10 @@ Run the full tests on 2026.12 when a newer plugin is on PyPI.
 - deCONZ: groups with no lights are skipped, as the deCONZ integration skips them. Light groups only; deCONZ has no switch groups.
 - ZHA and Zigbee2MQTT: a group with no entity is shown once, with the warning `no_entity`, in the domain its members have (default light).
 - Zigbee2MQTT: the link to its frontend is missing (the ingress URL is not known). The card says "Edit in the Zigbee2MQTT frontend" with no link.
-- The **Mixed** flag ignores members of the protocol `group` (nested groups).
-- The member picker shows only entities that have a state. Its protocol comes from `hass.entities[...].platform`; an MQTT entity shows "MQTT" even when it is a Zigbee2MQTT device (the panel does not read device identifiers).
+- The hints rest on `primary_config_entry`, `via_device_id` and `identifiers` in `hass.devices`. Check them on the owner's system: a hint must only name lights of one coordinator.
+- The number of commands is what Home Assistant sends to integrations. An integration can still split or join them.
+- The panel draws its own buttons and switches with the design tokens. A custom panel cannot rely on the `ha-*` components, because Home Assistant loads them only when it needs them.
+- The member picker shows only entities that have a state.
 - Only `light` and `switch`. Old-style `group.*` entities and cover, fan and valve groups are not shown.
 - `images/overview.png` and `images/edit-group.png` show **example data** from a fake `hass` in headless Edge, not a real installation. Replace them after the first real run.
 
@@ -94,13 +101,14 @@ In this order:
 4. Copy the Starlight `site/` folder and `pages.yml` from room-climate-ha, with a new `site/config.json`.
 5. Release 0.1.0: a git tag and a GitHub release. Add a card to `tuct.github.io` (the `index.html` of the repo `tuct/tuct.github.io`).
 6. v2 ideas from the plan:
-   - Suggestions, for example "these lights are all on ZHA: make a native group". The `zha/group/add` and `zha/group/members/add` commands exist.
+   - Create the native group from the hint. The `zha/group/add` and `zha/group/members/add` commands exist.
    - Edit native ZHA and Zigbee2MQTT groups on the page.
    - Matter groupcast when HA supports it (OpenHomeFoundation roadmap #216).
    - Hue groups (`is_hue_group`), and cover, fan and valve groups.
 
 ## Rules from the owner
 
+- Follow https://contributors.home-assistant.io/design/ for all UI work.
 - Write READMEs and user docs in ASD-STE100 (Simplified Technical English).
 - Do not commit secrets, tokens or photo EXIF data.
 - The owner merges PRs and decides about pushes. Ask before an outward action.

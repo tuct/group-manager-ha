@@ -17,7 +17,7 @@ from homeassistant.helpers import entity_registry as er
 
 from ..const import MECHANISM_NATIVE, SOURCE_DECONZ
 from ..model import Group, area_of, make_member
-from . import StaticSource
+from . import WARNING_OTHER_MEMBERS, StaticSource
 
 DECONZ_DOMAIN = "deconz"
 
@@ -67,6 +67,9 @@ class DeconzSource(StaticSource):
                         area_id=area_of(hass, registry.async_get(entity_id)) if entity_id else None,
                         edit_url=f"/config/integrations/integration/{DECONZ_DOMAIN}",
                         members=members,
+                        warnings=[]
+                        if len(members) == len(group.lights)
+                        else [WARNING_OTHER_MEMBERS],
                     )
                 )
         return groups

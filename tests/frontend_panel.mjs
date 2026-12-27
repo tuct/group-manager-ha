@@ -1,4 +1,4 @@
-// The panel's logic without a browser: filters, sections, badges, the member picker, save messages.
+// The panel's logic without a browser: commands, advice, filters, sections, rows, the member picker, save messages.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
@@ -7,142 +7,237 @@ globalThis.HTMLElement = class {};
 globalThis.customElements = { get: () => null, define: (_name, value) => { Panel = value; } };
 await import("../custom_components/group_manager/frontend/group-manager-panel.js");
 
-const HELPER = {
-  id: "helper:e1",
-  source: "helper",
-  name: "Living room",
-  domain: "light",
-  mechanism: "per_member",
-  entity_id: "light.living_room",
-  area_id: "living",
-  editable: true,
-  edit_url: null,
-  entry_id: "e1",
-  options: { hide_members: true, all: false },
-  members: [
-    { entity_id: "light.sofa", name: "Sofa", protocol: "zigbee", integration: "zha", area_id: "living", device_id: null },
-    { entity_id: "light.desk", name: "Desk", protocol: "matter", integration: "matter", area_id: "office", device_id: null },
-  ],
-  warnings: [],
-  protocols: ["matter", "zigbee"],
+const PLATFORMS = {
+  "light.a": "deconz", "light.b": "deconz", "light.c": "deconz", "light.sofa": "zha", "light.floor": "zha",
+  "light.desk": "matter", "light.shelf": "matter", "light.z1": "mqtt", "light.z2": "mqtt", "light.y1": "mqtt", "light.plain": "mqtt",
+  "switch.p1": "deconz", "switch.p2": "deconz", "switch.q1": "zha", "switch.q2": "zha",
 };
-const ZHA = {
-  ...HELPER,
-  id: "zha:2:light",
-  source: "zha",
-  name: "Kitchen",
-  mechanism: "native_multicast",
-  entity_id: "light.kitchen",
-  area_id: null,
-  editable: false,
-  edit_url: "/config/zha/group/2",
-  entry_id: null,
-  options: {},
-  members: [{ entity_id: "light.spot", name: "Spot", protocol: "zigbee", integration: "zha", area_id: null, device_id: null }],
-  protocols: ["zigbee"],
+const z2m = (via) => ({ identifiers: [["mqtt", "zigbee2mqtt_0x1"]], via_device_id: via });
+const DEVICES = {
+  "light.desk": { area_id: "office" }, "light.z1": z2m("bridge1"), "light.z2": z2m("bridge1"), "light.y1": z2m("bridge2"),
+  "light.plain": { identifiers: [["mqtt", "other"]] },
 };
-const SWITCHES = { ...HELPER, id: "helper:e2", name: "Plugs", domain: "switch", entity_id: "switch.plugs", area_id: null, members: [], protocols: [] };
+const member = (entity_id) => ({ entity_id, name: entity_id.split(".")[1], protocol: "x", integration: null, area_id: null, device_id: null });
+const helper = (name, ids, extra = {}) => ({
+  id: `helper:${name}`, source: "helper", name, domain: "light", mechanism: "per_member", entity_id: `light.${name.toLowerCase()}`,
+  area_id: null, editable: true, edit_url: null, entry_id: name, options: { hide_members: true, all: false },
+  members: ids.map(member), warnings: [], ...extra,
+});
+const native = (name, ids, extra = {}) =>
+  helper(name, ids, { id: `deconz:${name}`, source: "deconz", mechanism: "native_multicast", editable: false, edit_url: "/config/x", entry_id: null, options: {}, ...extra });
 
-function panel(groups = [HELPER, ZHA, SWITCHES], states = {}) {
+const COUNTER = native("Counter", ["light.a", "light.b", "light.c"]);
+const KITCHEN = helper("Kitchen", ["light.a", "light.b", "light.c", "light.desk"], { area_id: "kitchen" });
+const LIVING = helper("Living", ["light.sofa", "light.floor", "light.desk"]);
+const MATTER = helper("Matter", ["light.desk", "light.shelf"]);
+const PLUGS = helper("Plugs", ["switch.p1", "switch.p2"], { domain: "switch", entity_id: "switch.plugs" });
+
+function panel(groups = [COUNTER, KITCHEN, LIVING, MATTER, PLUGS], states = {}) {
   const p = Object.create(Panel.prototype);
   p._data = { groups, errors: [] };
-  p._filter = { search: "", source: "", domain: "", perMember: false, by: "area" };
-  p._confirm = null;
-  p._dialog = null;
+  p._filter = { search: "", source: "", domain: "", kind: "", faster: false, by: "area" };
+  p._draft = null;
+  p._sel = null;
+  p._pending = null;
   p._hass = {
-    areas: { living: { name: "Living room" }, office: { name: "Office" } },
-    entities: {
-      "light.sofa": { platform: "zha", area_id: "living" },
-      "light.desk": { platform: "matter", device_id: "d1" },
-      "light.living_room": { platform: "group" },
-    },
-    devices: { d1: { area_id: "office" } },
+    areas: { kitchen: { name: "Kitchen" }, office: { name: "Office" } },
+    entities: Object.fromEntries(Object.entries(PLATFORMS).map(([id, platform]) => [id, { platform, device_id: id }])),
+    devices: DEVICES,
     states: {},
   };
-  for (const [id, [state, attributes = {}]] of Object.entries(states))
-    p._hass.states[id] = { entity_id: id, state, attributes };
+  for (const [id, [state, attributes = {}]] of Object.entries(states)) p._hass.states[id] = { entity_id: id, state, attributes };
   return p;
 }
+const names = (rows) => rows.map((r) => r.group.name);
 
-test("filters: source, type, one by one, search in members and areas", () => {
+test("kinds: a native group is one command, a software group one per member", () => {
   const p = panel();
-  assert.equal(p._filtered().length, 3);
-  p._filter.source = "zha";
-  assert.deepEqual(p._filtered().map((g) => g.name), ["Kitchen"]);
-  p._filter = { ...p._filter, source: "", domain: "switch" };
-  assert.deepEqual(p._filtered().map((g) => g.name), ["Plugs"]);
-  p._filter = { ...p._filter, domain: "", perMember: true };
-  assert.deepEqual(p._filtered().map((g) => g.name), ["Living room", "Plugs"]);
-  p._filter = { ...p._filter, perMember: false, search: "desk" };
-  assert.deepEqual(p._filtered().map((g) => g.name), ["Living room"]);
-  p._filter.search = "living";
-  assert.deepEqual(p._filtered().map((g) => g.name), ["Living room"]);
+  assert.equal(p._factsOf(COUNTER).label, "Native · 1 command");
+  assert.equal(p._factsOf(KITCHEN).label, "Software · 4 commands");
+  assert.deepEqual(p._factsOf(KITCHEN).protocols, ["Matter", "Zigbee"]);
+});
+
+test("a group with a native group in it is hybrid, also through another group", () => {
+  const hybrid = helper("Mix", ["light.counter", "light.desk"]);
+  const outer = helper("Outer", ["light.mix", "light.shelf"]);
+  const p = panel([COUNTER, hybrid, outer]);
+  assert.equal(p._factsOf(hybrid).label, "Hybrid · 2 commands");
+  assert.deepEqual(p._factsOf(hybrid).protocols, ["Matter", "Zigbee"]);
+  assert.equal(p._factsOf(outer).label, "Hybrid · 3 commands");
+});
+
+test("groups that contain each other do not hang", () => {
+  const p = panel([helper("One", ["light.two", "light.a"]), helper("Two", ["light.one", "light.b"])]);
+  assert.equal(p._facts(["light.one"], "light").commands, 2);
+});
+
+test("advice: an existing native group in place of its members, and the swap", () => {
+  const p = panel();
+  const { advice } = p._factsOf(KITCHEN);
+  assert.equal(advice.ready, COUNTER);
+  assert.equal(advice.title, "Can be hybrid: 2 commands");
+  assert.match(advice.text, /Counter already contains a, b, and c\./);
+  assert.deepEqual(p._swapped(KITCHEN, advice), ["light.counter", "light.desk"]);
+  const html = p._detailHtml.call(Object.assign(p, { _sel: KITCHEN.id }));
+  assert.match(html, /data-action="swap"[^>]*>Use Counter</);
+});
+
+test("advice: the same members as a native group: use that one, no swap", () => {
+  const same = helper("Same", ["light.a", "light.b", "light.c"]);
+  const p = panel([COUNTER, same]);
+  assert.equal(p._factsOf(same).advice.title, "Can be native: 1 command");
+  p._sel = same.id;
+  assert.doesNotMatch(p._detailHtml(), /data-action="swap"/);
+});
+
+test("advice: a native group that controls more than its members is not suggested", () => {
+  const more = { ...COUNTER, warnings: ["other_members"] };
+  const p = panel([more, KITCHEN]);
+  assert.equal(p._factsOf(KITCHEN).advice.ready, null);
+  const bigger = native("Counter", ["light.a", "light.b", "light.z1"]);
+  assert.equal(panel([bigger, KITCHEN])._factsOf(KITCHEN).advice.ready, null);
+});
+
+test("advice: a new native group, only for members on one Zigbee network", () => {
+  const p = panel();
+  const { advice } = p._factsOf(LIVING);
+  assert.equal(advice.title, "Can be hybrid: 2 commands");
+  assert.equal(advice.text, "Create a native group in ZHA with sofa and floor. Then use it here in place of these members.");
+  assert.equal(p._facts(["light.sofa", "light.a"], "light").advice, null);
+  assert.equal(p._facts(["light.z1", "light.y1"], "light").advice, null);
+  assert.match(p._facts(["light.z1", "light.z2"], "light").advice.text, /in Zigbee2MQTT with/);
+  assert.equal(p._talks("light.plain").network, null);
+});
+
+test("no advice, with the reason: Matter lights, and switches on deCONZ but not on ZHA", () => {
+  const p = panel();
+  assert.equal(p._factsOf(MATTER).advice, null);
+  assert.match(p._factsOf(MATTER).text, /no native Matter groups yet/);
+  assert.equal(p._factsOf(PLUGS).advice, null);
+  assert.match(p._factsOf(PLUGS).text, /deCONZ has no native groups for switches/);
+  assert.equal(p._facts(["switch.q1", "switch.q2"], "switch").advice.title, "Can be native: 1 command");
+});
+
+test("filters: source, type, kind, can be faster, search in members and areas", () => {
+  const p = panel();
+  const shown = (filter) => {
+    p._filter = { search: "", source: "", domain: "", kind: "", faster: false, by: "area", ...filter };
+    return names(p._filtered());
+  };
+  assert.equal(shown({}).length, 5);
+  assert.deepEqual(shown({ source: "deconz" }), ["Counter"]);
+  assert.deepEqual(shown({ domain: "switch" }), ["Plugs"]);
+  assert.deepEqual(shown({ kind: "native" }), ["Counter"]);
+  assert.deepEqual(shown({ faster: true }), ["Kitchen", "Living"]);
+  assert.deepEqual(shown({ search: "shelf" }), ["Matter"]);
+  assert.deepEqual(shown({ search: "kitchen" }), ["Kitchen"]);
 });
 
 test("sections: by area with 'No area' last, or by source", () => {
   const p = panel();
-  assert.deepEqual(p._sections(p._filtered()).map(([t, l]) => [t, l.length]), [["Living room", 1], ["No area", 2]]);
+  assert.deepEqual(p._sections(p._filtered()).map(([t, l]) => [t, l.length]), [["Kitchen", 1], ["No area", 4]]);
   p._filter.by = "source";
-  assert.deepEqual(p._sections(p._filtered()).map(([t]) => t), ["HA group", "ZHA"]);
+  assert.deepEqual(p._sections(p._filtered()).map(([t]) => t), ["deCONZ", "Home Assistant group"]);
 });
 
-test("a helper card: badges, members with protocol, edit and delete", () => {
-  const html = panel([HELPER], { "light.living_room": ["on"], "light.sofa": ["on"], "light.desk": ["unavailable"] })._groupCard(HELPER);
-  assert.match(html, /HA group/);
-  assert.match(html, /One by one/);
-  assert.match(html, /popcorn effect/);
-  assert.match(html, />Mixed</);
-  assert.match(html, /class="toggle on"/);
-  assert.match(html, /chip on[^>]*data-entity="light\.sofa"/);
-  assert.match(html, /chip off[^>]*data-entity="light\.desk"/);
+test("a row: label, source, hint, and the toggle", () => {
+  const p = panel(undefined, { "light.kitchen": ["on"], "light.living": ["unavailable"] });
+  const html = p._row({ group: KITCHEN, facts: p._factsOf(KITCHEN) }, true);
+  assert.match(html, /Software · 4 commands/);
+  assert.match(html, /Home Assistant group · Matter \+ Zigbee/);
+  assert.match(html, /Can be hybrid: 2 commands/);
+  assert.match(html, /class="toggle on" role="switch"/);
+  assert.match(p._toggle(LIVING), /disabled/);
+  assert.equal(p._toggle({ ...COUNTER, entity_id: null }), "");
+});
+
+test("the detail: members with state and protocol; edit and delete only for helpers", () => {
+  const p = panel(undefined, { "light.a": ["on", { friendly_name: "Left" }], "light.b": ["off"] });
+  p._sel = KITCHEN.id;
+  let html = p._detailHtml();
+  assert.match(html, /Left<span class="sub">light\.a/);
+  assert.match(html, />On</);
+  assert.match(html, />Unavailable</);
   assert.match(html, /data-action="edit"/);
   assert.match(html, /data-action="delete"/);
+  p._sel = COUNTER.id;
+  html = p._detailHtml();
+  assert.doesNotMatch(html, /data-action="(edit|delete)"/);
+  assert.match(html, /href="\/config\/x" data-action="navigate">Edit in deCONZ \(Phoscon\)</);
 });
 
-test("a native card: at once, read-only, a link to where it is edited", () => {
-  const html = panel([ZHA], { "light.kitchen": ["off"] })._groupCard(ZHA);
-  assert.match(html, /At once/);
-  assert.doesNotMatch(html, /Mixed/);
-  assert.doesNotMatch(html, /data-action="edit"/);
-  assert.match(html, /data-path="\/config\/zha\/group\/2"[^>]*>.*Edit in ZHA/s);
+test("warnings of a native group", () => {
+  const g = native("Garage", [], { entity_id: null, warnings: ["no_entity"] });
+  assert.match(panel([g])._detailHtml(), /no entity in Home Assistant/);
 });
 
-test("a group without entity: no toggle, the warning", () => {
-  const g = { ...ZHA, entity_id: null, warnings: ["no_entity"] };
-  const html = panel([g])._groupCard(g);
-  assert.doesNotMatch(html, /class="toggle/);
-  assert.match(html, /no entity in Home Assistant/);
+test("no groups and no results have their own text", () => {
+  assert.match(panel([])._listHtml(), /No groups yet/);
+  const p = panel();
+  p._filter.search = "nothing like this";
+  assert.match(p._listHtml(), /No results found/);
 });
 
-test("the picker: only the group's domain, not the group itself, chosen first, protocol and area", () => {
-  const p = panel([HELPER], {
+test("the picker: the group's domain, not the group itself, its members first, then native groups", () => {
+  const p = panel(undefined, {
     "light.sofa": ["on", { friendly_name: "Sofa" }],
     "light.desk": ["off", { friendly_name: "Desk" }],
-    "light.living_room": ["on", { friendly_name: "Living room" }],
-    "switch.plug": ["off", { friendly_name: "Plug" }],
+    "light.counter": ["on", { friendly_name: "Counter" }],
+    "light.living": ["on", { friendly_name: "Living" }],
+    "switch.p1": ["off"],
   });
-  p._dialog = { ownEntity: "light.living_room" };
-  const list = p._pickerEntities("light", "", ["light.sofa"]);
-  assert.deepEqual(list.map((e) => [e.entity_id, e.chosen, e.protocol, e.area]), [
-    ["light.sofa", true, "zigbee", "Living room"],
-    ["light.desk", false, "matter", "Office"],
+  p._draft = { ownEntity: "light.living" };
+  assert.deepEqual(p._pickerEntities("light", "", ["light.sofa"]).map((e) => [e.entity_id, e.type, e.area]), [
+    ["light.sofa", "Zigbee", ""],
+    ["light.counter", "Native group", ""],
+    ["light.desk", "Matter", "Office"],
   ]);
   assert.deepEqual(p._pickerEntities("light", "office", []).map((e) => e.entity_id), ["light.desk"]);
-  assert.deepEqual(p._pickerEntities("switch", "", []).map((e) => e.entity_id), ["switch.plug"]);
+  assert.deepEqual(p._pickerEntities("switch", "", []).map((e) => e.entity_id), ["switch.p1"]);
+});
+
+test("Zigbee2MQTT lights count as Zigbee in the picker, other MQTT lights do not", () => {
+  const p = panel([], { "light.z1": ["on"], "light.plain": ["on"] });
+  assert.deepEqual(p._pickerEntities("light", "", []).map((e) => e.type), ["MQTT", "Zigbee"]);
 });
 
 test("save messages: create and update", () => {
   const p = panel();
   const base = { name: "Hall", entities: ["light.sofa"], hide_members: false, all: true };
-  assert.deepEqual(p._saveMessage({ ...base, mode: "create", domain: "light" }), {
-    type: "group_manager/helper/create", domain: "light", name: "Hall", entities: ["light.sofa"], hide_members: false, all: true,
+  assert.deepEqual(p._saveMessage({ ...base, mode: "create", domain: "light" }), { type: "group_manager/helper/create", domain: "light", ...base });
+  assert.deepEqual(p._saveMessage({ ...base, mode: "edit", entryId: "e1" }), { type: "group_manager/helper/update", entry_id: "e1", ...base });
+});
+
+test("the swap keeps the options, and Undo puts the members back", async () => {
+  const p = panel();
+  const sent = [];
+  const toasts = [];
+  p._hass.connection = { sendMessagePromise: async (m) => sent.push(m) };
+  p._renderLive = () => {};
+  p._toast = (message, undo) => toasts.push({ message, undo });
+  await p._swap(KITCHEN);
+  assert.deepEqual(sent[0], {
+    type: "group_manager/helper/update", entry_id: "Kitchen", name: "Kitchen", entities: ["light.counter", "light.desk"], hide_members: true, all: false,
   });
-  assert.deepEqual(p._saveMessage({ ...base, mode: "edit", entryId: "e1" }), {
-    type: "group_manager/helper/update", entry_id: "e1", name: "Hall", entities: ["light.sofa"], hide_members: false, all: true,
-  });
+  assert.equal(toasts[0].message, "Kitchen now uses Counter");
+  await toasts[0].undo();
+  assert.deepEqual(sent[1].entities, ["light.a", "light.b", "light.c", "light.desk"]);
+});
+
+test("a form is changed only when its content is", () => {
+  const p = panel();
+  p._draft = { domain: "light", name: "Hall", entities: ["light.a", "light.b"], hide_members: false, all: false };
+  p._draft.saved = p._content(p._draft);
+  p._draft.search = "x";
+  p._draft.entities = ["light.b", "light.a"];
+  assert.equal(p._dirty(), false);
+  p._draft.name = "Hallway";
+  assert.equal(p._dirty(), true);
 });
 
 test("names are escaped", () => {
-  const g = { ...ZHA, name: "<b>x</b>" };
-  assert.match(panel([g])._groupCard(g), /&lt;b&gt;x&lt;\/b&gt;/);
+  const g = native("Bad", ["light.a"], { name: "<b>x</b>" });
+  const p = panel([g]);
+  assert.match(p._row({ group: g, facts: p._factsOf(g) }, false), /&lt;b&gt;x&lt;\/b&gt;/);
+  assert.doesNotMatch(p._detailHtml(), /<b>x/);
 });

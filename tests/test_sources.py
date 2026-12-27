@@ -96,6 +96,8 @@ async def test_deconz(hass: HomeAssistant) -> None:
         ("light.sofa", "zigbee"),
         ("switch.lamp_plug", "zigbee"),
     ]
+    # light 9 has no entity: the group controls more than the page shows
+    assert group["warnings"] == ["other_members"]
 
 
 async def test_deconz_not_loaded(hass: HomeAssistant) -> None:
@@ -134,8 +136,31 @@ async def test_zha(hass: HomeAssistant) -> None:
     assert kitchen["edit_url"] == "/config/zha/group/2"
     assert kitchen["mechanism"] == "native_multicast"
     assert [m["entity_id"] for m in kitchen["members"]] == ["light.spot_1", "light.spot_2"]
+    assert kitchen["warnings"] == []
     assert data["Unused"]["warnings"] == ["no_entity"]
     assert data["Unused"]["entity_id"] is None
+
+
+async def test_native_group_with_other_members(hass: HomeAssistant) -> None:
+    """A light group that also has a plug says so; two endpoints of a lamp show it once."""
+    hass.config.components.add("zha")
+    entry, group_dev = add_device(hass, "zha", "Desk group", identifiers={("zha", "grp_4")})
+    add_entity(hass, "zha", "light.desk_group", device=group_dev, entry=entry)
+    _, lamp = add_device(hass, "zha", "Lamp", connections={("zigbee", "00:0d:01")})
+    add_entity(hass, "zha", "light.lamp", device=lamp, entry=entry)
+    _, plug = add_device(hass, "zha", "Plug", connections={("zigbee", "00:0d:02")})
+    add_entity(hass, "zha", "switch.plug", device=plug, entry=entry)
+
+    def desk(*ieees: str) -> dict:
+        members = [NS(device=NS(ieee=ieee)) for ieee in ieees]
+        group = NS(group=NS(group_id=4, name="Desk", members=members), device_id=group_dev.id)
+        return by_name(snapshot(hass, ZhaSource(zha_proxy({4: group}))))["Desk"]
+
+    assert desk("00:0d:01")["warnings"] == []
+    for ieees in (("00:0d:01", "00:0d:02"), ("00:0d:01", "00:0d:01"), ("00:0d:01", "00:0d:99")):
+        group = desk(*ieees)
+        assert group["warnings"] == ["other_members"]
+        assert [m["entity_id"] for m in group["members"]] == ["light.lamp"]
 
 
 async def test_z2m(hass: HomeAssistant) -> None:
