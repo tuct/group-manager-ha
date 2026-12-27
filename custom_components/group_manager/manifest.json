@@ -1,0 +1,27 @@
+{
+  "domain": "group_manager",
+  "name": "Group Manager",
+  "after_dependencies": [
+    "deconz",
+    "frontend",
+    "group",
+    "http",
+    "matter",
+    "mqtt",
+    "panel_custom",
+    "websocket_api",
+    "zha"
+  ],
+  "codeowners": [
+    "@tuct"
+  ],
+  "config_flow": true,
+  "dependencies": [],
+  "documentation": "https://github.com/tuct/group-manager-ha",
+  "integration_type": "service",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/tuct/group-manager-ha/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "0.1.0"
+}

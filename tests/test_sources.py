@@ -1,0 +1,194 @@
+"""The read-only sources: YAML groups, Matter Binding Helper groups, deCONZ, ZHA, Zigbee2MQTT."""
+
+from __future__ import annotations
+
+import json
+from types import SimpleNamespace as NS
+
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+from custom_components.group_manager.index import GroupIndex
+from custom_components.group_manager.sources.deconz import DeconzSource
+from custom_components.group_manager.sources.matter_helper import MatterHelperSource
+from custom_components.group_manager.sources.yaml_group import YamlGroupSource
+from custom_components.group_manager.sources.z2m import GROUP_ID_PREFIX, Z2mSource
+from custom_components.group_manager.sources.zha import ZhaSource
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.core import HomeAssistant
+from homeassistant.setup import async_setup_component
+
+from .conftest import add_device, add_entity, by_name
+
+
+def snapshot(hass: HomeAssistant, *sources) -> dict:
+    return GroupIndex(hass, list(sources)).snapshot()
+
+
+async def test_yaml_group(hass: HomeAssistant) -> None:
+    """A YAML light group: shown, not editable, one command per member."""
+    hass.states.async_set("light.a", "on")
+    hass.states.async_set("light.b", "off")
+    assert await async_setup_component(
+        hass,
+        "light",
+        {
+            "light": [
+                {"platform": "group", "name": "Yaml lights", "entities": ["light.a", "light.b"]}
+            ]
+        },
+    )
+    await hass.async_block_till_done()
+    group = by_name(snapshot(hass, YamlGroupSource()))["Yaml lights"]
+    assert group["source"] == "yaml_group"
+    assert group["editable"] is False
+    assert group["mechanism"] == "per_member"
+    assert [m["entity_id"] for m in group["members"]] == ["light.a", "light.b"]
+    assert group["members"][0]["protocol"] == "unknown"
+
+
+async def test_matter_helper_groups(hass: HomeAssistant) -> None:
+    """A Matter Binding Helper group: its own source, not a YAML group too."""
+    entry, device = add_device(hass, "matter", "Bulb")
+    add_entity(hass, "matter", "light.bulb_1", device=device, entry=entry)
+    hass.states.async_set(
+        "light.matter_kitchen",
+        "on",
+        {"friendly_name": "Kitchen (Matter)", "matter_group_id": 3, "entity_id": ["light.bulb_1"]},
+    )
+    data = snapshot(hass, YamlGroupSource(), MatterHelperSource())
+    assert [g["source"] for g in data["groups"]] == ["matter_helper"]
+    group = data["groups"][0]
+    assert group["name"] == "Kitchen (Matter)"
+    assert group["mechanism"] == "per_member"
+    assert group["edit_url"] == "/matter-binding-helper-panel"
+    assert group["members"][0]["protocol"] == "matter"
+
+
+async def test_deconz(hass: HomeAssistant) -> None:
+    """A deCONZ group: its entity and its lights (a power plug as a switch), sent at once."""
+    hass.config.components.add("deconz")
+    hub = NS(
+        bridgeid="BRIDGE",
+        api=NS(
+            lights=NS(lights={"1": NS(unique_id="00:aa-01"), "2": NS(unique_id="00:bb-01")}),
+            groups={
+                "5": NS(
+                    name="Living", lights=["1", "2", "9"], deconz_id="/groups/5", resource_id="5"
+                ),
+                "6": NS(name="Empty", lights=[], deconz_id="/groups/6", resource_id="6"),
+            },
+        ),
+    )
+    entry = MockConfigEntry(domain="deconz", state=ConfigEntryState.LOADED)
+    entry.add_to_hass(hass)
+    entry.runtime_data = hub
+    add_entity(hass, "deconz", "light.living", unique_id="BRIDGE-/groups/5", entry=entry)
+    add_entity(hass, "deconz", "light.sofa", unique_id="00:aa-01", entry=entry)
+    add_entity(hass, "deconz", "switch.lamp_plug", unique_id="00:bb-01", entry=entry)
+    data = snapshot(hass, DeconzSource())
+    # not loaded again, so the teardown does not unload a deCONZ that never ran
+    entry.mock_state(hass, ConfigEntryState.NOT_LOADED)
+    assert list(by_name(data)) == ["Living"]
+    group = by_name(data)["Living"]
+    assert group["entity_id"] == "light.living"
+    assert group["mechanism"] == "native_multicast"
+    assert [(m["entity_id"], m["protocol"]) for m in group["members"]] == [
+        ("light.sofa", "zigbee"),
+        ("switch.lamp_plug", "zigbee"),
+    ]
+
+
+async def test_deconz_not_loaded(hass: HomeAssistant) -> None:
+    """No deCONZ: no deCONZ groups, no error."""
+    assert snapshot(hass, DeconzSource()) == {"groups": [], "errors": []}
+
+
+def zha_proxy(groups: dict) -> object:
+    return lambda _hass: NS(group_proxies=groups)
+
+
+async def test_zha(hass: HomeAssistant) -> None:
+    """A ZHA group: its group entity and the members' lights; an empty one gets a warning."""
+    hass.config.components.add("zha")
+    entry, group_dev = add_device(hass, "zha", "Kitchen group", identifiers={("zha", "grp_2")})
+    add_entity(hass, "zha", "light.kitchen_group", device=group_dev, entry=entry)
+    members = []
+    for n, ieee in enumerate(("00:0d:01", "00:0d:02"), start=1):
+        _, dev = add_device(hass, "zha", f"Spot {n}", connections={("zigbee", ieee)})
+        add_entity(hass, "zha", f"light.spot_{n}", device=dev, entry=entry)
+        members.append(NS(device=NS(ieee=ieee)))
+    source = ZhaSource(
+        zha_proxy(
+            {
+                2: NS(
+                    group=NS(group_id=2, name="Kitchen", members=members), device_id=group_dev.id
+                ),
+                3: NS(group=NS(group_id=3, name="Unused", members=[]), device_id=None),
+            }
+        )
+    )
+    data = by_name(snapshot(hass, source))
+    kitchen = data["Kitchen"]
+    assert kitchen["id"] == "zha:2:light"
+    assert kitchen["entity_id"] == "light.kitchen_group"
+    assert kitchen["edit_url"] == "/config/zha/group/2"
+    assert kitchen["mechanism"] == "native_multicast"
+    assert [m["entity_id"] for m in kitchen["members"]] == ["light.spot_1", "light.spot_2"]
+    assert data["Unused"]["warnings"] == ["no_entity"]
+    assert data["Unused"]["entity_id"] is None
+
+
+async def test_z2m(hass: HomeAssistant) -> None:
+    """Zigbee2MQTT's groups payload: group entity by its device, members by IEEE address."""
+    entry, group_dev = add_device(
+        hass, "mqtt", "Office group", identifiers={("mqtt", f"{GROUP_ID_PREFIX}7")}
+    )
+    add_entity(hass, "mqtt", "light.office", device=group_dev, entry=entry)
+    _, bulb = add_device(hass, "mqtt", "Office bulb", identifiers={("mqtt", "zigbee2mqtt_0xabc")})
+    add_entity(hass, "mqtt", "light.office_bulb", device=bulb, entry=entry)
+    source = Z2mSource("zigbee2mqtt")
+    assert source.topic == "zigbee2mqtt/bridge/groups"
+    source.update(
+        json.dumps(
+            [
+                {
+                    "id": 7,
+                    "friendly_name": "Office",
+                    "members": [{"ieee_address": "0xabc", "endpoint": 1}],
+                },
+                {"id": 8, "friendly_name": "Gone", "members": []},
+            ]
+        )
+    )
+    data = by_name(snapshot(hass, source))
+    office = data["Office"]
+    assert office["entity_id"] == "light.office"
+    assert office["mechanism"] == "native_multicast"
+    assert [(m["entity_id"], m["protocol"]) for m in office["members"]] == [
+        ("light.office_bulb", "zigbee")
+    ]
+    assert data["Gone"]["warnings"] == ["no_entity"]
+    # rubbish on the topic keeps the last groups
+    source.update("not json")
+    source.update(json.dumps({"id": 1}))
+    assert "Office" in by_name(snapshot(hass, source))
+
+
+class Broken:
+    name = "broken"
+
+    def groups(self, hass):
+        raise RuntimeError("boom")
+
+    async def async_start(self, hass, notify):
+        return None
+
+
+async def test_failing_source(hass: HomeAssistant) -> None:
+    """A failing source is reported; the others still show their groups."""
+    hass.states.async_set(
+        "light.m", "on", {"friendly_name": "M", "matter_group_id": 1, "entity_id": []}
+    )
+    data = snapshot(hass, Broken(), MatterHelperSource())
+    assert data["errors"] == [{"source": "broken", "error": "boom"}]
+    assert list(by_name(data)) == ["M"]

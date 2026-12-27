@@ -1,0 +1,26 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Group Manager",
+        "description": "Add the Groups page to the sidebar. It shows every light and switch group: Group helpers, YAML groups, deCONZ, ZHA and Zigbee2MQTT groups, and Matter groups from the Matter Binding Helper."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Group Manager is already set up."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Group Manager options",
+        "data": {
+          "z2m_base_topic": "Zigbee2MQTT base topic"
+        },
+        "data_description": {
+          "z2m_base_topic": "The base topic of Zigbee2MQTT. Its groups come in on <base topic>/bridge/groups. The default is zigbee2mqtt."
+        }
+      }
+    }
+  }
+}
