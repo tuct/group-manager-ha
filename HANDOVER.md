@@ -4,9 +4,9 @@ Status on 2026-12-27. For the next person or session that works on this repo.
 
 ## State
 
-- Local commits on `main`, not pushed. The first is `2e2daad` ("Group Manager 0.1.0: all light and switch groups on one page"). The commit "Redesign the Groups page" adds the new panel design.
+- The branch is `main`. The first commit is `2e2daad` ("Group Manager 0.1.0: all light and switch groups on one page"). The commit "Redesign the Groups page" adds the new panel design.
 - The design is a private canvas: https://claude.ai/artifact/HGNNnKNfQr6GayJWrbMMuv. The panel is the reference where the two differ.
-- **There is no GitHub repo yet.** The name `tuct/group-manager-ha` is confirmed by the owner. Do not create or push the repo until the owner says so.
+- The public repo is https://github.com/tuct/group-manager-ha. There is no release yet.
 - It is not tested on a real Home Assistant installation. Say "not tested on hardware" until the owner reports a run.
 - The owner's setup: deCONZ (most Zigbee groups), IKEA Matter-over-Thread devices, Group helpers. ZHA and Zigbee2MQTT are supported but are not in their setup.
 
@@ -95,7 +95,7 @@ Run the full tests on 2026.12 when a newer plugin is on PyPI.
 
 In this order:
 
-1. **Owner decision:** create the public repo `tuct/group-manager-ha` and push. HACS needs it to install the integration.
+1. Done on 2026-12-27: the public repo exists and `main` is pushed.
 2. The owner installs it through HACS (custom repository) and reports. Do not connect to or test on the owner's HA yourself.
 3. Fix what the first run shows. Then take real screenshots, ideally with `scripts/screenshots.py` from room-climate-ha, adapted.
 4. Copy the Starlight `site/` folder and `pages.yml` from room-climate-ha, with a new `site/config.json`.
