@@ -35,7 +35,7 @@ const PLUGS = helper("Plugs", ["switch.p1", "switch.p2"], { domain: "switch", en
 function panel(groups = [COUNTER, KITCHEN, LIVING, MATTER, PLUGS], states = {}) {
   const p = Object.create(Panel.prototype);
   p._data = { groups, suggestions: [], controls: [], networks: {}, errors: [] };
-  Object.assign(p, { _search: "", _tab: "group", _othersToo: false, _draft: null, _sel: null, _page: null, _trail: [], _scroll: 0 });
+  Object.assign(p, { _search: "", _tab: "group", _othersToo: false, _only: false, _listScroll: 0, _draft: null, _sel: null, _page: null, _trail: [], _scroll: 0 });
   p._zha = { device: "", reading: false, result: null };
   p._dismissedToo = false;
   p._pending = null;
@@ -576,4 +576,31 @@ test("lights and switches that nothing uses are behind a button; a search finds 
   // nothing is connected yet: show everything
   const fresh = panel([], { "light.lonely": ["on"] });
   assert.ok(fresh._shown(fresh._map(), "light").some((n) => n.key === "light.lonely"));
+});
+
+test("a selection can show only what is connected, with the selected item in its list", () => {
+  const p = moving(connected());
+  p._sel = "helper:Kitchen";
+  const keys = () => ["control", "group", "light"].flatMap((c) => p._shown(p._map(), c).map((n) => n.key)).sort();
+  const all = keys();
+  assert.match(p._barHtml(p._map()), /aria-pressed="true">Highlight<[\s\S]*aria-pressed="false">Only connected</);
+  p._setOnly(true);
+  assert.deepEqual(keys(), ["automation.leave", "helper:House", "helper:Kitchen", "light.a", "light.desk", "r1"]);
+  assert.ok(all.length > keys().length);
+  assert.equal(p._shownEdges(p._map()).filter((e) => e.state === "lit").length, 5);
+  assert.doesNotMatch(p._colsHtml(p._map()), /others-too|item dim/);
+  p._search = "desk"; // the search is in the connected items; the selected one stays
+  assert.deepEqual(keys(), ["helper:Kitchen", "light.desk"]);
+  p._search = "";
+  window.scrollY = 0;
+  p._select(null);
+  assert.deepEqual(keys().includes("deconz:Counter"), true);
+  window.scrollY = 300;
+  p._select("light.a");
+  assert.equal(p.scrolled, 0);
+  p._select(null);
+  assert.equal(p.scrolled, 300);
+  p._setOnly(false);
+  p._sel = "helper:Kitchen";
+  assert.deepEqual(keys(), all);
 });

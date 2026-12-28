@@ -116,6 +116,9 @@ const COLS = [
 const NO_AREA = "No area";
 const GONE = '<p class="muted">This is not in Home Assistant any more.</p>';
 
+// what a selection does is kept in this browser
+const ONLY_KEY = "group-manager-only-connected";
+
 // what an error in the data is about, when it is not about the groups of a source
 const PARTS = {
   suggestions: "automations",
@@ -180,6 +183,11 @@ class GroupManagerPanel extends HTMLElement {
     this._search = "";
     this._tab = "group"; // the list that a phone shows
     this._sel = null; // the key of the selected item on the start page
+    this._only = false; // a selection hides what is not connected to it
+    try {
+      this._only = localStorage.getItem(ONLY_KEY) === "true";
+    } catch {} // no storage: highlight only
+    this._listScroll = 0; // where the lists were before the selection
     this._page = null; // the open page, {kind: "group", "light", "control" or "suggestion", id}; none: the start page
     this._trail = []; // the pages before it, for Back
     this._scroll = 0; // where the start page was
@@ -796,14 +804,20 @@ class GroupManagerPanel extends HTMLElement {
 
   // ---- the start page ----
 
-  // one list as it shows now: the search, and on a phone only what is connected to the selected item
+  // Only the selected item and what is connected to it: on a phone always, or as the user selected.
+  _connectedOnly() {
+    return !!this._sel && (!!this._narrow || !!this._only);
+  }
+
+  // one list as it shows now: the search, and only what is connected if that is selected
   _shown(map, col) {
     const q = this._search.trim().toLowerCase();
-    const near = this._narrow && this._sel ? this._path(map.edges, this._sel).near : null;
+    const near = this._connectedOnly() ? this._path(map.edges, this._sel).near : null;
     const others = col === "light" ? new Set(this._others(map)) : null;
     return map[`${col}s`].filter((n) => {
+      if (n.key === this._sel && !this._narrow) return true;
       if (n.old || (near && !near.has(n.key)) || others?.has(n)) return false;
-      if (!q || near) return true;
+      if (!q || (near && this._narrow)) return true;
       const words = [n.name, n.key, n.section, n.what, KINDS[n.kind]?.label, n.words, n.faster && "can be faster", ...n.connections.map((c) => this._connectionOf(c).label)];
       return words.filter(Boolean).join(" ").toLowerCase().includes(q);
     });
@@ -812,7 +826,7 @@ class GroupManagerPanel extends HTMLElement {
   // The lights and switches with no group and no control: most are settings of a device.
   // They are behind a button, but a search finds them. None if nothing is connected yet.
   _others(map) {
-    if (this._search.trim() || (this._narrow && this._sel)) return [];
+    if (this._search.trim() || this._connectedOnly()) return [];
     const others = map.lights.filter((n) => !n.groups && !n.count);
     return others.length < map.lights.length ? others : [];
   }
@@ -848,7 +862,7 @@ class GroupManagerPanel extends HTMLElement {
 
   _barHtml(map) {
     const n = map.all.get(this._sel);
-    if (!n) return '<div class="bar"><div><strong>See what is connected</strong><div>Select a remote, a group, a light, or a switch. Everything that it is connected to is then highlighted.</div></div></div>';
+    if (!n) return '<div class="bar"><div><strong>See what is connected</strong><div>Select a remote, a group, a light, or a switch. ' + (this._only ? "Group Manager then shows only what is connected to it." : "Everything that it is connected to is then highlighted.") + "</div></div></div>";
     const near = [...this._path(map.edges, n.key).near].map((key) => map.all.get(key));
     const count = (col) => near.filter((x) => x.col === col).length;
     const parts = [
@@ -856,7 +870,9 @@ class GroupManagerPanel extends HTMLElement {
       count("group") && plural(count("group"), "group"),
       count("light") && this._counted(near.filter((x) => x.col === "light").map((x) => x.key)),
     ].filter(Boolean);
+    const choice = (only, text) => `<button class="${this._only === only ? "on" : ""}" data-action="only" data-value="${only}" aria-pressed="${this._only === only}">${text}</button>`;
     return `<div class="bar on"><div><strong>${esc(n.name)}</strong><div>${parts.length ? `Connected to ${esc(listed(parts.flatMap((p) => p.split(" and "))))}.` : "Not connected to anything."}</div></div>
+      ${this._narrow ? "" : `<div class="seg" role="group" aria-label="When you select an item">${choice(false, "Highlight")}${choice(true, "Only connected")}</div>`}
       <button class="btn accent" data-action="open" data-kind="${n.col}" data-id="${esc(n.key)}">Open details</button>
       ${this._narrow ? "" : '<button class="btn outlined" data-action="clear">Clear selection</button>'}</div>`;
   }
@@ -881,8 +897,9 @@ class GroupManagerPanel extends HTMLElement {
     const list = this._shown(map, col);
     const focused = this._narrow && path;
     const html = [this._sectionsHtml(list, (n) => this._cardHtml(n, path, focused ? this._how(map, path, this._sel, n) : null))];
-    if (!list.length) html.push(`<p class="muted none">${focused ? none : this._search.trim() ? "No results found. Try changing the search." : empty}</p>`);
-    if (!focused) html.push(col === "control" ? this._oldHtml(map) + this._zhaHtml() : col === "group" ? this._suggestedHtml() : this._othersHtml(map, path));
+    const only = this._connectedOnly();
+    if (!list.length) html.push(`<p class="muted none">${only && !this._search.trim() ? none : this._search.trim() ? "No results found. Try changing the search." : empty}</p>`);
+    if (!only) html.push(col === "control" ? this._oldHtml(map) + this._zhaHtml() : col === "group" ? this._suggestedHtml() : this._othersHtml(map, path));
     return `<section aria-label="${title}"><h2>${title} <span class="muted">${list.length}</span></h2>${html.join("")}</section>`;
   }
 
@@ -1462,6 +1479,9 @@ class GroupManagerPanel extends HTMLElement {
       case "pick":
         this._select(this._sel === id ? null : id);
         break;
+      case "only":
+        this._setOnly(target.dataset.value === "true");
+        break;
       case "clear":
         this._select(null);
         this.shadowRoot.querySelector(".search")?.focus({ preventScroll: true });
@@ -1539,9 +1559,21 @@ class GroupManagerPanel extends HTMLElement {
   // ---- moving between the pages ----
 
   _select(key) {
+    if (!this._sel) this._listScroll = window.scrollY;
     this._sel = key;
     this._renderLive();
-    if (this._narrow) window.scrollTo(0, 0);
+    // the lists get shorter with a selection; without one they are again where they were
+    if (this._narrow || this._only) window.scrollTo(0, key ? 0 : this._listScroll);
+  }
+
+  _setOnly(only) {
+    this._only = only;
+    try {
+      localStorage.setItem(ONLY_KEY, String(only));
+    } catch {} // no storage: until the page closes
+    this._renderLive();
+    if (only) window.scrollTo(0, 0);
+    else this.shadowRoot.querySelector(".item.sel")?.scrollIntoView({ block: "center" });
   }
 
   // open the page of an item; Back returns to the page before it
@@ -1559,7 +1591,10 @@ class GroupManagerPanel extends HTMLElement {
     else if (this._page) {
       do this._page = this._trail.pop() || null;
       while (this._page?.kind === "group" && !this._groupById(this._page.id)); // deleted since then
-    } else this._sel = null;
+    } else {
+      this._sel = null;
+      this._scroll = this._listScroll;
+    }
     this._moved(this._page ? 0 : this._scroll);
   }
 
@@ -1772,6 +1807,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .bar { display: flex; flex-wrap: wrap; align-items: center; gap: ${sp(3)}; padding: ${sp(3)} ${sp(4)}; border-radius: ${br("lg")}; background: var(--gm-quiet); }
 .bar.on { background: var(--gm-soft); }
 .bar > div { flex: 1 1 240px; min-width: 0; }
+.bar .seg { flex: none; }
+.bar .seg button { flex: none; min-height: 32px; white-space: nowrap; }
 .bar strong { font-size: ${fs("l")}; font-weight: ${MEDIUM}; overflow-wrap: anywhere; }
 .bar-slot { position: sticky; top: var(--header-height, 56px); z-index: 2; background: var(--primary-background-color); border-radius: 0 0 ${br("lg")} ${br("lg")}; }
 .legend { display: flex; flex-wrap: wrap; gap: ${sp(1)} ${sp(6)}; padding: 0 ${sp(1)}; font-size: ${fs("s")}; }

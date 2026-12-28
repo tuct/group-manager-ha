@@ -99,9 +99,10 @@ The page **Groups** appears in the sidebar. Only administrators see it.
 ### See what is connected
 
 1. Select an item on the start page. Group Manager highlights everything that is connected to it.
-2. Select **Open details** to see the page of the item.
-3. Select **Back** to go to the page before.
-4. Select **Clear selection** to remove the highlight.
+2. Optional: select **Only connected** to hide all other items. Select **Highlight** to show them again. Your browser keeps this choice.
+3. Select **Open details** to see the page of the item.
+4. Select **Back** to go to the page before.
+5. Select **Clear selection** to go back to the full lists.
 
 On a phone, Group Manager shows only the connected items, and how each one is connected.
 

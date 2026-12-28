@@ -13,7 +13,7 @@ Status on 2026-12-28. For the next person or session that works on this repo.
 
 ## What it does
 
-A sidebar page **Groups** (administrators only). The start page has three lists: remotes and automations, groups, lights and switches. Lines show the connections. A selection only highlights; it hides and moves nothing (owner's choice). There are no toggles on the start page, only on the pages of groups and lights (owner's choice).
+A sidebar page **Groups** (administrators only). The start page has three lists: remotes and automations, groups, lights and switches. Lines show the connections. A selection highlights what is connected, and hides and moves nothing. The user can change this to **Only connected** in the bar (owner's choice). The browser keeps it in `localStorage`. There are no toggles on the start page, only on the pages of groups and lights (owner's choice).
 
 For each group:
 
@@ -64,7 +64,7 @@ The structure is copied from `room-climate-ha`: a plain web component with no bu
 | What | Command | Result on 2026-12-28 |
 |---|---|---|
 | Backend | `pytest -q -p no:cacheprovider` | 100 passed, HA 2026.10.4 |
-| Panel | `node --test tests/frontend_panel.mjs` | 47 passed |
+| Panel | `node --test tests/frontend_panel.mjs` | 48 passed |
 | Lint | `ruff check .` and `ruff format --check .` | clean |
 
 **On Windows:** HA does not support Windows. Use a Python 3.14.8 venv from uv and a POSIX shim on `PYTHONPATH`. The memory note `ha-tests-on-windows` has the details. The session's copies (`gm-venv`, `gm-shim` in the scratchpad) can be gone; build them again:
