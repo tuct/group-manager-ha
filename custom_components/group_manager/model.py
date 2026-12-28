@@ -58,6 +58,29 @@ class Group:
         return data
 
 
+@dataclass(slots=True)
+class Control:
+    """Something that controls lights, switches or groups: an automation, or a remote's binding."""
+
+    id: str  # unique on the page
+    kind: str  # automation, script, bilresa, deconz, z2m or zha
+    name: str  # the automation, or the remote
+    targets: list[str]  # entity ids
+    detail: str = ""  # which part of the remote, for example "Button 1"
+    trigger: str = ""  # the devices that trigger an automation
+    certain: bool = True  # False: a template selects the targets when it runs
+    warning: str | None = None
+    entity_id: str | None = None  # the automation or script
+    edit_url: str | None = None
+    read_at: str | None = None  # when a remote was asked (ZHA)
+
+
+@callback
+def device_name(device: dr.DeviceEntry) -> str:
+    """The name people see."""
+    return device.name_by_user or device.name or device.id
+
+
 @callback
 def member_protocol(hass: HomeAssistant, entry: er.RegistryEntry | None) -> str:
     """What a member talks over: zigbee, matter, group, or its integration's domain."""

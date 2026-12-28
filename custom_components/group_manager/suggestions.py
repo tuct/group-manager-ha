@@ -13,7 +13,7 @@ already (an area, floor or label) does not count.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import asdict, dataclass, field
 from itertools import combinations
 import json
@@ -32,8 +32,8 @@ _LOGGER = logging.getLogger(__name__)
 
 _VERBS = frozenset({"turn_on", "turn_off", "toggle"})
 _PAUSES = ("delay", "wait_template", "wait_for_trigger")
-_CONDITIONS = ("condition", "and", "or", "not")
-_NESTED = ("sequence", "choose", "default", "then", "else", "repeat", "parallel")
+CONDITIONS = ("condition", "and", "or", "not")
+NESTED = ("sequence", "choose", "default", "then", "else", "repeat", "parallel")
 _TARGETS = ("entity_id", "device_id")
 _GROUPED_TARGETS = ("area_id", "floor_id", "label_id", "exclude")
 # the keys of a device action that are not data of the command
@@ -85,7 +85,7 @@ def switched_together(actions: Any, resolver: Resolver) -> set[frozenset[str]]:
 
 def _sequence(actions: Any, resolver: Resolver, found: list[frozenset[str]]) -> None:
     together = _Together(found)
-    for step in _as_list(actions):
+    for step in as_list(actions):
         _step(step, resolver, together)
     together.end()
 
@@ -96,7 +96,7 @@ def _step(step: Any, resolver: Resolver, together: _Together) -> None:
         return
     if step.get("enabled", True) is not True:
         return
-    if any(key in step for key in _CONDITIONS):  # a device condition has a device_id too
+    if any(key in step for key in CONDITIONS):  # a device condition has a device_id too
         together.end()
         return
     if (command := _command(step, resolver)) is not None:
@@ -111,14 +111,14 @@ def _step(step: Any, resolver: Resolver, together: _Together) -> None:
 
 def _branches(step: dict[str, Any], resolver: Resolver, together: _Together) -> None:
     """The sequences in a step, each on its own; single parallel actions belong to the step's."""
-    for branch in _as_list(step.get("parallel")):
+    for branch in as_list(step.get("parallel")):
         inner = branch.get("sequence") if isinstance(branch, dict) else branch
-        steps = _as_list(branch if inner is None else inner)
+        steps = as_list(branch if inner is None else inner)
         if len(steps) == 1 and isinstance(steps[0], dict) and not _nested(steps[0]):
             _step(steps[0], resolver, together)
         else:
             _sequence(steps, resolver, together.found)
-    for option in _as_list(step.get("choose")):
+    for option in as_list(step.get("choose")):
         if isinstance(option, dict):
             _sequence(option.get("sequence"), resolver, together.found)
     if isinstance(repeat := step.get("repeat"), dict):
@@ -159,7 +159,7 @@ def _targets(places: list[dict[str, Any]], resolver: Resolver) -> set[str]:
     entities: set[str] = set()
     for place in places:
         for key in _TARGETS:
-            for value in _as_list(place.get(key)):
+            for value in as_list(place.get(key)):
                 if not isinstance(value, str) or "{" in value or value == "all":
                     return set()
                 for part in filter(None, (p.strip() for p in value.split(","))):
@@ -171,7 +171,7 @@ def _targets(places: list[dict[str, Any]], resolver: Resolver) -> set[str]:
 
 
 def _nested(step: dict[str, Any]) -> bool:
-    return any(key in step for key in (*_NESTED, "if"))
+    return any(key in step for key in (*NESTED, "if"))
 
 
 def _pauses(step: Any) -> bool:
@@ -180,10 +180,10 @@ def _pauses(step: Any) -> bool:
         return any(_pauses(s) for s in step)
     if not isinstance(step, dict) or step.get("enabled", True) is not True:
         return False
-    return any(key in step for key in _PAUSES) or any(_pauses(step.get(k)) for k in _NESTED)
+    return any(key in step for key in _PAUSES) or any(_pauses(step.get(k)) for k in NESTED)
 
 
-def _as_list(value: Any) -> list[Any]:
+def as_list(value: Any) -> list[Any]:
     if value is None:
         return []
     return value if isinstance(value, list) else [value]
@@ -235,30 +235,42 @@ def common_name(names: list[str]) -> str:
 
 
 @callback
-def async_suggestions(
-    hass: HomeAssistant, groups: list[Group], dismissed: set[str]
-) -> list[dict[str, Any]]:
-    """The groups to suggest, for the panel."""
-    resolver = _resolver(hass)
-    switched: dict[str, set[frozenset[str]]] = {}
-    urls: dict[str, str | None] = {}
+def loaded_configurations(
+    hass: HomeAssistant,
+) -> Iterator[tuple[str, dict[str, Any], str | None]]:
+    """Each automation and script that is loaded: its entity id, configuration and edit page."""
     for domain in ("automation", "script"):
         if (component := hass.data.get(domain)) is None:
             continue
         for entity in component.entities:
-            config = getattr(entity, "raw_config", None)  # blueprints are filled in here
-            if not config:
-                continue
-            actions = config.get("actions", config.get("action", config.get("sequence")))
-            try:
-                found = switched_together(actions, resolver)
-            except Exception:
-                _LOGGER.exception("Could not read the actions of %s", entity.entity_id)
-                continue
-            if found:
-                switched[entity.entity_id] = found
+            # blueprints are filled in here
+            if config := getattr(entity, "raw_config", None):
                 key = entity.unique_id
-                urls[entity.entity_id] = f"/config/{domain}/edit/{key}" if key else None
+                yield entity.entity_id, config, f"/config/{domain}/edit/{key}" if key else None
+
+
+def actions_of(config: dict[str, Any]) -> Any:
+    """The actions of an automation or script."""
+    return config.get("actions", config.get("action", config.get("sequence")))
+
+
+@callback
+def async_suggestions(
+    hass: HomeAssistant, groups: list[Group], dismissed: set[str]
+) -> list[dict[str, Any]]:
+    """The groups to suggest, for the panel."""
+    resolver = make_resolver(hass)
+    switched: dict[str, set[frozenset[str]]] = {}
+    urls: dict[str, str | None] = {}
+    for entity_id, config, edit_url in loaded_configurations(hass):
+        try:
+            found = switched_together(actions_of(config), resolver)
+        except Exception:
+            _LOGGER.exception("Could not read the actions of %s", entity_id)
+            continue
+        if found:
+            switched[entity_id] = found
+            urls[entity_id] = edit_url
     existing = {
         frozenset(m.entity_id for m in g.members): g.id
         for g in groups
@@ -287,7 +299,7 @@ def async_suggestions(
 
 
 @callback
-def _resolver(hass: HomeAssistant) -> Resolver:
+def make_resolver(hass: HomeAssistant) -> Resolver:
     registry = er.async_get(hass)
 
     def entity(entity_or_registry_id: str) -> str | None:

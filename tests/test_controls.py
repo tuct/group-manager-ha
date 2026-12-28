@@ -1,0 +1,462 @@
+"""What controls each light and group: automations, BILRESA, deCONZ, Zigbee2MQTT and ZHA."""
+
+from __future__ import annotations
+
+import json
+from types import SimpleNamespace as NS
+from typing import Any
+
+import pytest
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+from custom_components.group_manager import controls
+from custom_components.group_manager.controls import (
+    AutomationReader,
+    BilresaReader,
+    DeconzReader,
+    ReadError,
+    Z2mReader,
+    ZhaReader,
+)
+from custom_components.group_manager.index import GroupIndex
+from custom_components.group_manager.sources.z2m import GROUP_ID_PREFIX, Z2mSource
+from homeassistant.config_entries import ConfigEntryState, ConfigSubentryData
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import (
+    area_registry as ar,
+    device_registry as dr,
+    entity_registry as er,
+)
+from homeassistant.setup import async_setup_component
+
+from .conftest import add_device, add_entity, setup_group_manager
+
+
+async def automation(hass: HomeAssistant, actions: Any) -> list[Any]:
+    """Set up one automation; what it controls."""
+    config = {"id": "1", "alias": "Evening", "triggers": [], "actions": actions}
+    assert await async_setup_component(hass, "automation", {"automation": [config]})
+    await hass.async_block_till_done()
+    return AutomationReader().controls(hass)
+
+
+def light_on(**target: Any) -> dict[str, Any]:
+    """A light.turn_on action."""
+    return {"action": "light.turn_on", "target": target}
+
+
+# ---- automations ----
+
+
+async def test_automation_branches(hass: HomeAssistant) -> None:
+    """Every branch counts; a disabled action, other domains and conditions do not."""
+    for name in ("a", "b", "c", "d", "e"):
+        add_entity(hass, "x", f"light.{name}")
+    add_entity(hass, "x", "switch.a")
+    condition = {"condition": "state", "entity_id": "light.d", "state": "on"}
+    found = await automation(
+        hass,
+        [
+            light_on(entity_id="light.a"),
+            {"delay": 1},
+            {"if": [condition], "then": [light_on(entity_id="light.b")]},
+            {
+                "choose": [
+                    {"conditions": [condition], "sequence": [light_on(entity_id="light.c")]}
+                ],
+                "default": {"action": "homeassistant.toggle", "target": {"entity_id": "switch.a"}},
+            },
+            condition,
+            {**light_on(entity_id="light.e"), "enabled": False},
+            {"action": "notify.x", "data": {"entity_id": "light.e"}},
+        ],
+    )
+    assert len(found) == 1
+    assert found[0].targets == ["light.a", "light.b", "light.c", "switch.a"]
+    assert (found[0].kind, found[0].name, found[0].certain) == ("automation", "Evening", True)
+    assert found[0].edit_url == "/config/automation/edit/1"
+
+
+async def test_automation_area_and_all(hass: HomeAssistant) -> None:
+    """An area's lights, and all switches."""
+    area = ar.async_get(hass).async_create("Hall")
+    add_entity(hass, "x", "light.hall")
+    add_entity(hass, "x", "light.other")
+    add_entity(hass, "x", "switch.one")
+    er.async_get(hass).async_update_entity("light.hall", area_id=area.id)
+    found = await automation(
+        hass,
+        [
+            light_on(area_id=area.id),
+            {"action": "switch.turn_off", "target": {"entity_id": "all"}},
+        ],
+    )
+    assert found[0].targets == ["light.hall", "switch.one"]
+
+
+async def test_automation_template(hass: HomeAssistant) -> None:
+    """The devices and entities a template names are possible targets, not certain ones."""
+    entry, device = add_device(hass, "x", "Counter")
+    add_entity(hass, "x", "light.counter", device=device, entry=entry)
+    add_entity(hass, "x", "light.table")
+    add_entity(hass, "x", "light.sink")
+    template = "{% if x == 'one' %}" + device.id + "{% endif %}"
+    found = await automation(
+        hass,
+        [
+            light_on(device_id=template),
+            light_on(entity_id="{{ 'light.table' if x else 'light.sink' }}"),
+            light_on(entity_id="light.sink"),
+        ],
+    )
+    assert [(c.certain, c.targets) for c in found] == [
+        (True, ["light.sink"]),
+        (False, ["light.counter", "light.table"]),
+    ]
+
+
+async def test_automation_trigger(hass: HomeAssistant) -> None:
+    """The devices that start it: through an event entity, and an event's device."""
+    entry, wheel = add_device(hass, "x", "Wheel")
+    add_entity(hass, "x", "event.wheel_button", device=wheel, entry=entry)
+    _, remote = add_device(hass, "y", "Remote")
+    config = {
+        "triggers": [
+            {"trigger": "state", "entity_id": "event.wheel_button"},
+            {
+                "trigger": "event",
+                "event_type": "zha_event",
+                "event_data": {"device_id": remote.id},
+            },
+            {"trigger": "event", "event_type": "panel_pressed"},
+        ]
+    }
+    assert controls._trigger(hass, config) == "Wheel, Remote"
+
+
+async def test_scripts(hass: HomeAssistant) -> None:
+    """A script counts too; one that controls nothing does not."""
+    add_entity(hass, "x", "light.a")
+    assert await async_setup_component(
+        hass,
+        "script",
+        {
+            "script": {
+                "alarm": {"sequence": [light_on(entity_id="light.a")]},
+                "wait": {"sequence": [{"delay": 1}]},
+            }
+        },
+    )
+    await hass.async_block_till_done()
+    found = AutomationReader().controls(hass)
+    assert [(c.kind, c.entity_id, c.targets) for c in found] == [
+        ("script", "script.alarm", ["light.a"])
+    ]
+
+
+# ---- BILRESA ----
+
+
+def binding(title: str, **data: Any) -> ConfigSubentryData:
+    """A binding as the BILRESA integration stores it."""
+    return ConfigSubentryData(
+        data=data, subentry_type="binding", title=title, unique_id=f"{title}{data}"
+    )
+
+
+async def test_bilresa(hass: HomeAssistant) -> None:
+    """Channels and buttons, a remote that is gone, and targets that are no lights."""
+    add_device(
+        hass,
+        "matter",
+        "Hall wheel",
+        identifiers={
+            ("matter", "deviceid_00000000000000AB-0000000000000024-MatterNodeDevice"),
+            ("matter", "serial_1"),
+        },
+    )
+    for name in ("a", "b"):
+        add_entity(hass, "x", f"light.{name}")
+    hass.states.async_set("media_player.tv", "on")
+    entry = MockConfigEntry(
+        domain="ikea_bilresa",
+        state=ConfigEntryState.LOADED,
+        subentries_data=[
+            binding("Wheel · CH 1", node_id="36", channel="1", target="light.a"),
+            binding(
+                "Wheel · BTN 2",
+                node_id="36",
+                endpoint="2",
+                click_target="light.a",
+                hold_target="light.b",
+            ),
+            binding("Old wheel · CH 1", node_id="6", channel="1", target="light.b"),
+            binding("Wheel · CH 2", node_id="36", channel="2", target="media_player.tv"),
+            binding("Wheel · CH 3", node_id="36", channel="3", target="light.gone"),
+            ConfigSubentryData(
+                data={"node_id": "36"}, subentry_type="wheel_settings", title="S", unique_id="s"
+            ),
+        ],
+    )
+    entry.add_to_hass(hass)
+    found = BilresaReader().controls(hass)
+    entry.mock_state(hass, ConfigEntryState.NOT_LOADED)
+    assert [(c.name, c.detail, c.targets, c.warning) for c in found] == [
+        ("Hall wheel", "Channel 1", ["light.a"], None),
+        ("Hall wheel", "Button 2", ["light.a", "light.b"], None),
+        ("Old wheel · CH 1", "", ["light.b"], "remote_missing"),
+    ]
+    assert BilresaReader().controls(hass) == []
+
+
+# ---- deCONZ ----
+
+
+def press(sensor: str, value: int) -> list[dict[str, Any]]:
+    """The conditions of a rule for a button, as Phoscon writes them."""
+    return [
+        {"address": f"/sensors/{sensor}/state/buttonevent", "operator": "eq", "value": str(value)},
+        {"address": f"/sensors/{sensor}/state/lastupdated", "operator": "dx"},
+        {"address": "/sensors/1/state/dark", "operator": "eq", "value": "true"},
+    ]
+
+
+def act(address: str) -> list[dict[str, Any]]:
+    """One action of a rule."""
+    return [{"address": address, "method": "PUT", "body": {"on": True}}]
+
+
+RULES = {
+    "1": {"status": "enabled", "conditions": press("7", 1002), "actions": act("/groups/5/action")},
+    "2": {"status": "enabled", "conditions": press("7", 2001), "actions": act("/groups/5/action")},
+    "3": {"status": "enabled", "conditions": press("7", 3002), "actions": act("/lights/1/state")},
+    "4": {"status": "disabled", "conditions": press("8", 1002), "actions": act("/lights/1/state")},
+    "5": {
+        "conditions": [{"address": "/sensors/8/state/presence", "operator": "eq", "value": "true"}],
+        "actions": act("/groups/5/scenes/1/recall"),
+    },
+    "6": {"name": "Night", "conditions": [], "actions": act("/lights/1/state")},
+    "7": {"conditions": press("7", 4002), "actions": act("/groups/99/action")},
+}
+
+
+@pytest.fixture
+def deconz(hass: HomeAssistant):
+    """A gateway with a group, a light, a remote and a motion sensor."""
+    hass.config.components.add("deconz")
+    answers: list[Any] = [RULES]
+
+    async def request(method: str, path: str) -> Any:
+        assert (method, path) == ("get", "/rules")
+        if isinstance(answers[-1], Exception):
+            raise answers[-1]
+        return answers[-1]
+
+    hub = NS(
+        bridgeid="BRIDGE",
+        answers=answers,
+        api=NS(
+            request=request,
+            groups={"5": NS(deconz_id="/groups/5")},
+            lights=NS(lights={"1": NS(unique_id="00:aa-01")}),
+            sensors={
+                "1": NS(name="Daylight", type="Daylight"),
+                "7": NS(name="Hall remote", type="ZHASwitch"),
+                "8": NS(name="Hall motion", type="ZHAPresence"),
+            },
+        ),
+    )
+    entry = MockConfigEntry(domain="deconz", state=ConfigEntryState.LOADED)
+    entry.add_to_hass(hass)
+    entry.runtime_data = hub
+    add_entity(hass, "deconz", "light.living", unique_id="BRIDGE-/groups/5", entry=entry)
+    add_entity(hass, "deconz", "light.sofa", unique_id="00:aa-01", entry=entry)
+    yield hub
+    entry.mock_state(hass, ConfigEntryState.NOT_LOADED)
+
+
+async def test_deconz_rules(hass: HomeAssistant, deconz: Any) -> None:
+    """Remotes with their buttons, a motion sensor and a schedule; no disabled rule."""
+    reader = DeconzReader()
+    assert reader.controls(hass) == []
+    assert await reader.async_refresh(hass) is True
+    assert await reader.async_refresh(hass) is False
+    assert sorted((c.name, c.detail, c.targets) for c in reader.controls(hass)) == [
+        ("Hall motion", "", ["light.living"]),
+        ("Hall remote", "Button 3", ["light.sofa"]),
+        ("Hall remote", "Buttons 1, 2", ["light.living"]),
+        ("Night", "", ["light.sofa"]),
+    ]
+
+
+async def test_deconz_no_answer(
+    hass: HomeAssistant, deconz: Any, caplog: pytest.LogCaptureFixture
+) -> None:
+    """An error is reported without the address; rules that were read before stay."""
+    deconz.answers.append(OSError("http://host/api/SECRETKEY/rules"))
+    index = GroupIndex(hass, [], [DeconzReader()])
+    await index.async_refresh()
+    errors = index.snapshot()["errors"]
+    index.async_stop()
+    assert [e["source"] for e in errors] == ["controls_deconz"]
+    assert "SECRETKEY" not in caplog.text + str(errors)
+
+    reader = DeconzReader()
+    deconz.answers.append(RULES)
+    await reader.async_refresh(hass)
+    deconz.answers.append(OSError())
+    await reader.async_refresh(hass)
+    assert len(reader.controls(hass)) == 4
+
+
+# ---- Zigbee2MQTT ----
+
+
+async def test_z2m_bindings(hass: HomeAssistant) -> None:
+    """A binding to a group and to a light; reports to the coordinator do not count."""
+    _, lamp = add_device(hass, "mqtt", "Lamp", identifiers={("mqtt", "zigbee2mqtt_0xaa")})
+    _, group = add_device(hass, "mqtt", "Hall", identifiers={("mqtt", f"{GROUP_ID_PREFIX}3")})
+    add_entity(hass, "mqtt", "light.lamp", device=lamp)
+    add_entity(hass, "mqtt", "light.hall", device=group)
+
+    def device(ieee: str, name: str, *bindings: tuple[str, dict[str, Any]]) -> dict[str, Any]:
+        bound = [{"cluster": cluster, "target": target} for cluster, target in bindings]
+        return {
+            "ieee_address": ieee,
+            "friendly_name": name,
+            "endpoints": {"1": {"bindings": bound}},
+        }
+
+    def to(ieee: str) -> dict[str, Any]:
+        return {"type": "endpoint", "ieee_address": ieee, "endpoint": 1}
+
+    source = Z2mSource("zigbee2mqtt")
+    assert source.devices_topic == "zigbee2mqtt/bridge/devices"
+    source.update_devices(
+        json.dumps(
+            [
+                {"ieee_address": "0x00", "type": "Coordinator", "endpoints": {}},
+                device(
+                    "0x01",
+                    "Remote",
+                    ("genOnOff", {"type": "group", "id": 3}),
+                    ("genLevelCtrl", to("0xaa")),
+                ),
+                device("0x02", "Sensor", ("genOnOff", to("0x00"))),
+                device("0x03", "Meter", ("genPowerCfg", to("0xaa"))),
+            ]
+        )
+    )
+    found = Z2mReader(source).controls(hass)
+    assert [(c.name, c.targets) for c in found] == [("Remote", ["light.hall", "light.lamp"])]
+    source.update_devices("no json")
+    source.update_devices("{}")
+    assert len(Z2mReader(source).controls(hass)) == 1
+
+
+# ---- ZHA ----
+
+GROUP, DEVICE = 1, 3
+
+
+def bound(cluster: int, mode: int, target: Any) -> Any:
+    """A row of a binding table."""
+    return NS(ClusterId=cluster, DstAddress=NS(addrmode=mode, nwk=target, ieee=target))
+
+
+TABLE = [
+    bound(0x0006, GROUP, 2),
+    bound(0x0008, DEVICE, "aa:01"),
+    bound(0x0006, DEVICE, "00:00"),  # the coordinator
+    bound(0x0001, DEVICE, "aa:02"),  # battery reports
+]
+
+
+@pytest.fixture
+def zha(hass: HomeAssistant):
+    """ZHA with a remote, a lamp, a plug and a group."""
+    devices = {}
+    for name, ieee in (("Remote", "aa:00"), ("Lamp", "aa:01"), ("Plug", "aa:02")):
+        _, devices[name] = add_device(hass, "zha", name, connections={("zigbee", ieee)})
+    add_entity(hass, "zha", "light.lamp", device=devices["Lamp"])
+    add_entity(hass, "zha", "switch.plug", device=devices["Plug"])
+    add_entity(hass, "zha", "light.hall", unique_id="light_zha_group_0x0002")
+    entry = MockConfigEntry(domain="zha", state=ConfigEntryState.LOADED)
+    entry.add_to_hass(hass)
+    yield devices["Remote"]
+    entry.mock_state(hass, ConfigEntryState.NOT_LOADED)
+
+
+def zdo(*answers: Any):
+    """A device proxy whose device gives these answers, one after another."""
+    queue = list(answers)
+    asked: list[int] = []
+
+    async def request(start: int) -> Any:
+        asked.append(start)
+        answer = queue.pop(0) if queue else TimeoutError()
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    proxy = NS(device=NS(device=NS(zdo=NS(Mgmt_Bind_req=request))))
+    return asked, lambda _hass, _device_id: proxy
+
+
+async def test_zha_read(
+    hass: HomeAssistant, zha: dr.DeviceEntry, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """All pages, after the remote woke up; the result is there after a restart."""
+    monkeypatch.setattr(controls, "_ZHA_RETRY", 0)
+    asked, proxy = zdo(TimeoutError(), (0, 4, 0, TABLE[:3]), (0, 4, 3, TABLE[3:]))
+    assert await ZhaReader(hass, proxy).async_read(hass, zha.id) == 2
+    assert asked == [0, 0, 3]
+    again = ZhaReader(hass, proxy)
+    await again.async_load()
+    found = again.controls(hass)
+    assert [(c.name, c.targets) for c in found] == [("Remote", ["light.hall", "light.lamp"])]
+    assert found[0].read_at
+
+
+@pytest.mark.parametrize(
+    ("answers", "code"), [((), "no_answer"), (((0x84, 0, 0, []),), "not_supported")]
+)
+async def test_zha_errors(
+    hass: HomeAssistant,
+    zha: dr.DeviceEntry,
+    monkeypatch: pytest.MonkeyPatch,
+    answers: tuple[Any, ...],
+    code: str,
+) -> None:
+    """A remote that sleeps, and one that does not know the request."""
+    monkeypatch.setattr(controls, "_ZHA_TIMEOUT", 0.05)
+    monkeypatch.setattr(controls, "_ZHA_RETRY", 0.01)
+    reader = ZhaReader(hass, zdo(*answers)[1])
+    with pytest.raises(ReadError) as err:
+        await reader.async_read(hass, zha.id)
+    assert err.value.code == code
+    assert reader.controls(hass) == []
+
+
+async def test_zha_command(hass: HomeAssistant, hass_ws_client) -> None:
+    """The command answers with a clear error for a device ZHA does not have."""
+    await setup_group_manager(hass)
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id(
+        {"type": "group_manager/zha/read_bindings", "device_id": "unknown"}
+    )
+    msg = await client.receive_json()
+    assert msg["error"]["code"] == "not_found"
+
+
+async def test_failing_reader(hass: HomeAssistant) -> None:
+    """One reader fails: an error, and the others still count."""
+
+    def fail(_hass: HomeAssistant) -> list[Any]:
+        raise ValueError("broken")
+
+    add_entity(hass, "x", "light.a")
+    await automation(hass, [light_on(entity_id="light.a")])
+    data = GroupIndex(hass, [], [NS(name="bad", controls=fail), AutomationReader()]).snapshot()
+    assert data["errors"] == [{"source": "bad", "error": "broken"}]
+    assert [c["name"] for c in data["controls"]] == ["Evening"]

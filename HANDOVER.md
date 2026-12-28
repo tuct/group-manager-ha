@@ -1,13 +1,13 @@
 # Handover: Group Manager 0.1.0
 
-Status on 2026-12-27. For the next person or session that works on this repo.
+Status on 2026-12-28. For the next person or session that works on this repo.
 
 ## State
 
 - The branch is `main`. The first commit is `2e2daad` ("Group Manager 0.1.0: all light and switch groups on one page"). The commit "Redesign the Groups page" adds the new panel design.
 - The design is a private canvas: https://claude.ai/artifact/HGNNnKNfQr6GayJWrbMMuv. The panel is the reference where the two differ.
 - The public repo is https://github.com/tuct/group-manager-ha. There is no release yet.
-- It is not tested on a real Home Assistant installation. Say "not tested on hardware" until the owner reports a run.
+- It runs on the owner's Home Assistant 2026.12.3 since 2026-12-28 (commit `ec62747`, installed through the built-in marketplace): 18 groups, no errors. The controls ("Controlled by", `controls.py`) did not run there yet.
 - The owner's setup: deCONZ (most Zigbee groups), IKEA Matter-over-Thread devices, Group helpers. ZHA and Zigbee2MQTT are supported but are not in their setup.
 
 ## What it does
@@ -39,7 +39,8 @@ The structure is copied from `room-climate-ha`: a plain web component with no bu
 | `index.py` | `GroupIndex`: asks every source, catches errors for each source (shown as `errors`), and follows changes with a 1 s debounce. It listens to registry events, member changes (the `entity_id` attribute), `SIGNAL_CONFIG_ENTRY_CHANGED` and source events |
 | `helpers_flow.py` | Create, update and delete Group helpers through the core flows. Checks: domain, members exist, no duplicates, no group inside itself (at any depth). A rename sets the entry title and reloads, because the group entity takes its name from the title |
 | `suggestions.py` | The groups to suggest. `switched_together()` finds the sets in one configuration, `candidates()` ranks them, `async_suggestions()` reads `raw_config` of the loaded automations and scripts (core has blueprints filled in there). The dismissed ids are in the store `group_manager.dismissed` (`index.py`) |
-| `websocket.py` | `group_manager/groups` (a subscription: the full snapshot now and after each change); `group_manager/helper/create`, `update` and `delete`; `group_manager/suggestion/dismiss` |
+| `controls.py` | What controls each light and group, one reader for each place: automations and scripts, IKEA BILRESA subentries, deCONZ rules, Zigbee2MQTT bindings, ZHA binding tables. A reader can have `async_load` and `async_refresh`; the index calls them. Read-only |
+| `websocket.py` | `group_manager/groups` (a subscription: the full snapshot now and after each change); `group_manager/helper/create`, `update` and `delete`; `group_manager/suggestion/dismiss`; `group_manager/zha/read_bindings` |
 | `config_flow.py` | One entry. The option is the Zigbee2MQTT base topic (default `zigbee2mqtt`) |
 | `panel.py` | Copied from room-climate-ha without the dashboard cards. URL `/group-manager`, static `/group_manager_static`, version and hash cache key, 60 s grace on reload |
 | `frontend/group-manager-panel.js` | The panel: list and detail side by side (one at a time when narrow), the form, the dialogs. `_walk` counts commands through nested groups, `_talks` finds the Zigbee network of an entity from `hass.entities` and `hass.devices`, `_advise` makes the hints. Toasts go through the `hass-notification` event |
@@ -56,10 +57,10 @@ The structure is copied from `room-climate-ha`: a plain web component with no bu
 
 ## Tests
 
-| What | Command | Result on 2026-12-27 |
+| What | Command | Result on 2026-12-28 |
 |---|---|---|
-| Backend | `pytest -q -p no:cacheprovider` | 71 passed, HA 2026.10.4 |
-| Panel | `node --test tests/frontend_panel.mjs` | 27 passed |
+| Backend | `pytest -q -p no:cacheprovider` | 85 passed, HA 2026.10.4 |
+| Panel | `node --test tests/frontend_panel.mjs` | 35 passed |
 | Lint | `ruff check .` and `ruff format --check .` | clean |
 
 **On Windows:** HA does not support Windows. Use a Python 3.14.8 venv from uv and a POSIX shim on `PYTHONPATH`. The memory note `ha-tests-on-windows` has the details. The session's copies (`gm-venv`, `gm-shim` in the scratchpad) can be gone; build them again:
@@ -81,7 +82,7 @@ Run the full tests on 2026.12 when a newer plugin is on PyPI.
 
 ## Known gaps and risks
 
-- **No real run yet.** The deCONZ, ZHA and Zigbee2MQTT adapters rest on the HA core source code, not on a live system. Expect fixes after the first run on the owner's system.
+- The ZHA and Zigbee2MQTT adapters rest on the source code of these projects, not on a live system. The deCONZ groups run on the owner's system.
 - deCONZ: groups with no lights are skipped, as the deCONZ integration skips them. Light groups only; deCONZ has no switch groups.
 - ZHA and Zigbee2MQTT: a group with no entity is shown once, with the warning `no_entity`, in the domain its members have (default light).
 - Zigbee2MQTT: the link to its frontend is missing (the ingress URL is not known). The card says "Edit in the Zigbee2MQTT frontend" with no link.
@@ -92,15 +93,20 @@ Run the full tests on 2026.12 when a newer plugin is on PyPI.
 - Only `light` and `switch`. Old-style `group.*` entities and cover, fan and valve groups are not shown.
 - `images/overview.png` and `images/edit-group.png` show **example data** from a fake `hass` in headless Edge, not a real installation. Replace them after the first real run.
 
-- Suggestions: the analysis ran on the owner's live configurations on 2026-12-27 (read only) and found the two expected switch groups. The integration itself did not run there. `raw_config` and `hass.data["automation"]` are core internals; check them after a core update.
+- Suggestions: the analysis ran on the owner's live configurations on 2026-12-27 (read only) and found the two expected switch groups. The installed integration gives the same result. `raw_config` and `hass.data["automation"]` are core internals; check them after a core update.
 - Suggestions: a group helper for switches does not make them faster. It only makes the automations simpler.
+
+- Controls: the owner's deCONZ remotes are members of empty groups only, so group membership says nothing. The reader uses the rules (`/rules`). It is not known yet if the owner's gateway has rules for the remotes.
+- Controls: deCONZ sends no event for rules. They are read at the start and each time a panel opens. The error text never has the address, because the address contains the API key.
+- Controls: a template target counts for every entity id and device id in its text. A target in a variable is not found.
+- Controls: none of the owner's Matter devices has the Binding cluster, so there is no reader for Matter bindings. Hue rooms are not a group source yet, so there is none for the Hue bridge.
 
 ## Next steps
 
 In this order:
 
 1. Done on 2026-12-27: the public repo exists and `main` is pushed.
-2. The owner installs it through HACS (custom repository) and reports. Do not connect to or test on the owner's HA yourself.
+2. Done on 2026-12-28: installed on the owner's HA. Ask the owner before each installation, because it needs a restart.
 3. Fix what the first run shows. Then take real screenshots, ideally with `scripts/screenshots.py` from room-climate-ha, adapted.
 4. Copy the Starlight `site/` folder and `pages.yml` from room-climate-ha, with a new `site/config.json`.
 5. Release 0.1.0: a git tag and a GitHub release. Add a card to `tuct.github.io` (the `index.html` of the repo `tuct/tuct.github.io`).

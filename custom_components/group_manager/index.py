@@ -8,12 +8,14 @@ integrations, a source's own event (Zigbee2MQTT's MQTT topic), and the
 Group helpers that Group Manager writes itself.
 
 The snapshot also has the groups to suggest (suggestions.py). They follow the
-automations and scripts; the index keeps the ones the user dismissed.
+automations and scripts; the index keeps the ones the user dismissed. And it
+has what controls each light and group (controls.py).
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
+from dataclasses import asdict
 import logging
 from typing import Any
 
@@ -26,14 +28,15 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.storage import Store
 
 from .const import DOMAIN, GROUP_DOMAINS, REFRESH_DELAY
-from .model import Group
+from .controls import Reader
+from .model import Control, Group
 from .sources import Source
 from .suggestions import async_suggestions
 
 _LOGGER = logging.getLogger(__name__)
 
-# config entries whose changes change groups
-_WATCHED_ENTRY_DOMAINS = frozenset({"group", "deconz", "zha", "mqtt"})
+# config entries whose changes change groups, or what controls them
+_WATCHED_ENTRY_DOMAINS = frozenset({"group", "deconz", "zha", "mqtt", "matter", "ikea_bilresa"})
 # what the suggestions come from; a script has no event for a reload, but its state
 # goes and comes back
 _SUGGESTION_DOMAINS = frozenset({"automation", "script"})
@@ -44,10 +47,13 @@ _STORAGE_VERSION = 1
 class GroupIndex:
     """The groups of every source, for the panel."""
 
-    def __init__(self, hass: HomeAssistant, sources: list[Source]) -> None:
-        """Ask these sources."""
+    def __init__(
+        self, hass: HomeAssistant, sources: list[Source], readers: Sequence[Reader] = ()
+    ) -> None:
+        """Ask these sources for groups, and these readers for what controls them."""
         self.hass = hass
         self.sources = sources
+        self.readers = readers
         self._dismissed: set[str] = set()
         self._store: Store[dict[str, list[str]]] = Store(
             hass, _STORAGE_VERSION, f"{DOMAIN}.dismissed"
@@ -60,7 +66,7 @@ class GroupIndex:
 
     @callback
     def snapshot(self) -> dict[str, Any]:
-        """All groups, sorted by name, the groups to suggest, and the sources that failed."""
+        """All groups, the groups to suggest, what controls them, and what failed."""
         groups: list[Group] = []
         errors: list[dict[str, str]] = []
         for source in self.sources:
@@ -76,14 +82,32 @@ class GroupIndex:
         except Exception as err:
             _LOGGER.exception("Could not look for groups to suggest")
             errors.append({"source": "suggestions", "error": str(err) or type(err).__name__})
+        controls: list[Control] = []
+        for reader in self.readers:
+            try:
+                controls += reader.controls(self.hass)
+            except Exception as err:
+                _LOGGER.exception("Could not read what controls the lights: %s", reader.name)
+                errors.append({"source": reader.name, "error": str(err) or type(err).__name__})
+        controls.sort(key=lambda c: (c.name.casefold(), c.detail, c.id))
         return {
             "groups": [g.as_dict() for g in groups],
             "suggestions": suggestions,
+            "controls": [asdict(c) for c in controls],
             "errors": errors,
         }
 
+    async def async_refresh(self) -> None:
+        """Ask the readers that nothing tells about changes; the panels follow if there are any."""
+        for reader in self.readers:
+            if (refresh := getattr(reader, "async_refresh", None)) and await refresh(self.hass):
+                self.async_schedule()
+
     async def async_load(self) -> None:
-        """Read which suggestions the user dismissed."""
+        """Read which suggestions the user dismissed, and what the readers saved."""
+        for reader in self.readers:
+            if load := getattr(reader, "async_load", None):
+                await load()
         self._dismissed = set((await self._store.async_load() or {}).get("ids", []))
 
     async def async_dismiss(self, suggestion_id: str, dismissed: bool) -> None:

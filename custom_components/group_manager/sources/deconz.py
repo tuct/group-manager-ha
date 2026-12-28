@@ -22,6 +22,33 @@ from . import WARNING_OTHER_MEMBERS, StaticSource
 DECONZ_DOMAIN = "deconz"
 
 
+@callback
+def loaded_hubs(hass: HomeAssistant) -> list[Any]:
+    """The hub (DeconzHub) of each gateway that is loaded."""
+    if DECONZ_DOMAIN not in hass.config.components:
+        return []
+    return [
+        hub
+        for entry in hass.config_entries.async_entries(DECONZ_DOMAIN)
+        if entry.state is ConfigEntryState.LOADED
+        and (hub := getattr(entry, "runtime_data", None)) is not None
+    ]
+
+
+@callback
+def group_entity(registry: er.EntityRegistry, hub: Any, group: Any) -> str | None:
+    """The entity of a deCONZ group."""
+    return registry.async_get_entity_id("light", DECONZ_DOMAIN, f"{hub.bridgeid}-{group.deconz_id}")
+
+
+@callback
+def light_entity(registry: er.EntityRegistry, light: Any) -> str | None:
+    """The entity of a deCONZ light, or of a power plug."""
+    return registry.async_get_entity_id(
+        "light", DECONZ_DOMAIN, light.unique_id
+    ) or registry.async_get_entity_id("switch", DECONZ_DOMAIN, light.unique_id)
+
+
 class DeconzSource(StaticSource):
     """The groups of each deCONZ gateway."""
 
@@ -30,31 +57,19 @@ class DeconzSource(StaticSource):
     @callback
     def groups(self, hass: HomeAssistant) -> list[Group]:
         """One group per deCONZ group that has lights."""
-        if DECONZ_DOMAIN not in hass.config.components:
-            return []
         registry = er.async_get(hass)
         groups = []
-        for entry in hass.config_entries.async_entries(DECONZ_DOMAIN):
-            if entry.state is not ConfigEntryState.LOADED:
-                continue
-            hub: Any = getattr(entry, "runtime_data", None)
-            if hub is None:
-                continue
+        for hub in loaded_hubs(hass):
             lights = hub.api.lights.lights
             for group in hub.api.groups.values():
                 if not group.lights:
                     continue
-                entity_id = registry.async_get_entity_id(
-                    "light", DECONZ_DOMAIN, f"{hub.bridgeid}-{group.deconz_id}"
-                )
+                entity_id = group_entity(registry, hub, group)
                 members = []
                 for light_id in group.lights:
                     if (light := lights.get(light_id)) is None:
                         continue
-                    member = registry.async_get_entity_id(
-                        "light", DECONZ_DOMAIN, light.unique_id
-                    ) or registry.async_get_entity_id("switch", DECONZ_DOMAIN, light.unique_id)
-                    if member:
+                    if member := light_entity(registry, light):
                         members.append(make_member(hass, member))
                 groups.append(
                     Group(

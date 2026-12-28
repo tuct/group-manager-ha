@@ -1,10 +1,11 @@
 """WebSocket commands of the sidebar panel (admins only).
 
-* group_manager/groups: subscribe; all groups, suggestions and failed sources now, and
-  again after every change (index.py).
+* group_manager/groups: subscribe; all groups, suggestions, controls and failed sources
+  now, and again after every change (index.py).
 * group_manager/helper/create | update | delete: make, change and delete
   light and switch Group helpers (helpers_flow.py).
 * group_manager/suggestion/dismiss: dismiss a suggested group, or bring it back.
+* group_manager/zha/read_bindings: ask a ZHA remote what it controls (controls.py).
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ from homeassistant.helpers import config_validation as cv
 
 from . import helpers_flow
 from .const import DOMAIN, GROUP_DOMAINS
+from .controls import ReadError, ZhaReader
 
 if TYPE_CHECKING:
     from .index import GroupIndex
@@ -35,6 +37,7 @@ def async_register(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_helper_update)
     websocket_api.async_register_command(hass, ws_helper_delete)
     websocket_api.async_register_command(hass, ws_suggestion_dismiss)
+    websocket_api.async_register_command(hass, ws_zha_read_bindings)
 
 
 @callback
@@ -64,6 +67,8 @@ def ws_groups(
     connection.subscriptions[msg["id"]] = index.async_add_listener(send)
     connection.send_result(msg["id"])
     send()
+    # deCONZ does not tell when its rules change: read them for each panel that opens
+    hass.async_create_background_task(index.async_refresh(), "group_manager_refresh")
 
 
 _MEMBERS = probatio.All(cv.ensure_list, [cv.entity_id])
@@ -172,6 +177,32 @@ async def ws_suggestion_dismiss(
         return
     await index.async_dismiss(msg["suggestion_id"], msg["dismissed"])
     connection.send_result(msg["id"])
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): "group_manager/zha/read_bindings",
+        probatio.Required("device_id"): str,
+    }
+)
+@websocket_api.async_response
+async def ws_zha_read_bindings(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Ask a ZHA remote for its bindings; it must be awake."""
+    index = _index(hass)
+    reader = next((r for r in index.readers if isinstance(r, ZhaReader)), None) if index else None
+    if reader is None:
+        connection.send_error(msg["id"], ERR_NOT_LOADED, "Group Manager is not set up")
+        return
+    try:
+        count = await reader.async_read(hass, msg["device_id"])
+    except ReadError as err:
+        connection.send_error(msg["id"], err.code, str(err))
+        return
+    index.async_schedule()
+    connection.send_result(msg["id"], {"targets": count})
 
 
 @callback

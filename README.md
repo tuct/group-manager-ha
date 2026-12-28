@@ -10,7 +10,7 @@ See how many commands each group needs, and make slow groups faster.
 <img src="https://raw.githubusercontent.com/tuct/group-manager-ha/main/images/overview.png?v=0.1.0" width="720" alt="The Groups page with example data. The list shows native, hybrid and software groups by area. The Kitchen group is selected: it needs 4 commands and can need 2 with the native group Kitchen counter">
 
 **Status: 0.1.0, the first version.** It shows the groups and makes and changes Group helpers.
-It is not tested on a real Home Assistant installation yet.
+It runs on one real Home Assistant installation, with deCONZ and Matter. ZHA and Zigbee2MQTT are tested with simulated data only.
 
 [![HACS custom repository](https://img.shields.io/badge/HACS-custom-41BDF5)](#installation)
 [![Home Assistant 2026.10 or newer](https://img.shields.io/badge/Home%20Assistant-%E2%89%A5%202026.10-18BCF2?logo=homeassistant&logoColor=white)](#requirements)
@@ -52,8 +52,11 @@ For each group, the page shows:
 - The name, the state and a toggle.
 - The kind and the number of commands, for example **Software · 4 commands**.
 - The source and the protocols of the members.
-- The members, with their state and protocol. Select a member to open its details.
+- The members, with their state and protocol. Select a member to see what controls it.
+- **Controlled by**: the automations, scripts and remotes that control the group.
 - **Can be hybrid** or **Can be native**, when the group can need fewer commands.
+
+The view **Lights** shows the same for each light and switch that is not a group.
 
 The page also suggests new groups for lights and switches that your automations switch together.
 
@@ -147,6 +150,50 @@ Group Manager ignores these actions:
 - Actions that find their entities with a template.
 - Actions for an area, a floor or a label.
 - Scenes.
+
+### Find what controls a light
+
+1. Select **Lights**. The list shows the lights and switches, with the number of things that control each one.
+2. Select a light.
+3. Read **Controlled directly**. It shows the automations, scripts and remotes that control the light itself.
+4. Read **Through the group …**. It shows the automations, scripts and remotes that control a group with this light in it.
+5. To change a control, select it. Home Assistant opens the automation, the script or the IKEA BILRESA page.
+
+To find the lights of a remote, type the name of the remote in the search field.
+
+| Control | What Group Manager reads |
+|---|---|
+| Automations and scripts | The lights and switches in all actions, also through areas, floors and labels |
+| IKEA BILRESA | The bindings of the [IKEA BILRESA integration](https://github.com/Vituhlos/ha-ikea-bilresa) |
+| deCONZ | The rules of the gateway. Phoscon makes these rules for remotes and motion sensors |
+| Zigbee2MQTT | The bindings of each device, from the topic `zigbee2mqtt/bridge/devices` |
+| ZHA | The bindings of each remote that you ask |
+
+Group Manager only shows the controls. It does not change them.
+
+These texts can show with a control:
+
+- **Selected by a template**: the automation selects its targets when it runs. Group Manager shows all lights and switches that the template names.
+- **This remote is not in Home Assistant any more**: the binding stays from a remote that you removed. You can delete the binding in the IKEA BILRESA integration.
+- **Works without Home Assistant**: the remote sends its commands directly to the lights.
+
+Group Manager does not find these controls:
+
+- Bindings that you make in the deCONZ application.
+- Matter bindings.
+- Automations in other applications, for example Node-RED or the Hue app.
+
+### Read the bindings of a ZHA remote
+
+ZHA does not know which lights a remote controls directly. Group Manager must ask the remote. A remote with a battery answers only when it is awake.
+
+1. Select **Lights**.
+2. Go to **ZHA remotes** below the list.
+3. Select the remote.
+4. Select **Read bindings**.
+5. Press a button on the remote immediately.
+
+Group Manager keeps the result and shows its date. Do these steps again after you change the bindings.
 
 ## Options
 

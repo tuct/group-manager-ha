@@ -34,11 +34,13 @@ const PLUGS = helper("Plugs", ["switch.p1", "switch.p2"], { domain: "switch", en
 
 function panel(groups = [COUNTER, KITCHEN, LIVING, MATTER, PLUGS], states = {}) {
   const p = Object.create(Panel.prototype);
-  p._data = { groups, suggestions: [], errors: [] };
+  p._data = { groups, suggestions: [], controls: [], errors: [] };
   p._filter = { search: "", source: "", domain: "", kind: "", show: "", by: "area" };
   p._draft = null;
   p._sel = null;
   p._selSuggestion = null;
+  p._selLight = null;
+  p._zha = { device: "", reading: false, result: null };
   p._dismissedToo = false;
   p._pending = null;
   p._hass = {
@@ -331,4 +333,92 @@ test("the form for a suggestion starts filled in, and unchanged", () => {
   assert.deepEqual(p._saveMessage(p._draft), {
     type: "group_manager/helper/create", domain: "switch", name: "Outdoor", entities: ["switch.p1", "switch.p2"], hide_members: false, all: false,
   });
+});
+
+const control = (name, targets, extra = {}) => ({
+  id: `c:${name}`, kind: "automation", name, targets, detail: "", trigger: "", certain: true, warning: null,
+  entity_id: `automation.${name.toLowerCase()}`, edit_url: null, read_at: null, ...extra,
+});
+const ON = ["on"];
+function controlled(controls, groups = [COUNTER, KITCHEN, helper("House", ["light.kitchen", "light.floor"])]) {
+  const p = panel(groups, { "light.a": ON, "light.floor": ON, "light.desk": ON, "switch.p1": ON, "light.kitchen": ON, "switch.led": ON });
+  p._data.controls = controls;
+  p._hass.entities["switch.led"] = { platform: "x", entity_category: "config" };
+  return p;
+}
+
+test("a light: what controls it directly and through groups, also groups in groups", () => {
+  const p = controlled([control("Own", ["light.a"]), control("Cook", ["light.kitchen"]), control("Leave", ["light.house"])]);
+  const { direct, through, count } = p._controlsOf("light.a");
+  assert.deepEqual(direct.map((c) => c.name), ["Own"]);
+  assert.deepEqual(through.map((t) => [t.group.name, t.controls.map((c) => c.name)]), [["Counter", []], ["Kitchen", ["Cook"]], ["House", ["Leave"]]]);
+  assert.equal(count, 3);
+  p._selLight = "light.a";
+  const html = p._lightHtml(p._lights());
+  assert.match(html, /Controlled directly[\s\S]*Own[\s\S]*data-action="show-group" data-id="helper:Kitchen"[\s\S]*Cook/);
+});
+
+test("groups that contain each other do not hang the controls", () => {
+  const p = controlled([control("X", ["light.two"])], [helper("One", ["light.two"]), helper("Two", ["light.one"])]);
+  assert.equal(p._controlsOf("light.one").count, 1);
+});
+
+test("the lights: no groups, no settings of a device unless something controls them, search by remote", () => {
+  const p = controlled([control("Hall", ["light.floor"], { trigger: "Wheel" })]);
+  const ids = () => p._lights().map((l) => l.entity_id);
+  assert.deepEqual(ids(), ["light.desk", "light.a", "light.floor", "switch.p1"]);
+  assert.match(p._lightsHtml(p._lights()), /Controlled by 1[\s\S]*No control found/);
+  p._filter.search = "wheel";
+  assert.deepEqual(ids(), ["light.floor"]);
+  p._filter.search = "zzz";
+  assert.match(p._lightsHtml(p._lights()), /No results found/);
+  assert.deepEqual(controlled([control("Led", ["switch.led"])])._lights().filter((l) => l.extra).length, 1);
+});
+
+test("a group's detail says what controls it, or that nothing was found", () => {
+  const p = controlled([control("Cook", ["light.kitchen"]), control("Leave", ["light.house"])]);
+  p._sel = KITCHEN.id;
+  assert.match(p._detailHtml(), /Controlled by<\/h3>[\s\S]*Cook[\s\S]*Through the group[\s\S]*House[\s\S]*Leave/);
+  p._sel = COUNTER.id;
+  assert.match(p._detailHtml(), /found nothing that controls this group/);
+});
+
+test("a control's row: kind, trigger, template, warning, date, and its link", () => {
+  const p = panel();
+  const row = (extra) => p._controlRow(control("A<b>", [], extra));
+  assert.match(row({ trigger: "Wheel", certain: false }), /<button[^>]*more-info[\s\S]*A&lt;b&gt;[\s\S]*Automation · Triggered by Wheel · Selected by a template/);
+  assert.match(row({ kind: "bilresa", edit_url: "/ikea-bilresa", warning: "remote_missing" }), /<a [^>]*href="\/ikea-bilresa"[\s\S]*not in Home Assistant any more/);
+  assert.match(row({ kind: "deconz", entity_id: null, detail: "Button 1" }), /^<div[\s\S]*· Button 1<[\s\S]*deCONZ rule/);
+  assert.match(row({ kind: "zha", entity_id: null, read_at: "2026-12-28T12:00:00+00:00" }), /Works without Home Assistant · Read on [^<]*2026/);
+});
+
+test("members open on the page: a light, a group; one that is not there, in the dialog", () => {
+  const p = controlled([], [COUNTER, helper("Mix", ["light.counter", "light.a", "light.gone"])]);
+  assert.match(p._memberRow(member("light.counter")), /data-action="show-group" data-id="deconz:Counter"/);
+  assert.match(p._memberRow(member("light.a")), /data-action="light" data-id="light.a"/);
+  assert.match(p._memberRow(member("light.gone")), /data-action="more-info" data-entity="light.gone"/);
+});
+
+test("ZHA remotes: only with ZHA; reading shows the result or the error", async () => {
+  const p = panel();
+  assert.equal(p._zhaHtml(), "");
+  p._hass.devices = { r: { id: "r", name: "Remote", identifiers: [["zha", "00:11"]] } };
+  assert.match(p._zhaHtml(), /data-action="read-bindings" disabled/);
+  p._renderLive = () => {};
+  p._zha.device = "r";
+  let answer = async () => ({ targets: 2 });
+  p._hass.connection = { sendMessagePromise: (m) => { assert.deepEqual(m, { type: "group_manager/zha/read_bindings", device_id: "r" }); return answer(); } };
+  const reading = p._readBindings();
+  assert.match(p._zhaHtml(), /Press a button on the remote now/);
+  await reading;
+  assert.match(p._zhaHtml(), /controls 2 entities by itself/);
+  answer = async () => { throw new Error("No answer."); };
+  await p._readBindings();
+  assert.match(p._zhaHtml(), /role="alert"[\s\S]*Could not read the bindings\. No answer\./);
+});
+
+test("errors name what could not be read", () => {
+  const p = panel();
+  p._data.errors = [{ source: "controls_deconz", error: "x" }, { source: "zha", error: "y" }];
+  assert.match(p._errorsHtml(), /the deCONZ rules: x[\s\S]*the ZHA groups: y/);
 });

@@ -2,7 +2,8 @@
 
 The sources (sources/) find the groups: Group helpers, YAML groups, deCONZ,
 ZHA and Zigbee2MQTT groups, and the Matter Binding Helper's Matter groups.
-The index (index.py) collects them and follows changes. The sidebar panel
+The readers (controls.py) find what controls them. The index (index.py)
+collects both and follows changes. The sidebar panel
 (panel.py, frontend/) shows them through the WebSocket commands
 (websocket.py), and makes and changes Group helpers (helpers_flow.py).
 """
@@ -17,6 +18,7 @@ from homeassistant.helpers.typing import ConfigType
 
 from . import websocket
 from .const import CONF_Z2M_BASE_TOPIC, DEFAULT_Z2M_BASE_TOPIC, DOMAIN
+from .controls import AutomationReader, BilresaReader, DeconzReader, Z2mReader, ZhaReader
 from .index import GroupIndex
 from .panel import async_register_panel, async_remove_panel
 from .sources.deconz import DeconzSource
@@ -39,6 +41,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
 async def async_setup_entry(hass: HomeAssistant, entry: GroupManagerConfigEntry) -> bool:
     """Collect the groups; follow them once Home Assistant has started."""
+    z2m = Z2mSource(entry.options.get(CONF_Z2M_BASE_TOPIC, DEFAULT_Z2M_BASE_TOPIC))
     index = GroupIndex(
         hass,
         [
@@ -46,8 +49,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: GroupManagerConfigEntry)
             YamlGroupSource(),
             DeconzSource(),
             ZhaSource(),
-            Z2mSource(entry.options.get(CONF_Z2M_BASE_TOPIC, DEFAULT_Z2M_BASE_TOPIC)),
+            z2m,
             MatterHelperSource(),
+        ],
+        [
+            AutomationReader(),
+            BilresaReader(),
+            DeconzReader(),
+            Z2mReader(z2m),
+            ZhaReader(hass),
         ],
     )
     await index.async_load()
@@ -56,6 +66,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: GroupManagerConfigEntry)
     async def _start(_hass: HomeAssistant) -> None:
         await index.async_start()
         index.async_schedule()
+        await index.async_refresh()
 
     entry.async_on_unload(async_at_started(hass, _start))
     entry.async_on_unload(index.async_stop)

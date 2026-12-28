@@ -4,6 +4,9 @@ Zigbee2MQTT publishes its groups, retained, on <base>/bridge/groups: a list
 of {id, friendly_name, members: [{ieee_address, endpoint}]}. Through MQTT
 discovery a device gets the identifier ("mqtt", "zigbee2mqtt_<ieee>"), and a
 group's device gets ("mqtt", "zigbee2mqtt_1221051039810110150109113116116_<id>").
+
+<base>/bridge/devices, retained too, has the bindings of each device: which
+groups and devices a remote controls by itself (controls.py reads them).
 """
 
 from __future__ import annotations
@@ -33,14 +36,17 @@ class Z2mSource:
     name = SOURCE_Z2M
 
     def __init__(self, base_topic: str) -> None:
-        """Follow <base_topic>/bridge/groups."""
+        """Follow <base_topic>/bridge/groups and bridge/devices."""
         self.topic = f"{base_topic.rstrip('/')}/bridge/groups"
+        self.devices_topic = f"{base_topic.rstrip('/')}/bridge/devices"
         self._groups: list[dict[str, Any]] = []
+        # each device with bindings: {ieee_address, name, bindings: [{cluster, target}]}
+        self.bound: list[dict[str, Any]] = []
 
     async def async_start(
         self, hass: HomeAssistant, notify: Callable[[], None]
     ) -> CALLBACK_TYPE | None:
-        """Subscribe to the groups topic, if MQTT is set up."""
+        """Subscribe to the topics, if MQTT is set up."""
         if MQTT_DOMAIN not in hass.config.components:
             return None
         from homeassistant.components import mqtt  # noqa: PLC0415
@@ -50,20 +56,64 @@ class Z2mSource:
             self.update(msg.payload)
             notify()
 
-        return await mqtt.async_subscribe(hass, self.topic, received)
+        @callback
+        def received_devices(msg: Any) -> None:
+            before = self.bound
+            self.update_devices(msg.payload)
+            if self.bound != before:
+                notify()
+
+        unsubs = [
+            await mqtt.async_subscribe(hass, self.topic, received),
+            await mqtt.async_subscribe(hass, self.devices_topic, received_devices),
+        ]
+
+        @callback
+        def stop() -> None:
+            for unsub in unsubs:
+                unsub()
+
+        return stop
 
     @callback
     def update(self, payload: str | bytes) -> None:
         """New groups from Zigbee2MQTT; anything that is not a list of groups is ignored."""
+        if (data := self._list(self.topic, payload)) is not None:
+            self._groups = [g for g in data if "id" in g]
+
+    @callback
+    def update_devices(self, payload: str | bytes) -> None:
+        """New devices from Zigbee2MQTT; only their bindings are kept."""
+        if (data := self._list(self.devices_topic, payload)) is None:
+            return
+        self.bound = [
+            {
+                "ieee_address": device.get("ieee_address"),
+                "name": str(device.get("friendly_name") or device.get("ieee_address")),
+                "bindings": bindings,
+            }
+            for device in data
+            if (
+                bindings := [
+                    binding
+                    for endpoint in (device.get("endpoints") or {}).values()
+                    for binding in endpoint.get("bindings") or []
+                ]
+            )
+        ]
+
+    @staticmethod
+    def _list(topic: str, payload: str | bytes) -> list[dict[str, Any]] | None:
+        """The objects of a JSON list; None, with a warning, if it is something else."""
         try:
             data = json.loads(payload)
         except ValueError:
-            _LOGGER.warning("Not JSON on %s: ignored", self.topic)
-            return
+            _LOGGER.warning("Not JSON on %s: ignored", topic)
+            return None
         if not isinstance(data, list):
-            _LOGGER.warning("Not a list of groups on %s: ignored", self.topic)
-            return
-        self._groups = [g for g in data if isinstance(g, dict) and "id" in g]
+            _LOGGER.warning("Not a list on %s: ignored", topic)
+            return None
+        return [item for item in data if isinstance(item, dict)]
 
     @callback
     def groups(self, hass: HomeAssistant) -> list[Group]:
