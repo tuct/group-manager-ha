@@ -544,7 +544,8 @@ class DeconzReader:
                 name = str(sensor.name) if sensor else "Old remote"
                 found.append(
                     Control(
-                        id=f"deconz:{hub.bridgeid}:{sensor_id}",
+                        # "sensor", because a group can have the same number
+                        id=f"deconz:{hub.bridgeid}:sensor:{sensor_id}",
                         kind="deconz",
                         name=name if sensor_id else "Automation in deCONZ",
                         does=collected.result(buttons),
