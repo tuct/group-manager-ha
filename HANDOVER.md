@@ -7,12 +7,15 @@ Status on 2026-12-28. For the next person or session that works on this repo.
 - The branch is `main`. The first commit is `2e2daad` ("Group Manager 0.1.0: all light and switch groups on one page"). The commit "Redesign the Groups page" adds the new panel design.
 - The design is a private canvas: https://claude.ai/artifact/HGNNnKNfQr6GayJWrbMMuv. The panel is the reference where the two differ.
 - The public repo is https://github.com/tuct/group-manager-ha. There is no release yet.
-- It runs on the owner's Home Assistant 2026.12.3 since 2026-12-28 (commit `ec62747`, installed through the built-in marketplace): 18 groups, no errors. The controls ("Controlled by", `controls.py`) run there since commit `bf2c56d`. Automations, scripts and BILRESA are correct. The version with one line for each button and the view **Remotes** did not run there yet.
+- It runs on the owner's Home Assistant 2026.12.3 since 2026-12-28 (commit `ec62747`, installed through the built-in marketplace): 18 groups, no errors. The controls ("Controlled by", `controls.py`) run there since commit `bf2c56d`. Automations, scripts and BILRESA are correct. One line for each button and the view **Remotes** run there since commit `960c30e`.
+- Newest change (2026-12-28): the new start page with lines, one page for each item, the networks of the Matter devices, and deleted deCONZ groups. Ask the owner before you commit, push or install the next change.
 - The owner's setup: deCONZ (most Zigbee groups), IKEA Matter-over-Thread devices, Group helpers. ZHA and Zigbee2MQTT are supported but are not in their setup.
 
 ## What it does
 
-A sidebar page **Groups** (administrators only) shows every light and switch group:
+A sidebar page **Groups** (administrators only). The start page has three lists: remotes and automations, groups, lights and switches. Lines show the connections. A selection only highlights; it hides and moves nothing (owner's choice). There are no toggles on the start page, only on the pages of groups and lights (owner's choice).
+
+For each group:
 
 - the members, each with its protocol (Zigbee, Matter, MQTT, ...);
 - the source (HA group, YAML group, deCONZ, ZHA, Zigbee2MQTT, Matter Binding Helper);
@@ -32,7 +35,7 @@ The structure is copied from `room-climate-ha`: a plain web component with no bu
 | `sources/__init__.py` | The `Source` protocol, `StaticSource`, and `device_groups()`, shared by ZHA and Zigbee2MQTT (one Group for each group entity on the group's device) |
 | `sources/helper.py` | Group helpers: config entries of domain `group`, `options["group_type"]` light/switch, members from `options["entities"]` |
 | `sources/yaml_group.py` | YAML groups: states with an `entity_id` attribute on platform `group` with no config entry. Skips Group helpers and entities of other sources |
-| `sources/deconz.py` | `entry.runtime_data.api.groups`. Group entity unique id `<bridgeid>-<deconz_id>`; member lights by `light.unique_id`, as a light or (plugs) a switch |
+| `sources/deconz.py` | `entry.runtime_data.api.groups`. Group entity unique id `<bridgeid>-<deconz_id>`; member lights by `light.unique_id`, as a light or (plugs) a switch. pydeconz ignores the event of a deleted group, so `async_refresh` reads `GET /groups` each time a panel opens and hides the groups that are gone |
 | `sources/zha.py` | `zha.helpers.get_zha_gateway_proxy(hass).group_proxies`; members by the device registry connection `("zigbee", ieee)` |
 | `sources/z2m.py` | Subscribes to the retained `<base>/bridge/groups`. Group device identifier `("mqtt", "zigbee2mqtt_1221051039810110150109113116116_<id>")`, members `("mqtt", "zigbee2mqtt_<ieee>")` |
 | `sources/matter_helper.py` | Entities with the attribute `matter_group_id` (Matter Binding Helper). Panel path `/matter-binding-helper-panel` |
@@ -40,10 +43,11 @@ The structure is copied from `room-climate-ha`: a plain web component with no bu
 | `helpers_flow.py` | Create, update and delete Group helpers through the core flows. Checks: domain, members exist, no duplicates, no group inside itself (at any depth). A rename sets the entry title and reloads, because the group entity takes its name from the title |
 | `suggestions.py` | The groups to suggest. `switched_together()` finds the sets in one configuration, `candidates()` ranks them, `async_suggestions()` reads `raw_config` of the loaded automations and scripts (core has blueprints filled in there). The dismissed ids are in the store `group_manager.dismissed` (`index.py`) |
 | `controls.py` | What controls each light and group, one reader for each place: automations and scripts, IKEA BILRESA subentries, deCONZ rules, Zigbee2MQTT bindings, ZHA binding tables. A reader can have `async_load` and `async_refresh`; the index calls them. Read-only |
+| `networks.py` | The network of each Matter device (Thread, Wi-Fi, Ethernet), from the feature map of the Network Commissioning cluster (attribute `0/49/65532`). In the snapshot as `networks` |
 | `websocket.py` | `group_manager/groups` (a subscription: the full snapshot now and after each change); `group_manager/helper/create`, `update` and `delete`; `group_manager/suggestion/dismiss`; `group_manager/zha/read_bindings` |
 | `config_flow.py` | One entry. The option is the Zigbee2MQTT base topic (default `zigbee2mqtt`) |
 | `panel.py` | Copied from room-climate-ha without the dashboard cards. URL `/group-manager`, static `/group_manager_static`, version and hash cache key, 60 s grace on reload |
-| `frontend/group-manager-panel.js` | The panel: list and detail side by side (one at a time when narrow), the form, the dialogs. `_walk` counts commands through nested groups, `_talks` finds the Zigbee network of an entity from `hass.entities` and `hass.devices`, `_advise` makes the hints. Toasts go through the `hass-notification` event |
+| `frontend/group-manager-panel.js` | The panel: the start page, one page for each item, the form, the dialogs. `_map` makes the items and the connections, `_path` finds what is connected to an item, `linePaths` makes the lines from the positions of the cards. `_page` is the open page and `_trail` the pages before it, for Back. `_walk` counts commands through nested groups, `_talks` finds the Zigbee network of an entity from `hass.entities` and `hass.devices`, `_advise` makes the hints. Toasts go through the `hass-notification` event |
 
 ## Differences from the plan
 
@@ -59,8 +63,8 @@ The structure is copied from `room-climate-ha`: a plain web component with no bu
 
 | What | Command | Result on 2026-12-28 |
 |---|---|---|
-| Backend | `pytest -q -p no:cacheprovider` | 97 passed, HA 2026.10.4 |
-| Panel | `node --test tests/frontend_panel.mjs` | 39 passed |
+| Backend | `pytest -q -p no:cacheprovider` | 100 passed, HA 2026.10.4 |
+| Panel | `node --test tests/frontend_panel.mjs` | 46 passed |
 | Lint | `ruff check .` and `ruff format --check .` | clean |
 
 **On Windows:** HA does not support Windows. Use a Python 3.14.8 venv from uv and a POSIX shim on `PYTHONPATH`. The memory note `ha-tests-on-windows` has the details. The session's copies (`gm-venv`, `gm-shim` in the scratchpad) can be gone; build them again:
@@ -96,7 +100,7 @@ Run the full tests on 2026.12 when a newer plugin is on PyPI.
 - Suggestions: the analysis ran on the owner's live configurations on 2026-12-27 (read only) and found the two expected switch groups. The installed integration gives the same result. `raw_config` and `hass.data["automation"]` are core internals; check them after a core update.
 - Suggestions: a group helper for switches does not make them faster. It only makes the automations simpler.
 
-- Controls: the owner's deCONZ remotes are members of empty groups only, so group membership says nothing. The reader uses the rules (`/rules`). The owner's gateway has many rules from Phoscon, but in commit `bf2c56d` the reader found the remote of none of them. The remotes exist and work, so the likely cause is that Phoscon names the sensors by their unique id. The reader accepts both now, but this is not confirmed on the gateway. To check it, use **Download diagnostics** (`diagnostics.py`): it has the conditions of each rule and the ids of the sensors.
+- Controls: the owner's deCONZ remotes are members of empty groups only, so group membership says nothing. The reader uses the rules (`/rules`). Phoscon names the sensors in its rules by their unique id, not by their number. The reader accepts both (confirmed on the owner's gateway with `960c30e`: 7 of 9 remotes have rules). **Download diagnostics** (`diagnostics.py`) has the conditions of each rule and the ids of the sensors.
 - Controls: `Control.does` has one entry for each button and press. The button names of a deCONZ remote come from `REMOTES` in the core file `deconz/device_trigger.py`. The numbers of the presses are in `_PRESS_CODES`.
 - Controls: deCONZ sends no event for rules. They are read at the start and each time a panel opens. The error text never has the address, because the address contains the API key.
 - Controls: a template target counts for every entity id and device id in its text. A target in a variable is not found.

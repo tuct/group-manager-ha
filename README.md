@@ -4,12 +4,12 @@
 
 # Group Manager
 
-**All light and switch groups in Home Assistant on one page.**
-See how many commands each group needs, and make slow groups faster.
+**All remotes, groups, lights and switches in Home Assistant on one page.**
+See what controls each light, and make slow groups faster.
 
-<img src="https://raw.githubusercontent.com/tuct/group-manager-ha/main/images/overview.png?v=0.1.0" width="720" alt="The Groups page with example data. The list shows native, hybrid and software groups by area. The Kitchen group is selected: it needs 4 commands and can need 2 with the native group Kitchen counter">
+<img src="https://raw.githubusercontent.com/tuct/group-manager-ha/main/images/overview.png?v=0.1.0-2" width="720" alt="The start page with example data. It has three lists: remotes and automations, groups, and lights and switches. Lines connect the items. The Kitchen group is selected, and the five controls and four lights that are connected to it are highlighted">
 
-**Status: 0.1.0, the first version.** It shows the groups and makes and changes Group helpers.
+**Status: 0.1.0, the first version.** It shows what is connected, and it makes and changes Group helpers.
 It runs on one real Home Assistant installation, with deCONZ and Matter. ZHA and Zigbee2MQTT are tested with simulated data only.
 
 [![HACS custom repository](https://img.shields.io/badge/HACS-custom-41BDF5)](#installation)
@@ -47,20 +47,33 @@ Group Manager shows all groups together, with the kind and the number of command
 | Zigbee2MQTT | The topic `zigbee2mqtt/bridge/groups` | In the Zigbee2MQTT frontend |
 | Matter | The group entities of the [Matter Binding Helper](https://github.com/cedricziel/ha-matter-binding-helper) | In the Matter Binding Helper |
 
-For each group, the page shows:
+The start page has three lists:
+
+- **Remotes and automations**: the remotes, automations and scripts that control lights and switches.
+- **Groups**: each group, with its kind, the number of its lights and the number of its controls.
+- **Lights and switches**: each light and switch, with the number of its groups and the number of its controls.
+
+Icons at the right of an item show how it is connected, for example with Zigbee, or with Matter over Thread. Point to an icon to see its name.
+
+Lines connect the items:
+
+- A thin line: Home Assistant sends the commands.
+- A thick line: the devices do it. This also works without Home Assistant.
+
+A small window shows the lists without lines. A phone shows one list at a time.
+
+Each item has a page with its details. The page of a group shows:
 
 - The name, the state and a toggle.
 - The kind and the number of commands, for example **Software · 4 commands**.
 - The source and the protocols of the members.
-- The members, with their state and protocol. Select a member to see what controls it.
+- The members, with their state and protocol.
 - **Controlled by**: the automations, scripts and remotes that control the group. For a remote, it shows what each button does.
 - **Can be hybrid** or **Can be native**, when the group can need fewer commands.
 
-The view **Lights** shows the same for each light and switch that is not a group. The view **Remotes** shows each remote with its buttons.
-
 The page also suggests new groups for lights and switches that your automations switch together.
 
-<img src="https://raw.githubusercontent.com/tuct/group-manager-ha/main/images/edit-group.png?v=0.1.0" width="560" alt="The Edit group form with example data: the name, the member list with search and check boxes, the number of commands, and the options Hide the members and On only when all members are on">
+<img src="https://raw.githubusercontent.com/tuct/group-manager-ha/main/images/edit-group.png?v=0.1.0-2" width="720" alt="The Edit form of a group with example data. The name, the number of commands and the options are on the left. The member list with search and check boxes is on the right">
 
 ## Requirements
 
@@ -81,6 +94,17 @@ The page **Groups** appears in the sidebar. Only administrators see it.
 
 ## Use
 
+### See what is connected
+
+1. Select an item on the start page. Group Manager highlights everything that is connected to it.
+2. Select **Open details** to see the page of the item.
+3. Select **Back** to go to the page before.
+4. Select **Clear selection** to remove the highlight.
+
+On a phone, Group Manager shows only the connected items, and how each one is connected.
+
+The search field finds names, areas, kinds, sources and connections. Examples are "Kitchen", "native" and "Zigbee".
+
 ### Create a group
 
 1. Select **Create group**.
@@ -96,15 +120,16 @@ Group Manager makes a normal Group helper. It is the same helper as the one from
 
 ### Change or delete a group
 
-1. Select the group in the list.
-2. Select **Edit group** or **Delete**. These buttons are on Group helpers only.
+1. Select the group on the start page.
+2. Select **Open details**.
+3. Select **Edit group** or **Delete**. These buttons are on Group helpers only.
 
 For a native group, select **Edit in …**. This opens the page where you change that group.
 
 ### Make a group faster
 
-1. Select **Can be faster**. The list shows the groups that can need fewer commands.
-2. Select a group.
+1. Find a group with the text **Can be faster**. You can also type "can be faster" in the search field.
+2. Select the group, then select **Open details**.
 3. Read the hint.
 4. If the hint shows a **Use …** button, select it. The native group replaces its members in your group.
 5. If the hint tells you to create a native group, create it in deCONZ, ZHA or Zigbee2MQTT. Then add it to your group.
@@ -125,8 +150,8 @@ There is no hint for these groups:
 
 Some automations and scripts switch two or more lights or switches together. Group Manager finds them and suggests a group.
 
-1. Select **Suggested**. The suggestions with the most automations are first.
-2. Select a suggestion. The page shows the members and the automations that use them.
+1. Go to **Suggested** below the groups. The suggestions with the most automations are first.
+2. Select **Open details** on a suggestion. The page shows the members and the automations that use them.
 3. Select **Create group**. The form contains the members, and a name if Group Manager finds one.
 4. Select **Create**.
 5. Select an automation below **Used by**. Home Assistant opens the automation.
@@ -137,7 +162,7 @@ Group Manager does not change your automations. The suggestion stays on the page
 
 If a group with the same members exists, the page shows that group. Use it in your automations.
 
-To hide a suggestion, select **Dismiss**. To see it again, select **Show dismissed**.
+To hide a suggestion, select **Dismiss** on its page. To see it again, select **Show dismissed suggestions** below the groups.
 
 Group Manager suggests a group only in these conditions:
 
@@ -153,18 +178,19 @@ Group Manager ignores these actions:
 
 ### Find what controls a light
 
-1. Select **Lights**. The list shows the lights and switches, with the names of the things that control each one.
-2. Select a light.
+1. Select the light on the start page. The remotes, automations and groups that control it are highlighted.
+2. Select **Open details**.
 3. Read **Controlled by**. It shows the automations, scripts and remotes that control the light itself.
 4. Read **Together with …**. It shows the automations, scripts and remotes that control a group with this light in it.
-5. To change a control, select it. Home Assistant opens the automation, the script or the IKEA BILRESA page. For a remote in deCONZ, use Phoscon.
+5. Select a control to see its page.
+6. To change the control, use the button on its page. For a remote in deCONZ, use Phoscon.
 
 For a remote, each line shows one button and its actions. An example is "Button 1 · Press: turn on · Hold: brighten".
 
 ### Find what a remote does
 
-1. Select **Remotes**.
-2. Select a remote.
+1. Select the remote on the start page.
+2. Select **Open details**.
 3. Read the list below each button. It shows the lights, groups and automations of the button.
 
 **No use found** means that Group Manager did not find an action for this button. An automation can still use the button in a way that Group Manager cannot read.
@@ -191,8 +217,9 @@ Group Manager only shows the controls. It does not change them.
 These texts can show with a control:
 
 - **Can also control other lights**: the automation selects its targets when it runs. Group Manager shows all lights and switches that the template names.
-- **Show old remotes**: these are remotes that you removed, but their settings are still there. You can delete the settings in the IKEA BILRESA integration or in deCONZ.
-- **Works without Home Assistant**: the remote sends its commands directly to the lights.
+- **Show 1 old remote**: these are remotes that you removed, but their settings are still there. You can delete the settings in the IKEA BILRESA integration or in deCONZ.
+- **Works without Home Assistant**: the remote sends its commands directly to the lights, or the deCONZ gateway sends them.
+- **Needs Home Assistant**: Home Assistant receives each press and sends the commands.
 
 Group Manager does not find these controls:
 
@@ -204,11 +231,10 @@ Group Manager does not find these controls:
 
 ZHA does not know which lights a remote controls directly. Group Manager must ask the remote. A remote with a battery answers only when it is awake.
 
-1. Select **Remotes**.
-2. Go to **ZHA remotes** below the list.
-3. Select the remote.
-4. Select **Read bindings**.
-5. Press a button on the remote immediately.
+1. Go to **ZHA remotes** below the remotes and automations. It is there only if you use ZHA.
+2. Select the remote.
+3. Select **Read bindings**.
+4. Press a button on the remote immediately.
 
 Group Manager keeps the result and shows its date. Do these steps again after you change the bindings.
 

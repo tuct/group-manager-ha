@@ -70,13 +70,14 @@ class Control:
     # an automation
     does: dict[str, list[dict[str, Any]]]
     buttons: list[str] = field(default_factory=list)  # all buttons of a remote, also unused ones
-    # what starts an automation: {name, part, press, remote}
+    # what starts an automation: {name, part, press, remote, device_id}
     triggers: list[dict[str, Any]] = field(default_factory=list)
     certain: bool = True  # False: a template selects the targets when it runs
     warning: str | None = None
     entity_id: str | None = None  # the automation or script
     edit_url: str | None = None
     read_at: str | None = None  # when a remote was asked (ZHA)
+    device_id: str | None = None  # the remote, if it is known
 
 
 @callback

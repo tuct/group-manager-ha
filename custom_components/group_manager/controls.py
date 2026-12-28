@@ -31,6 +31,7 @@ from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN, GROUP_DOMAINS
 from .model import Z2M_ID_PREFIX, Control, device_entities, device_name, entity_name
+from .networks import matter_nodes
 from .sources.deconz import group_entity, light_entity, loaded_hubs
 from .sources.z2m import GROUP_ID_PREFIX, MQTT_DOMAIN, Z2mSource
 from .sources.zha import ZHA_DOMAIN, ZIGBEE_CONNECTION
@@ -155,7 +156,8 @@ def _button_name(subtype: str, subtypes: Iterable[str] = ()) -> str:
     """The name of a button for people; one button for on and off is the On/off button."""
     if subtype == "turn_on" and (subtypes := set(subtypes)) and "turn_off" not in subtypes:
         return "On/off button"
-    return _BUTTON_NAMES.get(subtype) or subtype.replace("_", " ").capitalize()
+    # a remote with one button has no name for it
+    return _BUTTON_NAMES.get(subtype) or subtype.replace("_", " ").capitalize() or "Button"
 
 
 # ---- automations and scripts ----
@@ -317,8 +319,16 @@ def _triggers(hass: HomeAssistant, config: dict[str, Any]) -> list[dict[str, Any
     entities = er.async_get(hass)
     found: list[dict[str, Any]] = []
 
-    def add(name: str, *, remote: bool, part: str = "", press: str = "") -> None:
-        item = {"name": name, "part": part, "press": press, "remote": remote}
+    def add(
+        name: str, device: dr.DeviceEntry | None, *, remote: bool, part: str = "", press: str = ""
+    ) -> None:
+        item = {
+            "name": name,
+            "part": part,
+            "press": press,
+            "remote": remote,
+            "device_id": device.id if device else None,
+        }
         if item not in found:
             found.append(item)
 
@@ -330,27 +340,25 @@ def _triggers(hass: HomeAssistant, config: dict[str, Any]) -> list[dict[str, Any
         if isinstance(device_id, str) and (device := devices.async_get(device_id)):
             press = _PRESS_TYPES.get(kind.removeprefix("remote_button_"), "")
             part = _button_name(subtype) if isinstance(subtype, str) else ""
-            add(device_name(device), remote=bool(part), part=part, press=press)
+            add(device_name(device), device, remote=bool(part), part=part, press=press)
         data = trigger.get("event_data")
         device_id = data.get("device_id") if isinstance(data, dict) else None
         if isinstance(device_id, str) and (device := devices.async_get(device_id)):
-            add(device_name(device), remote=True)
+            add(device_name(device), device, remote=True)
         for entity_id in _EVENT_ENTITY_ID.findall(json.dumps(trigger, default=str)):
             if (entry := entities.async_get(entity_id)) is None:
                 continue
             device = devices.async_get(entry.device_id) if entry.device_id else None
             name = device_name(device) if device else entity_name(hass, entity_id)
-            add(name, remote=device is not None)
+            add(name, device, remote=device is not None)
     return found
 
 
 # ---- IKEA BILRESA ----
 
 BILRESA_DOMAIN = "ikea_bilresa"
-_MATTER_DOMAIN = "matter"
 _BILRESA_MODES = {"brightness": "dim", "color_temp": "white", "color": "color"}
 _BILRESA_RAMPS = {"up": "brighter", "down": "darker"}
-_MATTER_NODE = re.compile(r"^deviceid_[0-9A-F]{16}-([0-9A-F]{16})-")
 
 
 class BilresaReader:
@@ -361,7 +369,9 @@ class BilresaReader:
     @callback
     def controls(self, hass: HomeAssistant) -> list[Control]:
         """One control per remote that has a light or a switch."""
-        remotes = _matter_nodes(hass)
+        remotes: dict[str, dr.DeviceEntry] = {}
+        for node_id, device in matter_nodes(hass):
+            remotes.setdefault(str(node_id), device)
         registry = er.async_get(hass)
         found: dict[str, tuple[str, str | None, Does, set[str]]] = {}
         for entry in hass.config_entries.async_loaded_entries(BILRESA_DOMAIN):
@@ -395,6 +405,7 @@ class BilresaReader:
                 buttons=_bilresa_buttons(parts),
                 warning=missing,
                 edit_url="/ikea-bilresa",
+                device_id=remotes[node].id if node in remotes else None,
             )
             for node, (name, missing, does, parts) in found.items()
         ]
@@ -431,21 +442,6 @@ def _bilresa_does(data: Mapping[str, Any]) -> list[tuple[str, str, str]]:
     elif hold == "toggle":
         add(data.get("hold_target"), "hold", "toggle")
     return found
-
-
-@callback
-def _matter_nodes(hass: HomeAssistant) -> dict[str, dr.DeviceEntry]:
-    """The Matter devices by node id."""
-    registry = dr.async_get(hass)
-    nodes: dict[str, dr.DeviceEntry] = {}
-    for entry in hass.config_entries.async_entries(_MATTER_DOMAIN):
-        for device in dr.async_entries_for_config_entry(registry, entry.entry_id):
-            for identifier in device.identifiers:
-                if identifier[0] == _MATTER_DOMAIN and (
-                    match := _MATTER_NODE.match(str(identifier[1]))
-                ):
-                    nodes.setdefault(str(int(match[1], 16)), device)
-    return nodes
 
 
 # ---- deCONZ rules ----

@@ -48,7 +48,7 @@ async def test_websocket(hass: HomeAssistant, hass_ws_client, group_setup: None)
     await client.send_json_auto_id({"type": "group_manager/groups"})
     assert (await client.receive_json())["success"]
     first = (await client.receive_json())["event"]
-    assert first == {"groups": [], "suggestions": [], "controls": [], "errors": []}
+    assert first == {"groups": [], "suggestions": [], "controls": [], "networks": {}, "errors": []}
 
     await client.send_json_auto_id(
         {

@@ -8,8 +8,9 @@ integrations, a source's own event (Zigbee2MQTT's MQTT topic), and the
 Group helpers that Group Manager writes itself.
 
 The snapshot also has the groups to suggest (suggestions.py). They follow the
-automations and scripts; the index keeps the ones the user dismissed. And it
-has what controls each light and group (controls.py).
+automations and scripts; the index keeps the ones the user dismissed. It has
+what controls each light and group (controls.py), and the network of each
+Matter device (networks.py).
 """
 
 from __future__ import annotations
@@ -30,6 +31,7 @@ from homeassistant.helpers.storage import Store
 from .const import DOMAIN, GROUP_DOMAINS, REFRESH_DELAY
 from .controls import Reader
 from .model import Control, Group
+from .networks import matter_networks
 from .sources import Source
 from .suggestions import async_suggestions
 
@@ -94,13 +96,14 @@ class GroupIndex:
             "groups": [g.as_dict() for g in groups],
             "suggestions": suggestions,
             "controls": [asdict(c) for c in controls],
+            "networks": matter_networks(self.hass),
             "errors": errors,
         }
 
     async def async_refresh(self) -> None:
-        """Ask the readers that nothing tells about changes; the panels follow if there are any."""
-        for reader in self.readers:
-            if (refresh := getattr(reader, "async_refresh", None)) and await refresh(self.hass):
+        """Ask what nothing tells about changes; the panels follow if there are any."""
+        for part in (*self.sources, *self.readers):
+            if (refresh := getattr(part, "async_refresh", None)) and await refresh(self.hass):
                 self.async_schedule()
 
     async def async_load(self) -> None:

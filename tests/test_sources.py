@@ -10,6 +10,7 @@ import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.group_manager.index import GroupIndex
+from custom_components.group_manager.networks import matter_networks
 from custom_components.group_manager.sources.deconz import DeconzSource
 from custom_components.group_manager.sources.matter_helper import MatterHelperSource
 from custom_components.group_manager.sources.yaml_group import YamlGroupSource
@@ -17,6 +18,7 @@ from custom_components.group_manager.sources.z2m import GROUP_ID_PREFIX, Z2mSour
 from custom_components.group_manager.sources.zha import ZhaSource
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import device_registry as dr
 from homeassistant.setup import async_setup_component
 
 from .conftest import add_device, add_entity, by_name
@@ -102,12 +104,79 @@ async def test_deconz(hass: HomeAssistant) -> None:
     assert group["warnings"] == ["other_members"]
 
 
+async def test_deconz_deleted_group(hass: HomeAssistant, caplog: pytest.LogCaptureFixture) -> None:
+    """The integration keeps a deleted group; the page hides it, also with no answer later."""
+    hass.config.components.add("deconz")
+    answers: list = [{"5": {}, "7": {}}]
+
+    async def request(method: str, path: str) -> dict:
+        assert (method, path) == ("get", "/groups")
+        if isinstance(answers[-1], Exception):
+            raise answers[-1]
+        return answers[-1]
+
+    def group(name: str, key: str) -> NS:
+        return NS(name=name, lights=["1"], deconz_id=f"/groups/{key}", resource_id=key)
+
+    lights = NS(lights={"1": NS(unique_id="00:aa-01")})
+    groups = {"5": group("Living", "5"), "7": group("Hall", "7")}
+    hub = NS(bridgeid="BRIDGE", api=NS(lights=lights, groups=groups, request=request))
+    entry = MockConfigEntry(domain="deconz", state=ConfigEntryState.LOADED)
+    entry.add_to_hass(hass)
+    entry.runtime_data = hub
+    add_entity(hass, "deconz", "light.sofa", unique_id="00:aa-01", entry=entry)
+    source = DeconzSource()
+
+    def names() -> list[str]:
+        return [g.name for g in source.groups(hass)]
+
+    assert await source.async_refresh(hass) is False
+    assert names() == ["Living", "Hall"]
+    answers.append({"5": {}})
+    assert await source.async_refresh(hass) is True
+    assert names() == ["Living"]
+    # a group that is new since then shows at once
+    groups["8"] = group("New", "8")
+    assert names() == ["Living", "New"]
+    answers.append(OSError("http://host/api/SECRETKEY/groups"))
+    assert await source.async_refresh(hass) is False
+    assert names() == ["Living", "New"]
+    entry.mock_state(hass, ConfigEntryState.NOT_LOADED)
+    assert "SECRETKEY" not in caplog.text
+
+
+async def test_matter_networks(hass: HomeAssistant) -> None:
+    """Thread or Wi-Fi from the node; nothing for a node that does not say it, or without Matter."""
+    assert matter_networks(hass) == {}
+
+    def node(node_id: int, feature_map: int | None) -> NS:
+        attributes = {} if feature_map is None else {"0/49/65532": feature_map}
+        return NS(node_id=node_id, node_data=NS(attributes=attributes))
+
+    def device(name: str, node_id: int) -> str:
+        identifier = f"deviceid_00000000000000AB-{node_id:016X}-MatterNodeDevice"
+        registry = dr.async_get(hass)
+        return registry.async_get_or_create(
+            config_entry_id=entry.entry_id, identifiers={("matter", identifier)}, name=name
+        ).id
+
+    entry = MockConfigEntry(domain="matter", state=ConfigEntryState.LOADED)
+    entry.add_to_hass(hass)
+    bulb, plug, _ = device("Bulb", 36), device("Plug", 7), device("Bridge", 8)
+    assert matter_networks(hass) == {}  # not ready
+    client = NS(get_nodes=lambda: [node(36, 2), node(7, 1), node(8, None)])
+    entry.runtime_data = NS(adapter=NS(matter_client=client))
+    assert matter_networks(hass) == {bulb: "thread", plug: "wifi"}
+    entry.mock_state(hass, ConfigEntryState.NOT_LOADED)
+
+
 async def test_deconz_not_loaded(hass: HomeAssistant) -> None:
     """No deCONZ: no deCONZ groups, no error."""
     assert snapshot(hass, DeconzSource()) == {
         "groups": [],
         "suggestions": [],
         "controls": [],
+        "networks": {},
         "errors": [],
     }
 
@@ -132,6 +201,7 @@ async def test_zha_component_without_setup(hass: HomeAssistant) -> None:
         "groups": [],
         "suggestions": [],
         "controls": [],
+        "networks": {},
         "errors": [],
     }
 

@@ -1,7 +1,8 @@
-// Group Manager sidebar panel: every light and switch group, how many commands
-// it needs, and how it can need fewer; and the groups to suggest, because
-// automations switch their members together; and what controls each light and
-// group: automations, scripts and remotes. Plain web component, no build step; the
+// Group Manager sidebar panel. The start page has every remote and automation, every
+// group, and every light and switch, with lines between the ones that are connected.
+// Each item has a page of its own: what a remote does, what controls a light, and for a
+// group how many commands it needs and how it can need fewer. Groups are created and
+// changed here; the rest is only shown. Plain web component, no build step; the
 // groups come from the integration's WebSocket commands (group_manager/*),
 // admins only. Live states and the entity registry come from the hass object.
 //
@@ -25,8 +26,18 @@ const ICONS = {
   robot:
     "M12,2A2,2 0 0,1 14,4C14,4.74 13.6,5.39 13,5.73V7H14A7,7 0 0,1 21,14H22A1,1 0 0,1 23,15V18A1,1 0 0,1 22,19H21V20A2,2 0 0,1 19,22H5A2,2 0 0,1 3,20V19H2A1,1 0 0,1 1,18V15A1,1 0 0,1 2,14H3A7,7 0 0,1 10,7H11V5.73C10.4,5.39 10,4.74 10,4A2,2 0 0,1 12,2M7.5,13A2.5,2.5 0 0,0 5,15.5A2.5,2.5 0 0,0 7.5,18A2.5,2.5 0 0,0 10,15.5A2.5,2.5 0 0,0 7.5,13M16.5,13A2.5,2.5 0 0,0 14,15.5A2.5,2.5 0 0,0 16.5,18A2.5,2.5 0 0,0 19,15.5A2.5,2.5 0 0,0 16.5,13Z",
   script: "M17.8,20C17.4,21.2 16.3,22 15,22H5C3.3,22 2,20.7 2,19V18H5L14.2,18C14.6,19.2 15.7,20 17,20H17.8M19,2C20.7,2 22,3.3 22,5V6H20V5C20,4.4 19.6,4 19,4C18.4,4 18,4.4 18,5V18H17C16.4,18 16,17.6 16,17V16H5V5C5,3.3 6.3,2 8,2H19M8,6V8H15V6H8M8,10V12H14V10H8Z",
-  bulbs:
-    "M12,2A7,7 0 0,0 5,9C5,11.38 6.19,13.47 8,14.74V17A1,1 0 0,0 9,18H15A1,1 0 0,0 16,17V14.74C17.81,13.47 19,11.38 19,9A7,7 0 0,0 12,2M9,21A1,1 0 0,0 10,22H14A1,1 0 0,0 15,21V20H9V21Z",
+  next: "M8.59,16.58L13.17,12L8.59,7.41L10,6L16,12L10,18L8.59,16.58Z",
+  group: "M15,12C13.89,12 13,12.89 13,14A2,2 0 0,0 15,16A2,2 0 0,0 17,14C17,12.89 16.1,12 15,12M12,20A8,8 0 0,1 4,12A8,8 0 0,1 12,4A8,8 0 0,1 20,12A8,8 0 0,1 12,20M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M14,9C14,7.89 13.1,7 12,7C10.89,7 10,7.89 10,9A2,2 0 0,0 12,11A2,2 0 0,0 14,9M9,12A2,2 0 0,0 7,14A2,2 0 0,0 9,16A2,2 0 0,0 11,14C11,12.89 10.1,12 9,12Z",
+  light: "M12,2A7,7 0 0,0 5,9C5,11.38 6.19,13.47 8,14.74V17A1,1 0 0,0 9,18H15A1,1 0 0,0 16,17V14.74C17.81,13.47 19,11.38 19,9A7,7 0 0,0 12,2M9,21A1,1 0 0,0 10,22H14A1,1 0 0,0 15,21V20H9V21Z",
+  switch: "M18.4 1.6C18 1.2 17.5 1 17 1H7C6.5 1 6 1.2 5.6 1.6C5.2 2 5 2.5 5 3V21C5 21.5 5.2 22 5.6 22.4C6 22.8 6.5 23 7 23H17C17.5 23 18 22.8 18.4 22.4C18.8 22 19 21.5 19 21V3C19 2.5 18.8 2 18.4 1.6M16 7C16 7.6 15.6 8 15 8H9C8.4 8 8 7.6 8 7V5C8 4.4 8.4 4 9 4H15C15.6 4 16 4.4 16 5V7Z",
+  zigbee: "M4.06,6.15C3.97,6.17 3.88,6.22 3.8,6.28C2.66,7.9 2,9.87 2,12A10,10 0 0,0 12,22C15,22 17.68,20.68 19.5,18.6L17,18.85C14.25,19.15 11.45,19.19 8.66,18.96C7.95,18.94 7.24,18.76 6.59,18.45C5.73,18.06 5.15,17.23 5.07,16.29C5.06,16.13 5.12,16 5.23,15.87L7.42,13.6L15.03,5.7V5.6H10.84C8.57,5.64 6.31,5.82 4.06,6.15M20.17,17.5C20.26,17.47 20.35,17.44 20.43,17.39C21.42,15.83 22,14 22,12A10,10 0 0,0 12,2C9.22,2 6.7,3.13 4.89,4.97H5.17C8.28,4.57 11.43,4.47 14.56,4.65C15.5,4.64 16.45,4.82 17.33,5.17C18.25,5.53 18.89,6.38 19,7.37C19,7.53 18.93,7.7 18.82,7.82L9.71,17.19L9,17.95V18.06H13.14C15.5,18 17.84,17.81 20.17,17.5Z",
+  matter: "M8.925 9.888Q7.5 9.275 6.4 8.2l1.8-1.075q.6.5 1.3.825t1.5.45V3.1l1-.6l1 .6v5.3q.8-.125 1.5-.45t1.3-.825L17.6 8.2q-1.1 1.075-2.525 1.688T12 10.5t-3.075-.612m1.85 9.987l-1.85-.975q.05-.225.063-.45T9 18q0-.575-.1-1.137T8.6 15.8l-4.575 2.75L3 18v-1.175L7.55 14.1q-.5-.575-1.15-1.025T5 12.35v-2.1q2.6.675 4.3 2.813T11 18q0 .5-.05.963t-.175.912m2.45 0q-.125-.45-.175-.913T13 18q0-2.8 1.7-4.937T19 10.25v2.1q-.75.275-1.4.725T16.45 14.1L21 16.825V18l-1.025.55L15.4 15.8q-.2.5-.3 1.063T15 18q0 .225.013.45t.062.45z",
+  thread: "m 17.126982,8.0730792 c 0,-0.7297242 -0.593746,-1.32357 -1.323637,-1.32357 -0.729454,0 -1.323199,0.5938458 -1.323199,1.32357 v 1.3234242 l 1.323199,1.458e-4 c 0.729891,0 1.323637,-0.5937006 1.323637,-1.32357 z M 11.999709,0 C 5.3829818,0 0,5.3838955 0,12.001455 0,18.574352 5.3105455,23.927406 11.865164,24 V 12.012075 l -3.9275642,-2.91e-4 c -1.1669814,0 -2.1169453,0.949979 -2.1169453,2.118323 0,1.16718 0.9499639,2.116868 2.1169453,2.116868 v 2.615717 c -2.6093089,0 -4.732218,-2.12327 -4.732218,-4.732585 0,-2.61048 2.1229091,-4.7343308 4.732218,-4.7343308 l 3.9275642,5.82e-4 v -1.323279 c 0,-2.172296 1.766691,-3.9395777 3.938181,-3.9395777 2.171928,0 3.9392,1.7672817 3.9392,3.9395777 0,2.1721498 -1.767272,3.9395768 -3.9392,3.9395768 l -1.323199,-1.45e-4 V 23.744102 C 19.911127,22.597726 24,17.768833 24,12.001455 24,5.3838955 18.616727,0 11.999709,0 Z",
+  wifi: "M12,21L15.6,16.2C14.6,15.45 13.35,15 12,15C10.65,15 9.4,15.45 8.4,16.2L12,21M12,3C7.95,3 4.21,4.34 1.2,6.6L3,9C5.5,7.12 8.62,6 12,6C15.38,6 18.5,7.12 21,9L22.8,6.6C19.79,4.34 16.05,3 12,3M12,9C9.3,9 6.81,9.89 4.8,11.4L6.6,13.8C8.1,12.67 9.97,12 12,12C14.03,12 15.9,12.67 17.4,13.8L19.2,11.4C17.19,9.89 14.7,9 12,9Z",
+  ethernet: "M7,15H9V18H11V15H13V18H15V15H17V18H19V9H15V6H9V9H5V18H7V15M4.38,3H19.63C20.94,3 22,4.06 22,5.38V19.63A2.37,2.37 0 0,1 19.63,22H4.38C3.06,22 2,20.94 2,19.63V5.38C2,4.06 3.06,3 4.38,3Z",
+  wled: "M15.332 3.667v3.334H22V3.667Zm0 3.334h-3.331v3.332H8.667v6.668h3.332v-3.334h3.332Zm-6.665 10H2v3.332h6.667Z",
+  esphome: "M11.999.311c-.384 0-.769.146-1.06.437l-9.878 9.88C.478 11.21 0 12.364 0 13.189v9c0 .825.675 1.5 1.5 1.5h5.899V8.755a.6.6 0 0 1 .6-.6h8a.6.6 0 0 1 .6.6v2.4a.6.6 0 0 1-.6.6h-5v1.2h5a.6.6 0 0 1 .6.6v2.4a.6.6 0 0 1-.6.6h-5v1.2h5a.6.6 0 0 1 .6.6v2.4a.6.6 0 0 1-.6.6h-5.6a.6.6 0 1 1 0-1.2h5v-1.2h-5a.6.6 0 0 1-.6-.6v-2.4a.6.6 0 0 1 .6-.6h5v-1.2h-5a.6.6 0 0 1-.6-.6v-2.4a.6.6 0 0 1 .6-.6h5v-1.2H8.6v14.334h13.9c.825 0 1.5-.675 1.5-1.5v-9c0-.825-.478-1.978-1.061-2.561l-9.88-9.88A1.5 1.5 0 0 0 12 .311",
+  puzzle: "M20.5,11H19V7C19,5.89 18.1,5 17,5H13V3.5A2.5,2.5 0 0,0 10.5,1A2.5,2.5 0 0,0 8,3.5V5H4A2,2 0 0,0 2,7V10.8H3.5C5,10.8 6.2,12 6.2,13.5C6.2,15 5,16.2 3.5,16.2H2V20A2,2 0 0,0 4,22H7.8V20.5C7.8,19 9,17.8 10.5,17.8C12,17.8 13.2,19 13.2,20.5V22H17A2,2 0 0,0 19,20V16H20.5A2.5,2.5 0 0,0 23,13.5A2.5,2.5 0 0,0 20.5,11Z",
 };
 
 const SOURCES = {
@@ -39,6 +50,17 @@ const SOURCES = {
 };
 
 const PROTOCOLS = { zigbee: "Zigbee", matter: "Matter", group: "Group", unknown: "Unknown", mqtt: "MQTT", esphome: "ESPHome", hue: "Hue" };
+
+// how a device is connected: the name, and its icons
+const CONNECTIONS = {
+  zigbee: ["Zigbee", "zigbee"],
+  matter: ["Matter", "matter"],
+  matter_thread: ["Matter over Thread", "matter", "thread"],
+  matter_wifi: ["Matter over Wi-Fi", "matter", "wifi"],
+  matter_ethernet: ["Matter over Ethernet", "matter", "ethernet"],
+  wled: ["WLED", "wled"],
+  esphome: ["ESPHome", "esphome"],
+};
 
 // How a group switches its members. A native group is known to the devices
 // themselves; a software group is Home Assistant sending a command to each
@@ -54,14 +76,15 @@ const WARNINGS = {
   other_members: "This group can also control devices or lights that are not listed here.",
 };
 
-// what controls a light or group: an automation, or a remote's own binding
+// what controls a light or group: an automation, or a remote's own binding;
+// byDevice: it also works without Home Assistant
 const CONTROLS = {
   automation: { icon: "robot", label: "Automation" },
   script: { icon: "script", label: "Script" },
   bilresa: { icon: "remote" },
-  deconz: { icon: "remote" },
-  z2m: { icon: "remote", label: "Works without Home Assistant" },
-  zha: { icon: "remote", label: "Works without Home Assistant" },
+  deconz: { icon: "remote", byDevice: true },
+  z2m: { icon: "remote", byDevice: true },
+  zha: { icon: "remote", byDevice: true },
 };
 // what a button or automation does, in the order of the backend
 const DOES = {
@@ -82,6 +105,17 @@ const PRESSES = { turn: "Turn", press: "Press", double: "Double press", triple: 
 const capital = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 const isRemote = (control) => CONTROLS[control.kind]?.icon === "remote";
 
+const REMOTE_SOURCES = { bilresa: "IKEA BILRESA", deconz: "deCONZ", z2m: "Zigbee2MQTT", zha: "ZHA" };
+
+// the lists of the start page; none: the text on a phone when the selected item has none of these
+const COLS = [
+  { col: "control", tab: "Controls", title: "Remotes and automations", empty: "No remote or automation found.", none: "No remote or automation found." },
+  { col: "group", tab: "Groups", title: "Groups", empty: "No groups yet. Create a group to switch several lights or switches together.", none: "No groups." },
+  { col: "light", tab: "Lights and switches", title: "Lights and switches", empty: "No lights or switches yet. Add one to Home Assistant.", none: "No lights or switches." },
+];
+const NO_AREA = "No area";
+const GONE = '<p class="muted">This is not in Home Assistant any more.</p>';
+
 // what an error in the data is about, when it is not about the groups of a source
 const PARTS = {
   suggestions: "automations",
@@ -98,7 +132,7 @@ const NETWORK_APPS = { deconz: "deCONZ (Phoscon)", zha: "ZHA", z2m: "Zigbee2MQTT
 // the words for a domain: one group of it, its entities
 const DOMAINS = { light: { group: "Light group", one: "light", many: "lights" }, switch: { group: "Switch group", one: "switch", many: "switches" } };
 
-const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : word === "switch" ? "es" : "s"}`;
 const listed = (names) => {
   if (names.length < 3) return names.join(" and ");
   return `${names.slice(0, -1).join(", ")}, and ${names.at(-1)}`;
@@ -109,25 +143,50 @@ const icon = (path) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${p
 const alertBox = (type, title, text, action = "") =>
   `<div class="alert ${type}"${type === "error" ? ' role="alert"' : ""}>${icon(ICONS[type])}<div>${title ? `<div class="alert-title">${esc(title)}</div>` : ""}<div>${esc(text)}</div>${action}</div></div>`;
 
+// The line for each connection. boxes: where the cards are, {col, x, y, w, h} by key.
+function linePaths(links, boxes) {
+  const mid = (b) => b.y + b.h / 2;
+  const curve = (x1, y1, x2, y2) => ` C${(x1 + x2) / 2} ${y1} ${(x1 + x2) / 2} ${y2} ${x2} ${y2}`;
+  const seen = links.filter((l) => boxes.has(l.a) && boxes.has(l.b));
+  const from = new Map(); // the lines of one card start below each other
+  for (const l of seen) from.set(l.a, [...(from.get(l.a) || []), l]);
+  for (const list of from.values()) list.sort((p, q) => mid(boxes.get(p.b)) - mid(boxes.get(q.b)));
+  const groups = [...boxes.values()].filter((b) => b.col === 1);
+  return seen.map((l) => {
+    const [a, b, list] = [boxes.get(l.a), boxes.get(l.b), from.get(l.a)];
+    const x = a.x + a.w;
+    const y = mid(a) + (list.indexOf(l) - (list.length - 1) / 2) * Math.min(6, (a.h - 16) / list.length);
+    let d = `M${x} ${y}`;
+    if (a.col === b.col) d += ` C${x + 56} ${y} ${x + 56} ${mid(b)} ${x} ${mid(b)}`; // a group in a group
+    else if (b.col - a.col === 2 && groups.length) {
+      // past the groups: between two cards, not behind them
+      const want = (y + mid(b)) / 2;
+      const way = groups.flatMap((g) => [g.y - 4, g.y + g.h + 4]).reduce((p, q) => (Math.abs(q - want) < Math.abs(p - want) ? q : p));
+      const { x: left, w } = groups[0];
+      d += `${curve(x, y, left, way)} H${left + w}${curve(left + w, way, b.x, mid(b))}`;
+    } else d += curve(x, y, b.x, mid(b));
+    return { d, cls: ["e", l.dev && "dev", l.state].filter(Boolean).join(" ") };
+  });
+}
+
 class GroupManagerPanel extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
-    this._data = null; // {groups, suggestions, controls, errors}
+    this._data = null; // {groups, suggestions, controls, networks, errors}
     this._error = null;
     this._unsub = null;
     this._subscribing = false;
-    this._filter = { search: "", source: "", domain: "", kind: "", show: "", by: "area" }; // show: "" (all), "faster", "suggested", "lights" or "remotes"
-    this._sel = null; // the id of the selected group; none: the first in the list
-    this._selSuggestion = null; // the same for the suggestions
-    this._selLight = null; // the entity id of the selected light or switch
-    this._selRemote = null; // the id of the selected remote
-    this._oldToo = false; // the details also show the remotes that are gone
-    this._from = null; // the group whose member was opened: Back goes there
+    this._search = "";
+    this._tab = "group"; // the list that a phone shows
+    this._sel = null; // the key of the selected item on the start page
+    this._page = null; // the open page, {kind: "group", "light", "control" or "suggestion", id}; none: the start page
+    this._trail = []; // the pages before it, for Back
+    this._scroll = 0; // where the start page was
+    this._oldToo = false; // also show the remotes that are gone
     this._zha = { device: "", reading: false, result: null }; // the remote to ask for its bindings
-    this._dismissedToo = false; // the list also shows the dismissed suggestions
+    this._dismissedToo = false; // also show the dismissed suggestions
     this._pending = null; // the id of a group just created, until it is in the data
-    this._open = false; // narrow screens show the list or the selected group
     this._busy = false; // a swap is on its way
     this._draft = null; // the open form: {mode, entryId, ownEntity, domain, name, entities, hide_members, all, search, order, saved, errName, errMembers, error, saving}
     this._beforeUnload = (e) => {
@@ -155,9 +214,12 @@ class GroupManagerPanel extends HTMLElement {
     window.addEventListener("beforeunload", this._beforeUnload);
     if (this._hass && !this._unsub && !this._subscribing) this._subscribe();
     this._render();
+    this._watchBoard();
   }
 
   disconnectedCallback() {
+    this._sizes?.disconnect();
+    this._sizes = null;
     window.removeEventListener("beforeunload", this._beforeUnload);
     if (this._unsub) {
       this._unsub.then((unsub) => unsub()).catch(() => {});
@@ -260,20 +322,24 @@ class GroupManagerPanel extends HTMLElement {
     return { entity_id: entityId, name: this._name(entityId), area, controls: this._controlsOf(entityId), extra: !!(reg?.entity_category || reg?.hidden) };
   }
 
-  // The lights and switches that are not groups and match the search and the type.
-  // Settings of a device and hidden entities are left out, unless something controls them.
+  // The lights and switches that are not groups. Settings of a device and hidden entities
+  // are left out, unless something controls them.
   _lights() {
-    const { search, domain } = this._filter;
-    const q = search.trim().toLowerCase();
     return Object.values(this._hass?.states || {})
-      .filter((s) => /^(light|switch)\./.test(s.entity_id) && (!domain || s.entity_id.startsWith(`${domain}.`)) && !this._groupOf(s.entity_id))
+      .filter((s) => /^(light|switch)\./.test(s.entity_id) && !this._groupOf(s.entity_id))
       .map((s) => this._light(s.entity_id))
-      .filter((l) => {
-        if (l.extra && !l.controls.names.length) return false;
-        const who = [...l.controls.direct, ...l.controls.through.flatMap((t) => t.controls)].flatMap((c) => [c.name, ...c.triggers.map((t) => t.name)]);
-        return !q || [l.name, l.entity_id, l.area, ...who].join(" ").toLowerCase().includes(q);
-      })
-      .sort((a, b) => !a.area - !b.area || a.area.localeCompare(b.area) || a.name.localeCompare(b.name));
+      .filter((l) => !l.extra || l.controls.names.length);
+  }
+
+  // a motion sensor or a schedule in deCONZ has no buttons
+  _hasButtons(c) {
+    const parts = Object.values(c.does).flat();
+    return isRemote(c) && !(c.kind === "deconz" && parts.length && !parts.some((p) => p.part));
+  }
+
+  // the id of a control's page; an automation can have two controls, one for its templates
+  _controlKey(c) {
+    return this._hasButtons(c) ? c.id : c.entity_id || c.id;
   }
 
   // Every remote with its buttons, and what each button does: with lights and groups, and which
@@ -282,44 +348,149 @@ class GroupManagerPanel extends HTMLElement {
     const all = this._data?.controls || [];
     const remotes = new Map();
     for (const c of all) {
-      const parts = Object.values(c.does).flat();
-      // a motion sensor or a schedule in deCONZ has no buttons
-      if (!isRemote(c) || (c.kind === "deconz" && parts.length && !parts.some((p) => p.part))) continue;
+      if (!this._hasButtons(c)) continue;
       const buttons = new Map(c.buttons.map((b) => [b, []]));
       for (const [id, list] of Object.entries(c.does)) {
         for (const part of new Set(list.map((p) => p.part))) {
           buttons.set(part, [...(buttons.get(part) || []), { target: id, parts: list.filter((p) => p.part === part) }]);
         }
       }
-      remotes.set(c.id, { id: c.id, name: c.name, warning: c.warning, edit_url: c.edit_url, buttons });
+      remotes.set(c.id, { id: c.id, kind: c.kind, name: c.name, warning: c.warning, edit_url: c.edit_url, device_id: c.device_id, read_at: c.read_at, buttons });
     }
     for (const c of all) {
       for (const t of c.triggers.filter((x) => x.remote)) {
-        const same = [...remotes.values()].filter((x) => x.name === t.name && !x.warning);
-        const id = same.length === 1 ? same[0].id : `trigger:${t.name}`;
-        if (!remotes.has(id)) remotes.set(id, { id, name: t.name, warning: null, edit_url: null, buttons: new Map() });
+        const id = this._remoteOf(t, remotes);
+        if (!remotes.has(id)) remotes.set(id, { id, kind: "", name: t.name, warning: null, edit_url: null, device_id: t.device_id, buttons: new Map() });
         const { buttons } = remotes.get(id);
         const uses = buttons.get(t.part) || [];
-        if (!uses.some((u) => u.control === c && u.press === t.press)) buttons.set(t.part, [...uses, { control: c, press: t.press }]);
+        if (!uses.some((u) => u.control?.entity_id === c.entity_id && u.press === t.press)) buttons.set(t.part, [...uses, { control: c, press: t.press }]);
       }
     }
-    const q = this._filter.search.trim().toLowerCase();
-    const words = (u) => (u.control ? u.control.name : `${this._name(u.target)} ${u.target}`);
-    return [...remotes.values()]
-      .map((x) => ({ ...x, uses: [...x.buttons.values()].flat() }))
-      .filter((x) => !q || [x.name, ...x.uses.map(words)].join(" ").toLowerCase().includes(q))
-      .sort((a, b) => !!a.warning - !!b.warning || a.name.localeCompare(b.name));
+    return [...remotes.values()].map((x) => ({ ...x, uses: [...x.buttons.values()].flat() })).sort((a, b) => a.name.localeCompare(b.name));
   }
 
-  _currentRemote(remotes = this._remotes()) {
-    return remotes.find((x) => x.id === this._selRemote) || remotes[0] || null;
+  _remoteOf(trigger, remotes) {
+    const same = [...remotes.values()].filter((x) => !x.warning && (trigger.device_id && x.device_id ? x.device_id === trigger.device_id : x.name === trigger.name));
+    return same.length === 1 ? same[0].id : `trigger:${trigger.device_id || trigger.name}`;
   }
 
-  _currentLight(lights = this._lights()) {
-    if (this._selLight && this._state(this._selLight)) {
-      return lights.find((l) => l.entity_id === this._selLight) || this._light(this._selLight); // also when a filter hides it
+  // How an entity or a device is connected: a key of CONNECTIONS, or the domain of its integration.
+  _connection(entityId) {
+    const { protocol } = this._talks(entityId);
+    return protocol === "matter" ? this._matter(this._hass?.entities?.[entityId]?.device_id) : protocol;
+  }
+
+  _matter(deviceId) {
+    const network = this._data?.networks?.[deviceId];
+    return network ? `matter_${network}` : "matter";
+  }
+
+  _remoteConnection({ kind, device_id: deviceId }) {
+    if (["deconz", "zha", "z2m"].includes(kind)) return "zigbee";
+    if (kind === "bilresa") return this._matter(deviceId);
+    const entity = deviceId && Object.entries(this._hass?.entities || {}).find(([, e]) => e.device_id === deviceId);
+    return entity ? this._connection(entity[0]) : "";
+  }
+
+  // What starts on the first list: remotes, automations, scripts, and other rules of deCONZ.
+  _controlNodes() {
+    const remotes = this._remotes().map((x) => {
+      const connection = this._remoteConnection(x);
+      return {
+        col: "control", key: x.id, name: x.name, what: "Remote", icon: "remote", section: "Remotes", old: !!x.warning, connections: connection ? [connection] : [],
+        targets: x.uses.filter((u) => u.target).map((u) => u.target), starts: x.uses.filter((u) => u.control).map((u) => u.control.entity_id), byDevice: CONTROLS[x.kind]?.byDevice, remote: x,
+      };
+    });
+    const others = new Map();
+    for (const c of this._data?.controls || []) {
+      if (this._hasButtons(c)) continue;
+      const key = this._controlKey(c);
+      const rule = isRemote(c);
+      if (!others.has(key))
+        others.set(key, {
+          col: "control", key, name: c.name, what: rule ? "deCONZ rule" : CONTROLS[c.kind].label, icon: rule ? "robot" : CONTROLS[c.kind].icon, section: rule ? "deCONZ rules" : "Automations and scripts",
+          old: !!c.warning, connections: rule ? ["zigbee"] : [], targets: [], starts: [], byDevice: rule, controls: [],
+        });
+      const node = others.get(key);
+      node.controls.push(c);
+      node.targets.push(...Object.keys(c.does));
     }
-    return lights[0] || null;
+    return [...remotes, ...[...others.values()].sort((a, b) => a.section.localeCompare(b.section) || a.name.localeCompare(b.name))];
+  }
+
+  // Everything on the start page, and the connections between them. dev: the devices do it, not Home Assistant.
+  _map() {
+    const byArea = (a, b) => (a.section === NO_AREA) - (b.section === NO_AREA) || a.section.localeCompare(b.section) || a.name.localeCompare(b.name);
+    const controls = this._controlNodes();
+    const groups = (this._data?.groups || [])
+      .map((g) => {
+        const facts = this._factsOf(g);
+        return {
+          col: "group", key: g.id, name: g.name, what: "Group", icon: "group", section: this._areaName(g.area_id) || NO_AREA, kind: facts.kind, faster: !!facts.advice,
+          connections: [...new Set(facts.leaves.map((id) => this._connection(id)))].sort(), leaves: facts.leaves, members: g.members.map((m) => m.entity_id), byDevice: this._isNative(g),
+          count: 0, words: SOURCES[g.source]?.label || g.source,
+        };
+      })
+      .sort(byArea);
+    const lights = this._lights()
+      .map((l) => ({
+        col: "light", key: l.entity_id, name: l.name, what: l.entity_id.startsWith("switch.") ? "Switch" : "Light", icon: l.entity_id.startsWith("switch.") ? "switch" : "light", section: l.area || NO_AREA,
+        connections: [this._connection(l.entity_id)], count: 0, groups: l.controls.through.length, gone: this._state(l.entity_id).state === "unavailable",
+      }))
+      .sort(byArea);
+    const all = new Map([...controls, ...groups, ...lights].map((n) => [n.key, n]));
+    const edges = [];
+    const known = new Set();
+    const connect = (from, to, dev) => {
+      const key = JSON.stringify([from.key, to]);
+      if (!all.has(to) || known.has(key)) return;
+      known.add(key);
+      edges.push({ a: from.key, b: to, dev: !!dev });
+    };
+    const keyOf = (entityId) => this._groupOf(entityId)?.id || entityId;
+    for (const n of controls) {
+      if (n.old) continue;
+      for (const id of n.targets) connect(n, keyOf(id), n.byDevice);
+      for (const id of n.starts) connect(n, id);
+    }
+    for (const n of groups) for (const id of n.members) connect(n, keyOf(id), n.byDevice);
+    // each control counts for everything that it reaches, as in the lines
+    for (const n of controls) {
+      const seen = new Set([n.key]);
+      for (const x of seen) for (const e of edges) if (e.a === x) seen.add(e.b);
+      for (const key of seen) if (all.get(key).col !== "control") all.get(key).count++;
+    }
+    return { controls, groups, lights, all, edges };
+  }
+
+  // The items and connections that lead to one item, or come from it.
+  _path(edges, key) {
+    const near = new Set();
+    const lit = new Set();
+    for (const [from, to] of [["a", "b"], ["b", "a"]]) {
+      const seen = new Set([key]);
+      for (const x of seen) for (const e of edges) if (e[from] === x) seen.add(e[to]) && lit.add(e);
+      for (const x of seen) near.add(x);
+    }
+    near.delete(key);
+    return { near, lit };
+  }
+
+  // on a phone: how an item is connected to the selected one
+  _how({ all, edges }, { lit }, key, n) {
+    const lines = [];
+    for (const e of edges.filter((x) => lit.has(x) && (x.a === n.key || x.b === n.key))) {
+      const other = all.get(e.a === n.key ? e.b : e.a);
+      const [from, to] = [all.get(e.a), all.get(e.b)];
+      if (other.key !== key) lines.push(`Through ${other.name}`);
+      else if (from.col === "group") lines.push(from === n ? `Contains ${other.name}` : "Member");
+      else if (to.col === "control") lines.push(from === n ? "Starts this automation" : `Started by ${other.name}`);
+      else {
+        const target = this._data.groups.find((g) => g.id === to.key)?.entity_id || to.key;
+        lines.push(...this._data.controls.filter((c) => this._controlKey(c) === from.key).flatMap((c) => this._does(c.does[target] || [])));
+      }
+    }
+    return [...new Set(lines)];
   }
 
   _isNative(g) {
@@ -378,6 +549,7 @@ class GroupManagerPanel extends HTMLElement {
       kind,
       commands,
       protocols,
+      leaves: [...walk.leaves],
       advice,
       label: KINDS[kind].label + (entityIds.length ? ` · ${plural(commands, "command")}` : ""),
       text: KINDS[kind].text + (native || advice ? "" : this._limit([...walk.leaves], domain)),
@@ -448,42 +620,12 @@ class GroupManagerPanel extends HTMLElement {
     );
   }
 
-  // the groups that match every filter but "Can be faster", with their facts
-  _matching() {
-    const f = this._filter;
-    const q = f.search.trim().toLowerCase();
-    return (this._data?.groups || [])
-      .map((group) => ({ group, facts: this._factsOf(group) }))
-      .filter(({ group: g, facts }) => {
-        if (f.source && g.source !== f.source) return false;
-        if (f.domain && g.domain !== f.domain) return false;
-        if (f.kind && facts.kind !== f.kind) return false;
-        if (!q) return true;
-        return [g.name, g.entity_id, this._areaName(g.area_id), ...g.members.flatMap((m) => [m.name, this._name(m.entity_id), m.entity_id])]
-          .join(" ")
-          .toLowerCase()
-          .includes(q);
-      });
-  }
-
-  _filtered(matching = this._matching()) {
-    return this._filter.show === "faster" ? matching.filter(({ facts }) => facts.advice) : matching;
-  }
-
-  // the suggestions that match the search and the type, the dismissed ones too
   _suggestions() {
-    const { search, domain } = this._filter;
-    const q = search.trim().toLowerCase();
-    return (this._data?.suggestions || []).filter((s) => {
-      if (domain && s.domain !== domain) return false;
-      const words = [s.name, ...s.uses.map((u) => u.name), ...s.members.flatMap((m) => [this._name(m.entity_id), m.entity_id, this._areaName(m.area_id)])];
-      return !q || words.join(" ").toLowerCase().includes(q);
-    });
+    return this._data?.suggestions || [];
   }
 
-  _currentSuggestion() {
-    const shown = this._suggestions().filter((s) => this._dismissedToo || !s.dismissed);
-    return shown.find((s) => s.id === this._selSuggestion) || shown.find((s) => !s.dismissed) || shown[0] || null;
+  _suggestion(id) {
+    return this._suggestions().find((s) => s.id === id) || null;
   }
 
   _suggestionName(s) {
@@ -492,32 +634,15 @@ class GroupManagerPanel extends HTMLElement {
 
   // the group that already has these members, if there is one
   _existing(s) {
-    return (s.existing && (this._data?.groups || []).find((g) => g.id === s.existing)) || null;
+    return (s.existing && this._groupById(s.existing)) || null;
   }
 
-  _sections(rows) {
-    const bySource = this._filter.by === "source";
-    const sections = new Map();
-    for (const row of rows) {
-      const g = row.group;
-      const key = bySource ? SOURCES[g.source]?.label || g.source : this._areaName(g.area_id) || "No area";
-      if (!sections.has(key)) sections.set(key, []);
-      sections.get(key).push(row);
-    }
-    const last = bySource ? null : "No area";
-    return [...sections.entries()].sort(([a], [b]) => (a === last) - (b === last) || a.localeCompare(b));
+  _groupById(id) {
+    return (this._data?.groups || []).find((g) => g.id === id) || null;
   }
 
   _protocolLabel(protocol) {
     return PROTOCOLS[protocol] || protocol;
-  }
-
-  _current() {
-    const groups = this._data?.groups || [];
-    const found = groups.find((g) => g.id === this._sel);
-    if (found) return found;
-    if (this._sel && this._sel === this._pending) return null;
-    return this._sections(this._filtered())[0]?.[1][0].group || groups[0] || null;
   }
 
   // The entities a group of this domain can have: the ones in `first`, then native groups, then the rest.
@@ -554,17 +679,22 @@ class GroupManagerPanel extends HTMLElement {
         <div class="toolbar"></div>
         <div class="content">
           <div class="notice-slot"></div>
-          <div class="cols">
-            <section class="left" aria-label="All groups"><div class="filters"></div><div class="list"></div><div class="zha-slot"></div></section>
-            <section class="right" aria-label="Selected group"><div class="detail"></div><div class="editor"></div></section>
-          </div>
+          <main class="start">
+            <input class="search" type="search" placeholder="Search remotes, groups, lights, switches" data-filter="search" aria-label="Search remotes, automations, groups, lights, switches, and areas">
+            <div class="seg seg-slot" role="group" aria-label="Show"></div>
+            <div class="bar-slot" role="status"></div>
+            <div class="errors-slot"></div>
+            <div class="legend muted" hidden><span><svg class="line"><path class="e lit" d="M0 4H32"></path></svg>Home Assistant sends the commands</span><span><svg class="line"><path class="e dev lit" d="M0 4H32"></path></svg>The devices do it, also without Home Assistant</span></div>
+            <div class="board"><svg class="lines" aria-hidden="true"></svg><div class="cols"></div></div>
+          </main>
+          <main class="page" hidden><div class="detail"></div><div class="editor"></div></main>
           <div class="footer muted"></div>
         </div>
         <div class="dialog-slot"></div>`;
       root.addEventListener("click", (e) => this._onClick(e));
       root.addEventListener("input", (e) => this._onInput(e));
       root.addEventListener("change", (e) => this._onInput(e));
-      this._renderFilters();
+      this._watchBoard();
     }
     const version = this._panel?.config?.version;
     this._put(
@@ -586,64 +716,73 @@ class GroupManagerPanel extends HTMLElement {
   _renderLive() {
     const root = this.shadowRoot;
     if (!root?.querySelector(".content")) return;
-    const inside = this._open || !!this._draft;
-    root.querySelector(".cols").className = `cols${this._narrow ? (inside ? " narrow inside" : " narrow") : ""}`;
-    const lead = !this._narrow
-      ? ""
-      : inside
-        ? `<button class="icon-btn" data-action="back" aria-label="Back">${icon(ICONS.back)}</button>`
-        : `<button class="icon-btn" data-action="menu" aria-label="Menu">${icon(ICONS.menu)}</button>`;
-    this._put(".toolbar", `${lead}<h1 class="title">Groups</h1><button class="tb-btn" data-action="new">${icon(ICONS.plus)}Create group</button>`);
-    const matching = this._data ? this._matching() : [];
-    const show = this._filter.show;
-    const suggested = show === "suggested";
-    const single = show === "lights";
-    const byRemote = show === "remotes";
-    const lights = this._data ? this._lights() : [];
-    const remotes = this._data ? this._remotes() : [];
-    const seg = (value, label, count) =>
-      `<button class="${show === value ? "on" : ""}" data-action="show" data-value="${value}" aria-pressed="${show === value}">${label} ${count}</button>`;
-    this._put(
-      ".seg-slot",
-      seg("", "All", matching.length) +
-        seg("faster", "Can be faster", matching.filter(({ facts }) => facts.advice).length) +
-        seg("suggested", "Suggested", this._suggestions().filter((s) => !s.dismissed).length) +
-        seg("lights", "Lights", lights.length) +
-        seg("remotes", "Remotes", remotes.filter((x) => !x.warning).length),
-    );
-    // a suggestion or a light has no kind, source or section
-    for (const key of ["kind", "source", "by"]) root.querySelector(`[data-filter="${key}"]`).hidden = suggested || single || byRemote;
-    root.querySelector('[data-filter="domain"]').hidden = byRemote;
-    this._put(".list", suggested ? this._suggestedHtml() : single ? this._lightsHtml(lights) : byRemote ? this._remotesHtml(remotes) : this._listHtml(matching));
-    this._put(".zha-slot", byRemote && this._data ? this._zhaHtml() : "");
-    this._put(".detail", this._draft ? "" : suggested ? this._suggestionHtml() : single ? this._lightHtml(lights) : byRemote ? this._remoteHtml(remotes) : this._detailHtml());
-    root.querySelector(".right").classList.toggle("empty", !this._draft && (suggested ? !this._currentSuggestion() : single ? !this._currentLight(lights) : byRemote ? !this._currentRemote(remotes) : !this._current() && !this._pending));
+    const inside = !!this._page || !!this._draft;
+    root.querySelector(".content").classList.toggle("narrow", !!this._narrow);
+    root.querySelector(".start").hidden = inside;
+    root.querySelector(".page").hidden = !inside;
+    if (inside) {
+      this._put(".detail", this._draft ? "" : this._pageHtml());
+      this._renderToolbar();
+      return;
+    }
+    const map = this._data ? this._map() : null;
+    if (map && this._sel && !map.all.has(this._sel)) this._sel = null; // it is gone
+    this._renderToolbar();
+    const notLoaded = this._notLoaded();
+    const focused = !!this._narrow && !!this._sel; // a phone shows only what is connected
+    root.querySelector(".search").hidden = !!notLoaded || focused;
+    this._put(".seg-slot", !notLoaded && this._narrow && !focused ? this._tabsHtml(map) : "");
+    this._put(".bar-slot", notLoaded || (this._narrow && !focused) ? "" : this._barHtml(map));
+    this._put(".errors-slot", notLoaded || this._errorsHtml());
+    const changed = this._put(".cols", notLoaded ? "" : this._colsHtml(map));
+    this._links = map ? this._shownEdges(map) : [];
+    const key = JSON.stringify([this._links, !!this._narrow]);
+    if (changed || key !== this._drawn) this._drawLines();
+    this._drawn = key;
   }
 
-  // Replace a part when it changed, and keep the keyboard focus in it.
+  _renderToolbar() {
+    const back = this._page || this._draft || (this._narrow && this._sel);
+    const lead = back
+      ? `<button class="icon-btn" data-action="back" aria-label="Back">${icon(ICONS.back)}</button>`
+      : this._narrow
+        ? `<button class="icon-btn" data-action="menu" aria-label="Menu">${icon(ICONS.menu)}</button>`
+        : "";
+    const create = this._page || this._draft ? "" : `<button class="tb-btn" data-action="new">${icon(ICONS.plus)}Create group</button>`;
+    this._put(".toolbar", `${lead}<h1 class="title" tabindex="-1">${this._title().map(esc).join(" › ")}</h1>${create}`);
+  }
+
+  // the page as a path: "Group › Kitchen › Edit"
+  _title() {
+    if (this._draft?.mode === "create") return ["Group", "New"];
+    const { kind, id } = this._page || {};
+    if (kind === "group") return ["Group", this._groupById(id)?.name, this._draft && "Edit"].filter(Boolean);
+    if (kind === "light") return [id.startsWith("switch.") ? "Switch" : "Light", this._name(id)];
+    if (kind === "control") {
+      const node = this._controlNodes().find((n) => n.key === id);
+      return node ? [node.what, node.name] : ["Remote"];
+    }
+    if (kind === "suggestion") {
+      const s = this._suggestion(id);
+      return ["Suggested group", ...(s ? [this._suggestionName(s)] : [])];
+    }
+    return ["Group Manager"];
+  }
+
+  // Replace a part when it changed, and keep the keyboard focus in it. True if it changed.
   _put(selector, html) {
     const el = this.shadowRoot.querySelector(selector);
-    if (!el || el._html === html) return;
+    if (!el || el._html === html) return false;
     const active = this.shadowRoot.activeElement;
     const key = active && el.contains(active) ? { ...active.dataset } : null;
     el._html = html;
     el.innerHTML = html;
     if (key?.action)
       [...el.querySelectorAll("[data-action]")].find((n) => Object.keys(key).every((k) => n.dataset[k] === key[k]))?.focus({ preventScroll: true });
+    return true;
   }
 
-  _renderFilters() {
-    const opt = (v, label) => `<option value="${esc(v)}">${esc(label)}</option>`;
-    this.shadowRoot.querySelector(".filters").innerHTML = `
-      <input class="search" type="search" placeholder="Search groups, members, and areas" data-filter="search" aria-label="Search groups, members, and areas">
-      <div class="seg seg-slot" role="group" aria-label="Show"></div>
-      <select data-filter="kind" aria-label="Kind">${opt("", "All kinds")}${Object.entries(KINDS).map(([k, v]) => opt(k, v.label)).join("")}</select>
-      <select data-filter="source" aria-label="Source">${opt("", "All sources")}${Object.entries(SOURCES).map(([k, v]) => opt(k, v.label)).join("")}</select>
-      <select data-filter="domain" aria-label="Type">${opt("", "Lights and switches")}${opt("light", "Lights")}${opt("switch", "Switches")}</select>
-      <select data-filter="by" aria-label="Sort by">${opt("area", "By area")}${opt("source", "By source")}</select>`;
-  }
-
-  // What the list shows in place of rows while there is no data, and the sources that failed.
+  // What the page shows while there is no data, and the sources that failed.
   _notLoaded() {
     if (this._error) return alertBox("error", "Could not load the groups", this._error);
     return this._data ? "" : '<p class="muted" role="status">Loading groups…</p>';
@@ -654,159 +793,347 @@ class GroupManagerPanel extends HTMLElement {
     return (this._data.errors || []).map((e) => alertBox("warning", "", `Could not read the ${what(e.source)}: ${e.error}`)).join("");
   }
 
-  _emptyHtml(title, text) {
-    return `<div class="empty-state">${icon(ICONS.bulbs)}<h2>${title}</h2><p>${text}</p></div>`;
+  // ---- the start page ----
+
+  // one list as it shows now: the search, and on a phone only what is connected to the selected item
+  _shown(map, col) {
+    const q = this._search.trim().toLowerCase();
+    const near = this._narrow && this._sel ? this._path(map.edges, this._sel).near : null;
+    return map[`${col}s`].filter((n) => {
+      if (n.old || (near && !near.has(n.key))) return false;
+      if (!q || near) return true;
+      const words = [n.name, n.key, n.section, n.what, KINDS[n.kind]?.label, n.words, n.faster && "can be faster", ...n.connections.map((c) => this._connectionOf(c).label)];
+      return words.filter(Boolean).join(" ").toLowerCase().includes(q);
+    });
   }
 
-  _listHtml(matching = this._matching()) {
-    const notLoaded = this._notLoaded();
-    if (notLoaded) return notLoaded;
-    const errors = this._errorsHtml();
-    const empty = (title, text) => errors + this._emptyHtml(title, text);
-    if (!(this._data.groups || []).length)
-      return empty("No groups yet", "Create a group to switch several lights or switches together. Groups from deCONZ, ZHA, and Zigbee2MQTT show here too.");
-    const rows = this._filtered(matching);
-    if (!rows.length) return empty("No results found", "No group matches. Try changing the search or the filters.");
-    const current = this._narrow ? null : this._current();
+  _shownEdges(map) {
+    const shown = new Set(["control", "group", "light"].flatMap((c) => this._shown(map, c)).map((n) => n.key));
+    const { lit } = this._sel ? this._path(map.edges, this._sel) : { lit: null };
+    return map.edges
+      .filter((e) => shown.has(e.a) && shown.has(e.b))
+      .map((e) => ({ a: e.a, b: e.b, dev: e.dev, state: !lit ? "" : lit.has(e) ? "lit" : "dim" }))
+      .sort((p, q) => (p.state === "lit") - (q.state === "lit"));
+  }
+
+  _tabsHtml(map) {
+    return COLS.map(
+      ({ col, tab }) => `<button class="${this._tab === col ? "on" : ""}" data-action="tab" data-value="${col}" aria-pressed="${this._tab === col}">${tab} ${this._shown(map, col).length}</button>`,
+    ).join("");
+  }
+
+  _barHtml(map) {
+    const n = map.all.get(this._sel);
+    if (!n) return '<div class="bar"><div><strong>See what is connected</strong><div>Select a remote, a group, a light, or a switch. Everything that it is connected to is then highlighted.</div></div></div>';
+    const near = [...this._path(map.edges, n.key).near].map((key) => map.all.get(key));
+    const count = (col) => near.filter((x) => x.col === col).length;
+    const parts = [
+      count("control") && plural(count("control"), "control"),
+      count("group") && plural(count("group"), "group"),
+      count("light") && this._counted(near.filter((x) => x.col === "light").map((x) => x.key)),
+    ].filter(Boolean);
+    return `<div class="bar on"><div><strong>${esc(n.name)}</strong><div>${parts.length ? `Connected to ${esc(listed(parts.flatMap((p) => p.split(" and "))))}.` : "Not connected to anything."}</div></div>
+      <button class="btn accent" data-action="open" data-kind="${n.col}" data-id="${esc(n.key)}">Open details</button>
+      ${this._narrow ? "" : '<button class="btn outlined" data-action="clear">Clear selection</button>'}</div>`;
+  }
+
+  // "3 lights", "2 switches", "3 lights and 2 switches"
+  _counted(entityIds) {
+    const count = (domain) => entityIds.filter((id) => id.startsWith(`${domain}.`)).length;
+    const parts = Object.keys(DOMAINS).filter(count).map((d) => plural(count(d), d));
+    const others = entityIds.length - count("light") - count("switch");
+    return [...parts, others && plural(others, "other")].filter(Boolean).join(" and ") || "No members";
+  }
+
+  _colsHtml(map) {
+    const focused = this._narrow && this._sel;
+    const own = map.all.get(this._sel)?.col;
+    const cols = !this._narrow ? COLS : focused ? COLS.filter((c) => c.col !== own) : COLS.filter((c) => c.col === this._tab);
+    const path = this._sel ? this._path(map.edges, this._sel) : null;
+    return cols.map((c) => this._colHtml(map, c, path)).join("");
+  }
+
+  _colHtml(map, { col, title, empty, none }, path) {
+    const list = this._shown(map, col);
+    const focused = this._narrow && path;
+    const sections = new Map();
+    for (const n of list) sections.set(n.section, [...(sections.get(n.section) || []), n]);
+    const html = [...sections].map(
+      ([name, nodes]) => `<h3 class="section">${esc(name)}</h3><div class="items">${nodes.map((n) => this._cardHtml(n, path, focused ? this._how(map, path, this._sel, n) : null)).join("")}</div>`,
+    );
+    if (!list.length) html.push(`<p class="muted none">${focused ? none : this._search.trim() ? "No results found. Try changing the search." : empty}</p>`);
+    if (!focused) html.push(col === "control" ? this._oldHtml(map) + this._zhaHtml() : col === "group" ? this._suggestedHtml() : "");
+    return `<section aria-label="${title}"><h2>${title} <span class="muted">${list.length}</span></h2>${html.join("")}</section>`;
+  }
+
+  _connectionOf(key) {
+    const known = CONNECTIONS[key];
+    if (known) return { label: known[0], icons: known.slice(1) };
+    return { label: this._hass?.localize?.(`component.${key}.title`) || PROTOCOLS[key] || key, icons: ["puzzle"] };
+  }
+
+  _connectionHtml(key) {
+    const { label, icons } = this._connectionOf(key);
+    return `<span class="conn" role="img" aria-label="${esc(label)}" title="${esc(label)}">${icons.map((i) => icon(ICONS[i])).join("")}</span>`;
+  }
+
+  _cardHtml(n, path, how) {
+    const mark = !path ? "" : n.key === this._sel ? " sel" : path.near.has(n.key) ? " near" : " dim";
+    const controls = n.count ? plural(n.count, "control") : "No controls";
+    let line;
+    if (how) line = how.map((text) => `<span class="sub">${esc(text)}</span>`).join("");
+    else {
+      const words =
+        n.col === "control"
+          ? this._usedFor(n)
+          : n.col === "group"
+            ? `${this._counted(n.leaves)} · ${controls}`
+            : [n.what === "Switch" && "Switch", n.gone && "Unavailable", n.groups ? plural(n.groups, "group") : "No groups", controls].filter(Boolean).join(" · ");
+      line = `<span class="sub">${n.kind ? `<span class="kind ${n.kind}">${KINDS[n.kind].label}</span>` : ""}<span>${esc(words)}</span></span>`;
+    }
+    return `<div class="item${mark}" data-key="${esc(n.key)}"><button data-action="pick" data-id="${esc(n.key)}" aria-pressed="${n.key === this._sel}">
+      <span class="what" role="img" aria-label="${esc(n.what)}" title="${esc(n.what)}">${icon(ICONS[n.icon])}</span>
+      <span class="text"><span class="name">${esc(n.name)}</span>${line}${n.faster && !how ? `<span class="tip">${icon(ICONS.info)}Can be faster</span>` : ""}</span>
+      <span class="conns">${n.connections.map((c) => this._connectionHtml(c)).join("")}</span></button></div>`;
+  }
+
+  _usedFor(n) {
+    const starts = (n.remote?.uses || []).filter((u) => u.control).map((u) => u.control.name);
+    const names = [...new Set([...n.targets.map((id) => this._name(id)), ...starts])];
+    return names.length ? this._short(names) : "No use found";
+  }
+
+  _short(names) {
+    return listed(names.length > 3 ? [...names.slice(0, 2), `${names.length - 2} more`] : names);
+  }
+
+  // the remotes that are gone, on request
+  _oldHtml(map) {
+    const old = map.controls.filter((n) => n.old);
+    if (!old.length) return "";
+    return `<button class="btn plain" data-action="old-too" aria-expanded="${!!this._oldToo}">${this._oldToo ? "Hide" : "Show"} ${plural(old.length, "old remote")}</button>${
+      this._oldToo
+        ? `<div class="items">${old
+            .map((n) => `<div class="item"><button data-action="open" data-kind="control" data-id="${esc(n.key)}"><span class="what">${icon(ICONS.remote)}</span><span class="text"><span class="name">${esc(n.name)}</span><span class="sub">${esc(this._usedFor(n))}</span></span></button></div>`)
+            .join("")}</div>`
+        : ""
+    }`;
+  }
+
+  _suggestedHtml() {
+    const all = this._suggestions();
+    const open = all.filter((s) => !s.dismissed);
+    const dismissed = all.filter((s) => s.dismissed);
+    const card = (s) => {
+      const existing = this._existing(s);
+      return `<div class="item idea"><span class="name">${esc(this._suggestionName(s))}</span>
+        <span class="sub">${esc(existing ? `${existing.name} has the same members` : `Switched together by ${this._usedBy(s)}`)}</span>
+        <div class="actions"><button class="btn plain" data-action="open" data-kind="suggestion" data-id="${esc(s.id)}">Open details</button>${
+          existing || s.dismissed ? "" : `<button class="btn outlined" data-action="create-suggested" data-id="${esc(s.id)}">Create group</button>`
+        }</div></div>`;
+    };
     return (
-      errors +
-      this._sections(rows)
-        .map(([title, list]) => `<h2 class="section">${esc(title)}</h2><div class="card">${list.map((r) => this._row(r, r.group === current)).join("")}</div>`)
-        .join("")
+      (open.length ? `<h3 class="section">Suggested</h3><div class="items">${open.map(card).join("")}</div>` : "") +
+      (dismissed.length
+        ? `<button class="btn plain" data-action="dismissed-too" aria-expanded="${this._dismissedToo}">${this._dismissedToo ? "Hide" : "Show"} dismissed suggestions (${dismissed.length})</button>${
+            this._dismissedToo ? `<div class="items">${dismissed.map(card).join("")}</div>` : ""
+          }`
+        : "")
     );
   }
 
-  _lightsHtml(lights) {
-    const notLoaded = this._notLoaded();
-    if (notLoaded) return notLoaded;
-    if (!lights.length)
-      return (
-        this._errorsHtml() +
-        (this._filter.search.trim() || this._filter.domain
-          ? this._emptyHtml("No results found", "No light or switch matches. Try changing the search or the type.")
-          : this._emptyHtml("No lights or switches yet", "Add a light or a switch to Home Assistant. Then this page shows what controls it."))
-      );
-    const current = this._narrow ? null : this._currentLight(lights);
-    const areas = new Map();
-    for (const l of lights) areas.set(l.area, [...(areas.get(l.area) || []), l]);
-    const row = (l) => {
-      const selected = l === current;
-      return `<div class="row${selected ? " sel" : ""}">
-        <button class="row-main" data-action="light" data-id="${esc(l.entity_id)}" aria-pressed="${selected}">
-          <span class="name">${esc(l.name)}</span>
-          <span class="sub">${esc(this._controlledBy(l.controls.names))}</span>
-        </button>${this._toggle(l)}</div>`;
-    };
-    return (
-      this._errorsHtml() +
-      [...areas].map(([area, list]) => `<h2 class="section">${esc(area || "No area")}</h2><div class="card">${list.map(row).join("")}</div>`).join("")
-    );
+  // The lines are drawn after the cards, because the cards have different heights.
+  _watchBoard() {
+    if (this._sizes || typeof ResizeObserver === "undefined") return;
+    const board = this.shadowRoot?.querySelector(".board");
+    if (!board) return;
+    this._sizes = new ResizeObserver(() => this._drawLines());
+    this._sizes.observe(board);
   }
 
-  _remotesHtml(remotes) {
-    const notLoaded = this._notLoaded();
-    if (notLoaded) return notLoaded;
-    if (!remotes.length)
-      return (
-        this._errorsHtml() +
-        (this._filter.search.trim()
-          ? this._emptyHtml("No results found", "No remote matches. Try changing the search.")
-          : this._emptyHtml("No remotes yet", "A remote shows here when Group Manager can read what its buttons do."))
-      );
-    const current = this._narrow ? null : this._currentRemote(remotes);
-    const row = (x) => {
-      const selected = x === current;
-      const names = [...new Set(x.uses.map((u) => u.control?.name || this._name(u.target)))];
-      const shown = names.length > 3 ? [...names.slice(0, 2), `${names.length - 2} more`] : names;
-      return `<div class="row${selected ? " sel" : ""}">
-        <button class="row-main" data-action="remote" data-id="${esc(x.id)}" aria-pressed="${selected}">
-          <span class="name">${esc(x.name)}</span>
-          <span class="sub">${esc(names.length ? `Used for ${listed(shown)}` : "No use found")}</span>
-        </button></div>`;
-    };
-    const card = (title, list) => (list.length ? `<h2 class="section">${title}</h2><div class="card">${list.map(row).join("")}</div>` : "");
-    return this._errorsHtml() + card("Remotes", remotes.filter((x) => !x.warning)) + card("Old remotes", remotes.filter((x) => x.warning));
+  _drawLines() {
+    const board = this.shadowRoot?.querySelector(".board");
+    if (!board) return;
+    const boxes = new Map();
+    let lines = [];
+    const links = this._links || [];
+    if (!this._narrow && links.length) {
+      const cols = [...board.querySelectorAll("section")];
+      const gap = cols.length === 3 ? cols[1].offsetLeft - cols[0].offsetLeft - cols[0].offsetWidth : 0;
+      // lists that are below each other, or too near, have no lines
+      if (gap >= 60 && cols[2].offsetLeft > cols[1].offsetLeft) {
+        cols.forEach((section, col) => {
+          for (const n of section.querySelectorAll("[data-key]")) boxes.set(n.dataset.key, { col, x: n.offsetLeft, y: n.offsetTop, w: n.offsetWidth, h: n.offsetHeight });
+        });
+        lines = linePaths(links, boxes);
+      }
+    }
+    const html = lines.map((l) => `<path class="${l.cls}" d="${l.d}"></path>`).join("");
+    const svg = board.querySelector(".lines");
+    if (svg._html !== html) {
+      svg._html = html;
+      svg.innerHTML = html;
+    }
+    this.shadowRoot.querySelector(".legend").hidden = !lines.length;
+  }
+
+  // ---- the pages of one item ----
+
+  _pageHtml() {
+    if (!this._data || this._error) return this._notLoaded();
+    const { kind, id } = this._page;
+    if (kind === "group") return this._detailHtml(id);
+    if (kind === "light") return this._state(id) ? this._lightHtml(id) : GONE;
+    if (kind === "suggestion") return this._suggestionHtml(id);
+    const node = this._controlNodes().find((n) => n.key === id);
+    if (!node) return GONE;
+    return node.remote ? this._remoteHtml(node) : this._automationHtml(node);
+  }
+
+  _head(name, meta, entityId = "", toggle = "") {
+    const id = entityId ? `<button class="link" data-action="more-info" data-entity="${esc(entityId)}">${esc(entityId)}</button> · ` : "";
+    return `<div class="d-head"><div class="d-title"><h2>${esc(name)}</h2><div class="muted">${id}${esc(meta.filter(Boolean).join(" · "))}</div></div>${toggle}</div>`;
+  }
+
+  // "Group › Kitchen": what it is, and which one
+  _which(what, name) {
+    return `<span class="which"><span class="sub">${esc(what)}</span> › <span class="name">${esc(name)}</span></span>`;
+  }
+
+  // A row that opens an item: what happens on the left, which item on the right.
+  _useRow(lines, what, name, open) {
+    const body = `<span class="m-name">${lines.map((l) => (typeof l === "string" ? `<span class="line">${esc(l)}</span>` : `<span class="line press"><span class="muted">${esc(l.press)}</span><span>${esc(l.text)}</span></span>`)).join("")}</span>${this._which(what, name)}`;
+    return open ? `<button class="member" ${open}>${body}${icon(ICONS.next)}</button>` : `<div class="member">${body}</div>`;
+  }
+
+  _open(kind, id) {
+    return `data-action="open" data-kind="${kind}" data-id="${esc(id)}"`;
+  }
+
+  // a light, switch, or group that something controls
+  _targetRow(entityId, lines) {
+    const group = this._groupOf(entityId);
+    if (group) return this._useRow(lines, "Group", group.name, this._open("group", group.id));
+    const what = capital(DOMAINS[entityId.split(".")[0]]?.one || "entity");
+    return this._useRow(lines, what, this._name(entityId), this._state(entityId) ? this._open("light", entityId) : `data-action="more-info" data-entity="${esc(entityId)}"`);
+  }
+
+  _reaches(targets) {
+    const leaves = [...this._walk([...new Set(targets)]).leaves];
+    if (!leaves.length) return "";
+    const names = leaves.map((id) => this._name(id)).sort((a, b) => a.localeCompare(b));
+    return `<div><h3>Reaches ${esc(this._counted(leaves))}</h3><p class="muted">${esc(listed(names))}.</p></div>`;
   }
 
   // One remote: each button, and below it what the button does.
-  _remoteHtml(remotes) {
-    if (!this._data || this._error) return "";
-    const x = this._currentRemote(remotes);
-    if (!x) return "";
+  _remoteHtml(node) {
+    const x = node.remote;
+    const day = x.read_at ? new Date(x.read_at).toLocaleDateString(this._hass?.locale?.language || undefined, { dateStyle: "medium" }) : "";
+    const meta = ["Remote", REMOTE_SOURCES[x.kind], ...node.connections.map((c) => this._connectionOf(c).label), day && `Read on ${day}`];
     const row = (u) => {
-      if (u.control) {
-        const press = PRESSES[u.press];
-        const sub = `${press ? `${press}: starts` : "Starts"} this ${u.control.kind === "script" ? "script" : "automation"}`;
-        return `<button class="member" data-action="more-info" data-entity="${esc(u.control.entity_id)}">${icon(ICONS[CONTROLS[u.control.kind].icon])}<span class="m-name">${esc(u.control.name)}<span class="sub">${esc(sub)}</span></span></button>`;
-      }
-      const group = this._groupOf(u.target);
-      const open = group ? `show-group" data-id="${esc(group.id)}` : this._state(u.target) ? `light" data-id="${esc(u.target)}` : `more-info" data-entity="${esc(u.target)}`;
-      const lines = this._does(u.parts.map((p) => ({ ...p, part: "" })));
-      return `<button class="member" data-action="${open}"><span class="m-name">${esc(this._name(u.target))}${this._lines(lines)}</span><span class="m-state sub">${group ? "Group" : esc(capital(DOMAINS[u.target.split(".")[0]]?.one || ""))}</span></button>`;
+      if (!u.control) return this._targetRow(u.target, this._presses(u.parts));
+      const what = CONTROLS[u.control.kind].label;
+      const text = `starts this ${what.toLowerCase()}`;
+      return this._useRow([PRESSES[u.press] ? { press: PRESSES[u.press], text } : capital(text)], what, u.control.name, this._open("control", this._controlKey(u.control)));
     };
-    return `<div class="d-head"><div class="d-title"><h2>${esc(x.name)}</h2></div></div>
-      ${x.warning ? alertBox("warning", "", "This remote is gone, but its settings are still there. You can delete them.") : ""}
-      ${[...x.buttons]
-        .map(([button, uses]) => `<h3>${esc(button || (x.buttons.size > 1 ? "Other" : "Controls"))}</h3>${uses.length ? `<div class="members">${uses.map(row).join("")}</div>` : '<p class="muted">No use found.</p>'}`)
-        .join("")}
+    const starts = [...new Set(x.uses.filter((u) => u.control).map((u) => u.control.name))];
+    const alone = node.byDevice && node.targets.length > 0;
+    const box = !x.uses.length || x.warning
+      ? ""
+      : alone
+        ? `<div class="kind-box native"><strong>Works without Home Assistant</strong><div>${x.kind === "deconz" ? "The deCONZ gateway sends the commands." : "The remote sends its commands directly to the lights."}${starts.length ? ` Only ${esc(listed(starts))} ${starts.length === 1 ? "needs" : "need"} Home Assistant.` : ""}</div></div>`
+        : '<div class="kind-box software"><strong>Needs Home Assistant</strong><div>Home Assistant receives each press and sends the commands.</div></div>';
+    const where = { bilresa: "IKEA BILRESA", deconz: "deCONZ (Phoscon)", z2m: "Zigbee2MQTT", zha: "ZHA" }[x.kind];
+    return `${this._head(x.name, meta)}
+      ${x.warning ? alertBox("warning", "", "This remote is gone, but its settings are still there. You can delete them.") : box}
       ${x.buttons.size ? "" : '<p class="muted">Group Manager found nothing that this remote controls.</p>'}
-      ${x.edit_url ? `<div class="actions"><a class="btn outlined" href="${esc(x.edit_url)}" data-action="navigate">Edit buttons</a></div>` : ""}`;
+      <div class="two">${[...x.buttons]
+        .map(([button, uses]) => `<div><h3>${esc(button || (x.buttons.size > 1 ? "Other" : "Controls"))}</h3>${uses.length ? uses.map(row).join("") : '<p class="muted">No use found.</p>'}</div>`)
+        .join("")}${this._reaches(node.targets)}</div>
+      <div class="actions">${x.edit_url ? `<a class="btn outlined" href="${esc(x.edit_url)}" data-action="navigate">Edit in ${esc(where || "Home Assistant")}</a>` : where ? `<span class="muted">Change the buttons in ${esc(where)}.</span>` : ""}</div>`;
   }
 
-  // "Controlled by Hall remote, Cooking, and 2 more"
-  _controlledBy(names) {
-    if (!names.length) return "No remote or automation found";
-    const shown = names.length > 3 ? [...names.slice(0, 2), `${names.length - 2} more`] : names;
-    return `Controlled by ${listed(shown)}`;
+  // An automation, a script, or a rule in deCONZ that no button starts.
+  _automationHtml(node) {
+    const [c] = node.controls;
+    const remotes = new Map(this._remotes().map((x) => [x.id, x]));
+    const started = c.triggers.map((t) => {
+      const how = [t.part, PRESSES[t.press]?.toLowerCase()].filter(Boolean).join(", ");
+      return this._useRow([how ? capital(how) : ""].filter(Boolean), t.remote ? "Remote" : "Device", t.name, t.remote ? this._open("control", this._remoteOf(t, remotes)) : "");
+    });
+    const does = node.controls.flatMap((x) => Object.entries(x.does).map(([id, parts]) => this._targetRow(id, this._does(parts))));
+    const edit = c.edit_url
+      ? `<a class="btn outlined" href="${esc(c.edit_url)}" data-action="navigate">Edit ${esc(node.what.toLowerCase())}</a>`
+      : c.entity_id
+        ? `<button class="btn outlined" data-action="more-info" data-entity="${esc(c.entity_id)}">Show ${esc(node.what.toLowerCase())}</button>`
+        : '<span class="muted">Change this rule in deCONZ.</span>';
+    return `${this._head(c.name, [node.what], c.entity_id)}
+      ${node.controls.some((x) => !x.certain) ? alertBox("info", "", "Can also control other lights. The targets are selected when it runs.") : ""}
+      <div class="two">${started.length ? `<div><h3>Started by</h3>${started.join("")}</div>` : ""}
+      <div><h3>What it does</h3>${does.join("")}</div>${this._reaches(node.targets)}</div>
+      <div class="actions">${edit}</div>`;
   }
 
-  _lightHtml(lights) {
-    if (!this._data || this._error) return "";
-    const l = this._currentLight(lights);
-    if (!l) return "";
-    const { one } = DOMAINS[l.entity_id.split(".")[0]];
-    const { direct, through } = l.controls;
-    return `<div class="d-head"><div class="d-title"><h2>${esc(l.name)}</h2>
-        <div class="muted"><button class="link" data-action="more-info" data-entity="${esc(l.entity_id)}">${esc(l.entity_id)}</button> · ${esc(
-          [l.area || "No area", this._protocolLabel(this._talks(l.entity_id).protocol)].join(" · "),
-        )}</div></div>${this._toggle(l)}</div>
-      ${this._controlsHtml(l.entity_id, one, l.controls)}`;
+  _lightHtml(entityId) {
+    const l = this._light(entityId);
+    const { one } = DOMAINS[entityId.split(".")[0]];
+    const groups = l.controls.through.map((t) => t.group);
+    const row = (g) => `<button class="member" ${this._open("group", g.id)}><span class="m-name">${this._which("Group", g.name)}</span><span class="m-state sub">${KINDS[this._factsOf(g).kind].label}</span>${icon(ICONS.next)}</button>`;
+    return `${this._head(l.name, [l.area || NO_AREA, this._connectionOf(this._connection(entityId)).label], entityId, this._toggle(l))}
+      <div class="two">${this._controlsHtml(entityId, one, l.controls)}
+      <div><h3>In ${plural(groups.length, "group")}</h3>${groups.length ? groups.map(row).join("") : `<p class="muted">This ${one} is not in a group.</p>`}</div></div>
+      <div class="actions"><button class="btn outlined" data-action="more-info" data-entity="${esc(entityId)}">Open ${one} settings</button></div>`;
   }
 
   // What controls a light or a group: by itself, then through each group it is in.
   _controlsHtml(entityId, what, { direct, through } = this._controlsOf(entityId)) {
     const now = (controls) => controls.filter((c) => !c.warning);
-    const rows = (controls, id) => `<div class="members">${controls.map((c) => this._controlRow(c, id)).join("")}</div>`;
+    const rows = (controls, id) => controls.map((c) => this._controlRow(c, id)).join("");
     const outer = through.filter((t) => now(t.controls).length);
     const old = [{ id: entityId, controls: direct }, ...through.map((t) => ({ id: t.group.entity_id, controls: t.controls }))]
       .map((t) => ({ ...t, controls: t.controls.filter((c) => c.warning) }))
       .filter((t) => t.controls.length);
     const count = new Set(old.flatMap((t) => t.controls.map((c) => c.id))).size;
-    return `<h3>Controlled by</h3>
+    return `<div><h3>Controlled by</h3>
       ${now(direct).length ? rows(now(direct), entityId) : `<p class="muted">${outer.length ? `Nothing controls only this ${what}.` : `No remote or automation found for this ${what}.`}</p>`}
-      ${outer
-        .map(
-          ({ group, controls }) => `<h3>Together with <button class="link" data-action="show-group" data-id="${esc(group.id)}">${esc(group.name)}</button></h3>
-        ${rows(now(controls), group.entity_id)}`,
-        )
-        .join("")}
       ${
         count
-          ? `<div><button class="btn plain" data-action="old-too" aria-expanded="${!!this._oldToo}">${this._oldToo ? "Hide" : "Show"} ${plural(count, "old remote")}</button></div>${
+          ? `<button class="btn plain" data-action="old-too" aria-expanded="${!!this._oldToo}">${this._oldToo ? "Hide" : "Show"} ${plural(count, "old remote")}</button>${
               this._oldToo
                 ? `<p class="muted">These remotes are gone, but their settings are still there. You can delete them.</p>${old.map((t) => rows(t.controls, t.id)).join("")}`
                 : ""
             }`
           : ""
-      }`;
+      }</div>
+      ${outer
+        .map(
+          ({ group, controls }) => `<div><h3>Together with <button class="link" ${this._open("group", group.id)}>${esc(group.name)}</button></h3>
+        ${rows(now(controls), group.entity_id)}</div>`,
+        )
+        .join("")}`;
+  }
+
+  // what is done, in words: "turn on and off, dim up and down"
+  _words(does) {
+    return does
+      .filter((w) => w !== "off" || !does.includes("on"))
+      .map((w) => (w === "on" && does.includes("off") ? "turn on and off" : DOES[w] || w))
+      .join(", ");
+  }
+
+  // One line for each press of one button
+  _presses(parts) {
+    return parts
+      .map(({ press, does }) => ({ press: PRESSES[press], text: this._words(does) }))
+      .filter((l) => l.text)
+      .map((l) => (l.press ? l : capital(l.text)));
   }
 
   // One line for each button: "Button 1 · Press: turn on · Hold: brighten"
   _does(parts) {
     const lines = new Map();
     for (const { part, press, does } of parts) {
-      const words = does.filter((w) => w !== "off" || !does.includes("on")).map((w) => (w === "on" && does.includes("off") ? "turn on and off" : DOES[w] || w));
-      const text = words.join(", ");
+      const text = this._words(does);
       const line = lines.get(part) || [];
       if (text) line.push(PRESSES[press] ? `${PRESSES[press]}: ${text}` : capital(text));
       lines.set(part, line);
@@ -814,40 +1141,22 @@ class GroupManagerPanel extends HTMLElement {
     return [...lines].map(([part, line]) => [part, ...line].filter(Boolean).join(" · ")).filter(Boolean);
   }
 
-  _lines(lines) {
-    return lines.map((line) => `<span class="sub">${esc(line)}</span>`).join("");
-  }
-
   _controlRow(c, entityId) {
-    const startedBy = ({ name, part, press }) => {
-      const how = [part, PRESSES[press]?.toLowerCase()].filter(Boolean).join(", ");
-      return how ? `${name} (${how})` : name;
-    };
-    const kind = CONTROLS[c.kind] || { icon: "remote" };
-    const day = c.read_at ? new Date(c.read_at).toLocaleDateString(this._hass?.locale?.language || undefined, { dateStyle: "medium" }) : "";
-    const sub = [
-      kind.label,
-      c.triggers.length && `Started by ${listed(c.triggers.map(startedBy))}`,
-      !c.certain && "Can also control other lights",
-      day && `Read on ${day}`,
-    ]
-      .filter(Boolean)
-      .join(" · ");
-    const body = `${icon(ICONS[kind.icon])}<span class="m-name">${esc(c.name)}${this._lines([...this._does(c.does[entityId] || []), sub].filter(Boolean))}</span>`;
-    if (c.edit_url) return `<a class="member" href="${esc(c.edit_url)}" data-action="navigate">${body}</a>`;
-    if (c.entity_id) return `<button class="member" data-action="more-info" data-entity="${esc(c.entity_id)}">${body}</button>`;
-    return `<div class="member">${body}</div>`;
+    const what = this._hasButtons(c) ? "Remote" : isRemote(c) ? "deCONZ rule" : CONTROLS[c.kind].label;
+    return this._useRow([...this._does(c.does[entityId] || []), ...(c.certain ? [] : ["Can also control other lights"])], what, c.name, this._open("control", this._controlKey(c)));
   }
 
   // ZHA does not know the bindings of its remotes: ask one, while it is awake.
   _zhaHtml() {
+    // a device can keep its ZHA identifier after ZHA is removed
+    if (!this._hass?.config?.components?.includes("zha")) return "";
     const devices = Object.values(this._hass?.devices || {})
       .filter((d) => (d.identifiers || []).some(([domain]) => domain === "zha"))
       .map((d) => ({ id: d.id, name: d.name_by_user || d.name || d.id }))
       .sort((a, b) => a.name.localeCompare(b.name));
     if (!devices.length) return "";
     const { device, reading, result } = this._zha;
-    return `<h2 class="section">ZHA remotes</h2><div class="card zha">
+    return `<h3 class="section">ZHA remotes</h3><div class="item zha">
       <p>To see what a remote controls directly, select it and read its bindings.</p>
       <label class="field">Remote<select data-zha="device" ${reading ? "disabled" : ""}><option value="">Select a remote</option>${devices
         .map((d) => `<option value="${esc(d.id)}" ${d.id === device ? "selected" : ""}>${esc(d.name)}</option>`)
@@ -875,41 +1184,6 @@ class GroupManagerPanel extends HTMLElement {
     this._renderLive();
   }
 
-  _suggestedHtml() {
-    const notLoaded = this._notLoaded();
-    if (notLoaded) return notLoaded;
-    const all = this._suggestions();
-    const open = all.filter((s) => !s.dismissed);
-    const dismissed = all.filter((s) => s.dismissed);
-    const current = this._narrow ? null : this._currentSuggestion();
-    const card = (list) => `<div class="card">${list.map((s) => this._suggestionRow(s, s === current)).join("")}</div>`;
-    let main;
-    if (open.length) main = `<h2 class="section">Switched together by automations</h2>${card(open)}`;
-    else if (this._filter.search.trim() || this._filter.domain)
-      main = dismissed.length ? "" : this._emptyHtml("No results found", "No suggestion matches. Try changing the search or the type.");
-    else
-      main = this._emptyHtml(
-        "No suggestions yet",
-        "When an automation or script switches two or more lights or switches together, a group for them shows here.",
-      );
-    const more = dismissed.length
-      ? `<button class="btn plain" data-action="dismissed-too" aria-expanded="${this._dismissedToo}">${this._dismissedToo ? "Hide" : "Show"} dismissed (${dismissed.length})</button>${
-          this._dismissedToo ? `<h2 class="section">Dismissed</h2>${card(dismissed)}` : ""
-        }`
-      : "";
-    return this._errorsHtml() + main + more;
-  }
-
-  _suggestionRow(s, selected) {
-    const existing = this._existing(s);
-    return `<div class="row${selected ? " sel" : ""}">
-      <button class="row-main" data-action="suggestion" data-id="${esc(s.id)}" aria-pressed="${selected}">
-        <span class="name">${esc(this._suggestionName(s))}</span>
-        <span class="sub">${esc(`${DOMAINS[s.domain].group} · ${plural(s.members.length, "member")} · Used by ${this._usedBy(s)}`)}</span>
-        ${existing ? `<span class="tip">${icon(ICONS.info)}${esc(existing.name)} has the same members</span>` : ""}
-      </button></div>`;
-  }
-
   // "2 automations", "1 automation and 1 script"
   _usedBy(s) {
     const scripts = s.uses.filter((u) => u.entity_id.startsWith("script.")).length;
@@ -917,10 +1191,9 @@ class GroupManagerPanel extends HTMLElement {
     return listed([automations && plural(automations, "automation"), scripts && plural(scripts, "script")].filter(Boolean));
   }
 
-  _suggestionHtml() {
-    if (!this._data || this._error) return "";
-    const s = this._currentSuggestion();
-    if (!s) return "";
+  _suggestionHtml(id) {
+    const s = this._suggestion(id);
+    if (!s) return GONE;
     const existing = this._existing(s);
     const { many, group } = DOMAINS[s.domain];
     const facts = this._facts(
@@ -933,27 +1206,24 @@ class GroupManagerPanel extends HTMLElement {
           "info",
           `${existing.name} has the same members`,
           `Use ${existing.name} in ${what} in place of the separate ${many}.`,
-          `<button class="btn plain" data-action="show-group" data-id="${esc(existing.id)}">Show ${esc(existing.name)}</button>`,
+          `<button class="btn plain" ${this._open("group", existing.id)}>Show ${esc(existing.name)}</button>`,
         )
       : alertBox(
           "info",
-          `${what[0].toUpperCase() + what.slice(1)} ${s.uses.length === 1 ? "switches" : "switch"} these ${many} together`,
+          `${capital(what)} ${s.uses.length === 1 ? "switches" : "switch"} these ${many} together`,
           `Create a group. Then use it there in place of the separate ${many}. Group Manager does not change your automations and scripts.`,
         );
-    const uses = s.uses
-      .map((u) =>
-        u.edit_url
-          ? `<a class="member" href="${esc(u.edit_url)}" data-action="navigate"><span class="m-name">${esc(u.name)}<span class="sub">${esc(u.entity_id)}</span></span></a>`
-          : `<button class="member" data-action="more-info" data-entity="${esc(u.entity_id)}"><span class="m-name">${esc(u.name)}<span class="sub">${esc(u.entity_id)}</span></span></button>`,
-      )
-      .join("");
-    return `<div class="d-head"><div class="d-title"><h2>${esc(this._suggestionName(s))}</h2>
-        <div class="muted">${esc(["Suggested " + group.toLowerCase(), ...facts.protocols].join(" · "))}</div></div></div>
-      ${hint}
+    const use = (u) => {
+      const which = this._which(u.entity_id.startsWith("script.") ? "Script" : "Automation", u.name);
+      return u.edit_url
+        ? `<a class="member" href="${esc(u.edit_url)}" data-action="navigate"><span class="m-name">${which}</span></a>`
+        : `<button class="member" data-action="more-info" data-entity="${esc(u.entity_id)}"><span class="m-name">${which}</span></button>`;
+    };
+    return `${this._head(this._suggestionName(s), [`Suggested ${group.toLowerCase()}`, ...facts.protocols])}
+      <div class="two"><div>${hint}
       ${existing ? "" : `<div class="kind-box ${facts.kind}"><strong>${esc(facts.label)}</strong><div>${esc(facts.text)}</div></div>`}
-      <h3>Used by</h3><div class="members">${uses}</div>
-      <h3>${plural(s.members.length, "member")}</h3>
-      <div class="members">${s.members.map((m) => this._memberRow(m)).join("")}</div>
+      <h3>${plural(s.members.length, "member")}</h3>${s.members.map((m) => this._memberRow(m)).join("")}</div>
+      <div><h3>Used by</h3>${s.uses.map(use).join("")}</div></div>
       <div class="actions"><button class="btn plain" data-action="dismiss" data-id="${esc(s.id)}">${s.dismissed ? "Restore" : "Dismiss"}</button>${
         existing ? "" : `<button class="btn accent" data-action="create-suggested" data-id="${esc(s.id)}">Create group</button>`
       }</div>`;
@@ -966,23 +1236,11 @@ class GroupManagerPanel extends HTMLElement {
     return `<button class="toggle${on ? " on" : ""}" role="switch" data-action="toggle" data-entity="${esc(g.entity_id)}" ${!st || st.state === "unavailable" ? "disabled" : ""} aria-checked="${on}" aria-label="${esc(g.name)}"><span></span></button>`;
   }
 
-  _row({ group: g, facts }, selected) {
-    const line = [SOURCES[g.source]?.label || g.source, g.members.length ? facts.protocols.join(" + ") : "no members"].join(" · ");
-    return `<div class="row${selected ? " sel" : ""}">
-      <button class="row-main" data-action="select" data-id="${esc(g.id)}" aria-pressed="${selected}">
-        <span class="name">${esc(g.name)}</span>
-        <span class="sub"><span class="kind ${facts.kind}">${esc(facts.label)}</span><span>${esc(line)}</span></span>
-        ${facts.advice ? `<span class="tip">${icon(ICONS.info)}${esc(facts.advice.title)}</span>` : ""}
-      </button>${this._toggle(g)}</div>`;
-  }
-
-  _detailHtml() {
-    if (!this._data || this._error) return "";
-    const g = this._current();
-    if (!g) return this._pending ? '<p class="muted" role="status">Loading the group…</p>' : "";
+  _detailHtml(id) {
+    const g = this._groupById(id);
+    if (!g) return this._pending ? '<p class="muted" role="status">Loading the group…</p>' : GONE;
     const facts = this._factsOf(g);
     const src = SOURCES[g.source] || { label: g.source, where: "" };
-    const meta = [src.label, this._areaName(g.area_id) || "No area", ...(facts.protocols.length ? [facts.protocols.join(" + ")] : [])];
     const a = facts.advice;
     const swap =
       a?.ready && !a.whole && g.editable
@@ -994,14 +1252,13 @@ class GroupManagerPanel extends HTMLElement {
         <button class="btn outlined" data-action="edit" data-id="${esc(g.id)}">Edit group</button>`;
     else if (g.edit_url) actions = `<a class="btn plain" href="${esc(g.edit_url)}" data-action="navigate">Edit in ${esc(src.where || src.label)}</a>`;
     else if (src.where) actions = `<span class="muted">Edit this group in ${esc(src.where)}.</span>`;
-    return `<div class="d-head"><div class="d-title"><h2>${esc(g.name)}</h2>
-        <div class="muted">${g.entity_id ? `<button class="link" data-action="more-info" data-entity="${esc(g.entity_id)}">${esc(g.entity_id)}</button> · ` : ""}${esc(meta.join(" · "))}</div></div>${this._toggle(g)}</div>
+    return `${this._head(g.name, [src.label, this._areaName(g.area_id) || NO_AREA, facts.protocols.join(" + ")], g.entity_id, this._toggle(g))}
+      <div class="two"><div>
       <div class="kind-box ${facts.kind}"><strong>${esc(facts.label)}</strong><div>${esc(facts.text)}</div></div>
       ${a ? alertBox("info", a.title, a.text, swap) : ""}
       ${(g.warnings || []).map((w) => alertBox("warning", "", WARNINGS[w] || w)).join("")}
-      <h3>${plural(g.members.length, "member")}</h3>
-      <div class="members">${g.members.map((m) => this._memberRow(m)).join("")}</div>
-      ${g.entity_id ? this._controlsHtml(g.entity_id, "group") : ""}
+      <h3>${plural(g.members.length, "member")}</h3>${g.members.map((m) => this._memberRow(m)).join("")}</div>
+      <div class="stack">${g.entity_id ? this._controlsHtml(g.entity_id, "group") : ""}</div></div>
       <div class="actions">${actions}</div>`;
   }
 
@@ -1010,12 +1267,12 @@ class GroupManagerPanel extends HTMLElement {
     const group = this._groupOf(m.entity_id);
     const names = { on: "On", off: "Off", unavailable: "Unavailable", unknown: "Unknown" };
     const state = st ? this._hass.formatEntityState?.(st) || names[st.state] || st.state : "Unavailable";
-    const type = this._isNative(group) ? "Native group" : group ? "Group" : this._protocolLabel(m.protocol);
+    const what = group ? "Group" : capital(DOMAINS[m.entity_id.split(".")[0]]?.one || "entity");
+    const type = group ? KINDS[this._factsOf(group).kind].label : this._protocolLabel(m.protocol);
     // a member opens on this page; one that is not there now, in Home Assistant's dialog
-    const open = group ? `show-group" data-id="${esc(group.id)}` : st ? `light" data-id="${esc(m.entity_id)}` : `more-info" data-entity="${esc(m.entity_id)}`;
-    return `<button class="member" data-action="${open}">
-      <span class="m-name">${esc(this._name(m.entity_id))}</span>
-      <span class="m-state">${esc(state)}<span class="sub">${esc(type)}</span></span></button>`;
+    const open = group ? this._open("group", group.id) : st ? this._open("light", m.entity_id) : `data-action="more-info" data-entity="${esc(m.entity_id)}"`;
+    return `<button class="member" ${open}><span class="m-name">${this._which(what, this._name(m.entity_id))}</span>
+      <span class="m-state">${esc(state)}<span class="sub">${esc(type)}</span></span>${icon(ICONS.next)}</button>`;
   }
 
   // The form is drawn when it opens; after that only its parts change, so typing and scrolling stay.
@@ -1028,18 +1285,20 @@ class GroupManagerPanel extends HTMLElement {
       return;
     }
     const create = d.mode === "create";
-    el.innerHTML = `<h2>${create ? "Create group" : "Edit group"}</h2>
+    const controls = this._groupControls(d.ownEntity);
+    el.innerHTML = `<div class="form"><div class="f-name">
       <label class="field">Name *<input type="text" data-form="name" required value="${esc(d.name)}" aria-describedby="err-name"></label>
       <p class="field-error" id="err-name" role="alert"></p>
-      ${create ? '<div class="seg type-slot" role="group" aria-label="Type"></div>' : ""}
-      <div class="field-title count-slot"></div>
+      ${create ? '<div class="seg type-slot" role="group" aria-label="Type"></div>' : ""}</div>
+      <div class="f-members"><div class="field-title count-slot"></div>
       <input type="search" data-form="search" placeholder="Search by name or area" aria-label="Search members">
       <div class="picker" role="group" aria-label="Members"></div>
-      <p class="field-error" id="err-members" role="alert"></p>
-      <div class="facts-slot" aria-live="polite"></div>
-      <label class="check"><input type="checkbox" data-form="hide_members" ${d.hide_members ? "checked" : ""}>Hide the members</label>
-      <label class="check"><input type="checkbox" data-form="all" ${d.all ? "checked" : ""}>On only when all members are on</label>
-      <div class="error-slot"></div>
+      <p class="field-error" id="err-members" role="alert"></p></div>
+      <div class="f-options"><div class="facts-slot" aria-live="polite"></div>
+      <div><label class="check"><input type="checkbox" data-form="hide_members" ${d.hide_members ? "checked" : ""}>Hide the members</label>
+      <label class="check"><input type="checkbox" data-form="all" ${d.all ? "checked" : ""}>On only when all members are on</label></div>
+      ${controls.length ? `<p class="muted">Controlled by ${esc(this._short(controls))}. They keep working and control the members that you select here.</p>` : ""}
+      <div class="error-slot"></div></div></div>
       <div class="actions"><button class="btn plain" data-action="cancel">Cancel</button><button class="btn accent" data-action="save">${create ? "Create" : "Save"}</button></div>`;
     this._renderPicker();
     this._renderForm();
@@ -1127,7 +1386,7 @@ class GroupManagerPanel extends HTMLElement {
       return;
     }
     if (t.dataset?.filter) {
-      this._filter[t.dataset.filter] = t.value;
+      this._search = t.value;
       this._renderLive();
       return;
     }
@@ -1154,7 +1413,8 @@ class GroupManagerPanel extends HTMLElement {
   async _onClick(e) {
     const target = e.target.closest("[data-action]");
     if (!target) return;
-    const group = (this._data?.groups || []).find((g) => g.id === target.dataset.id);
+    const { id, kind } = target.dataset;
+    const group = this._groupById(id);
     switch (target.dataset.action) {
       case "menu":
         this.dispatchEvent(new CustomEvent("hass-toggle-menu", { bubbles: true, composed: true }));
@@ -1175,39 +1435,22 @@ class GroupManagerPanel extends HTMLElement {
         history.pushState(null, "", target.getAttribute("href"));
         window.dispatchEvent(new CustomEvent("location-changed"));
         break;
-      case "show":
-        this._guard(() => {
-          this._filter.show = target.dataset.value;
-          this._from = null;
-          this._show(this._sel, false);
-        });
+      case "tab":
+        this._tab = target.dataset.value;
+        this._renderLive();
         break;
-      case "suggestion":
-        this._guard(() => {
-          this._selSuggestion = target.dataset.id;
-          this._show(this._sel, true);
-        });
+      case "pick":
+        this._select(this._sel === id ? null : id);
         break;
-      case "show-group":
-        // from a button of a remote, Back goes to the remote
-        this._from = this._filter.show === "remotes" ? { show: "remotes", sel: this._sel } : null;
-        this._filter.show = "";
-        this._show(target.dataset.id, true);
+      case "clear":
+        this._select(null);
+        this.shadowRoot.querySelector(".search")?.focus({ preventScroll: true });
         break;
-      case "light":
-        this._guard(() => {
-          // from the list, Back goes to the list; from a member, to what it is a member of
-          this._from = target.classList.contains("member") ? { show: this._filter.show, sel: this._sel } : null;
-          this._filter.show = "lights";
-          this._selLight = target.dataset.id;
-          this._show(this._sel, true);
-        });
+      case "open":
+        this._guard(() => this._visit(kind, id));
         break;
-      case "remote":
-        this._guard(() => {
-          this._selRemote = target.dataset.id;
-          this._show(this._sel, true);
-        });
+      case "back":
+        this._guard(() => this._back());
         break;
       case "old-too":
         this._oldToo = !this._oldToo;
@@ -1217,12 +1460,12 @@ class GroupManagerPanel extends HTMLElement {
         await this._readBindings();
         break;
       case "create-suggested": {
-        const s = this._data.suggestions.find((x) => x.id === target.dataset.id);
+        const s = this._suggestion(id);
         if (s) this._edit(null, { domain: s.domain, name: s.name, entities: s.members.map((m) => m.entity_id) });
         break;
       }
       case "dismiss": {
-        const s = this._data.suggestions.find((x) => x.id === target.dataset.id);
+        const s = this._suggestion(id);
         if (s) await this._dismiss(s, !s.dismissed);
         break;
       }
@@ -1230,19 +1473,8 @@ class GroupManagerPanel extends HTMLElement {
         this._dismissedToo = !this._dismissedToo;
         this._renderLive();
         break;
-      case "select":
-        this._guard(() => this._show(target.dataset.id, true));
-        break;
-      case "back":
-        this._guard(() => {
-          const from = this._from;
-          this._from = null;
-          if (from) this._filter.show = from.show;
-          this._show(from ? from.sel : this._sel, !!from);
-        });
-        break;
       case "new":
-        this._guard(() => this._edit(null));
+        this._edit(null);
         break;
       case "edit":
         if (group) this._edit(group);
@@ -1251,15 +1483,7 @@ class GroupManagerPanel extends HTMLElement {
         if (group) await this._swap(group);
         break;
       case "delete":
-        if (group)
-          this._ask(
-            {
-              title: "Delete group?",
-              text: `${group.name} will be permanently deleted from Home Assistant. Its members are not deleted.`,
-              label: "Delete",
-            },
-            () => this._delete(group),
-          );
+        if (group) this._ask({ title: "Delete group?", text: this._deleteText(group), label: "Delete" }, () => this._delete(group));
         break;
       case "domain":
         if (this._draft && this._draft.domain !== target.dataset.domain) {
@@ -1269,9 +1493,7 @@ class GroupManagerPanel extends HTMLElement {
         }
         break;
       case "cancel":
-        this._draft = null;
-        this._renderEditor();
-        this._renderLive();
+        this._guard(() => this._back());
         break;
       case "save":
         await this._save();
@@ -1279,13 +1501,56 @@ class GroupManagerPanel extends HTMLElement {
     }
   }
 
-  _show(id, open) {
-    this._sel = id;
-    this._open = open;
-    this._draft = null;
-    this._renderEditor();
+  // who controls a group itself, once each; not the remotes that are gone
+  _groupControls(entityId) {
+    return entityId ? [...new Set(this._controlsOf(entityId).direct.filter((c) => !c.warning).map((c) => c.name))] : [];
+  }
+
+  _deleteText(group) {
+    const names = this._groupControls(group.entity_id);
+    const text = `${group.name} will be permanently deleted from Home Assistant. Its members are not deleted.`;
+    return names.length ? `${text} ${this._short(names)} will no longer control these ${DOMAINS[group.domain].many} through this group.` : text;
+  }
+
+  // ---- moving between the pages ----
+
+  _select(key) {
+    this._sel = key;
     this._renderLive();
     if (this._narrow) window.scrollTo(0, 0);
+  }
+
+  // open the page of an item; Back returns to the page before it
+  _visit(kind, id) {
+    if (!this._page && !this._draft) this._scroll = window.scrollY;
+    this._trail.push(this._page);
+    this._page = { kind, id };
+    this._draft = null;
+    this._moved(0);
+  }
+
+  // out of the form, or to the page before
+  _back() {
+    if (this._draft) this._draft = null;
+    else if (this._page) {
+      do this._page = this._trail.pop() || null;
+      while (this._page?.kind === "group" && !this._groupById(this._page.id)); // deleted since then
+    } else this._sel = null;
+    this._moved(this._page ? 0 : this._scroll);
+  }
+
+  _home() {
+    this._page = null;
+    this._trail = [];
+    this._draft = null;
+    this._moved(this._scroll);
+  }
+
+  _moved(top) {
+    this._renderEditor();
+    this._renderLive();
+    window.scrollTo(0, top);
+    this.shadowRoot.querySelector(".title")?.focus({ preventScroll: true });
   }
 
   _content(d) {
@@ -1318,9 +1583,10 @@ class GroupManagerPanel extends HTMLElement {
       search: "",
     };
     this._draft.saved = this._content(this._draft);
-    if (group) this._sel = group.id;
+    if (!this._page) this._scroll = window.scrollY;
     this._renderLive();
     this._renderEditor();
+    window.scrollTo(0, 0);
     this.shadowRoot.querySelector('[data-form="name"]')?.focus();
   }
 
@@ -1346,17 +1612,18 @@ class GroupManagerPanel extends HTMLElement {
     this._renderForm();
     try {
       const result = await this._hass.connection.sendMessagePromise(this._saveMessage(d));
-      if (d.mode === "create" && result?.entry_id) {
-        this._sel = `helper:${result.entry_id}`;
-        if (!(this._data?.groups || []).some((g) => g.id === this._sel)) this._pending = this._sel;
-      }
       this._toast("Successfully saved");
       // the form can be closed, or another one opened, while the save ran
       if (this._draft !== d) return;
       this._draft = null;
-      this._open = true;
-      this._renderEditor();
-      this._renderLive();
+      if (d.mode === "create") {
+        const id = `helper:${result?.entry_id}`;
+        if (!this._groupById(id)) this._pending = id;
+        // Back does not go to the suggestion, because the group is there now
+        if (!this._page) this._trail.push(null);
+        this._page = { kind: "group", id };
+      }
+      this._moved(0);
     } catch (err) {
       d.saving = false;
       d.error = err?.message || String(err);
@@ -1410,21 +1677,21 @@ class GroupManagerPanel extends HTMLElement {
           return false;
         });
     if (!(await send(dismissed))) return;
-    if (dismissed) this._show(this._sel, false);
+    if (dismissed) this._back();
     this._toast(dismissed ? "Suggestion dismissed" : "Suggestion restored", () => send(!dismissed));
   }
 
   async _delete(group) {
     try {
       await this._hass.connection.sendMessagePromise({ type: "group_manager/helper/delete", entry_id: group.entry_id });
-      this._show(null, false);
+      this._sel = null;
+      this._home();
       this._toast("Successfully deleted");
     } catch (err) {
       this._toast(`Could not delete ${group.name}: ${err?.message || err}`);
     }
   }
 }
-
 // Home Assistant's design tokens, each with its value as the fallback.
 const sp = (n) => `var(--ha-space-${n}, ${n * 4}px)`;
 const FONT = { s: 12, m: 14, l: 16, xl: 20, "2xl": 24 };
@@ -1466,7 +1733,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   border-bottom: var(--app-header-border-bottom, none);
   position: sticky; top: 0; z-index: 2;
 }
-.title { flex: 1; font-size: ${fs("xl")}; font-weight: 400; margin-left: ${sp(1)}; }
+.title:focus { outline: none; }
+.title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: ${fs("xl")}; font-weight: 400; margin-left: ${sp(1)}; }
 .toolbar button { background: none; border: none; border-radius: ${br("pill")}; }
 .toolbar button:hover { background: rgba(127, 127, 127, 0.15); }
 .toolbar button:focus-visible { outline-color: currentColor; outline-offset: -2px; }
@@ -1474,19 +1742,71 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .tb-btn { display: inline-flex; align-items: center; gap: ${sp(1)}; height: 40px; padding: 0 ${sp(4)} 0 ${sp(2)}; font-weight: ${MEDIUM}; }
 .content { max-width: calc(var(--ha-content-width-wide, 1280px) + 2 * var(--ha-content-gutter, 16px)); margin: 0 auto;
   padding: ${sp(5)} var(--ha-content-gutter, 16px) ${sp(8)}; }
-.cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr); gap: ${sp(6)}; align-items: start; }
-.cols.narrow { grid-template-columns: minmax(0, 1fr); }
-.cols.narrow:not(.inside) .right, .cols.narrow.inside .left { display: none; }
-.right { background: var(--gm-card); border: 1px solid var(--ha-card-border-color, var(--gm-line));
+.content { container-type: inline-size; }
+.start { display: flex; flex-direction: column; gap: ${sp(3)}; }
+.start > div:empty { display: none; }
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: ${sp(3)}; padding: ${sp(3)} ${sp(4)}; border-radius: ${br("lg")}; background: var(--gm-quiet); }
+.bar.on { background: var(--gm-soft); }
+.bar > div { flex: 1 1 240px; min-width: 0; }
+.bar strong { font-size: ${fs("l")}; font-weight: ${MEDIUM}; overflow-wrap: anywhere; }
+.bar-slot { position: sticky; top: var(--header-height, 56px); z-index: 2; background: var(--primary-background-color); border-radius: 0 0 ${br("lg")} ${br("lg")}; }
+.legend { display: flex; flex-wrap: wrap; gap: ${sp(1)} ${sp(6)}; padding: 0 ${sp(1)}; font-size: ${fs("s")}; }
+.legend span { display: inline-flex; align-items: center; gap: ${sp(2)}; }
+.legend .line { width: 32px; height: 8px; }
+.board { position: relative; }
+.lines { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.e { fill: none; stroke: var(--gm-edge); stroke-width: 1.5; opacity: 0.5; }
+.e.dev { stroke: var(--primary-color); stroke-width: 4; opacity: 0.4; }
+.e.lit { stroke: var(--gm-link); stroke-width: 2; opacity: 1; }
+.e.dev.lit { stroke: var(--primary-color); stroke-width: 4; }
+.e.dim { opacity: 0.13; }
+.cols { display: grid; grid-template-columns: repeat(3, 280px); justify-content: space-between; align-items: start; gap: ${sp(6)}; }
+@container (max-width: 1007px) { .cols { grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); } }
+.narrow .cols { grid-template-columns: minmax(0, 1fr); }
+.cols section { min-width: 0; }
+.cols h2 { margin: ${sp(2)} ${sp(1)} 0; font-size: ${fs("xl")}; font-weight: ${MEDIUM}; }
+.cols h2 .muted { font-weight: 400; }
+h3.section { margin: ${sp(4)} ${sp(1)} ${sp(2)}; font-size: ${fs("m")}; color: var(--secondary-text-color); }
+.none { padding: ${sp(4)} ${sp(1)}; }
+.cols section > .btn { margin-top: ${sp(3)}; }
+.items { display: flex; flex-direction: column; gap: ${sp(2)}; }
+.item { position: relative; z-index: 1; overflow: hidden; background: var(--gm-card); border: 1px solid var(--ha-card-border-color, var(--gm-line)); border-radius: ${br("lg")}; }
+.item:hover { border-color: var(--gm-edge); }
+.item > button { display: flex; align-items: flex-start; gap: ${sp(3)}; width: 100%; min-height: 56px; padding: ${sp(2)} ${sp(3)}; border: none; background: none; text-align: start; }
+.item > button:focus-visible { outline-offset: -3px; border-radius: ${br("lg")}; }
+.item.near { border-color: var(--primary-color); }
+.item.sel { border-color: var(--primary-color); box-shadow: 0 0 0 1px var(--primary-color); background: linear-gradient(var(--gm-soft), var(--gm-soft)), var(--gm-card); }
+.item.dim > button { opacity: 0.6; }
+.item.dim > button:hover, .item.dim > button:focus-visible { opacity: 1; }
+.item.dim .sub { color: inherit; }
+.item .what { display: flex; color: var(--gm-link); }
+.item .text { flex: 1; min-width: 0; }
+.item .sub { display: flex; flex-wrap: wrap; align-items: center; gap: ${sp(1)} ${sp(2)}; margin-top: 2px; }
+.item.sel .native, .item.sel .software { background: var(--gm-card); }
+.conns { flex: none; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: ${sp(1)} ${sp(2)}; max-width: 76px; }
+.conn { display: inline-flex; gap: 2px; color: var(--secondary-text-color); }
+.conn svg { width: 20px; height: 20px; }
+.idea { padding: ${sp(3)}; }
+.idea .actions { justify-content: flex-start; gap: ${sp(2)}; }
+.page { background: var(--gm-card); border: 1px solid var(--ha-card-border-color, var(--gm-line));
   border-radius: var(--ha-card-border-radius, 12px); padding: ${sp(6)}; }
-.right.empty { visibility: hidden; }
-.cols:not(.narrow) .right { position: sticky; top: calc(var(--header-height, 56px) + ${sp(5)});
-  max-height: calc(100vh - var(--header-height, 56px) - ${sp(10)}); overflow: auto; }
-.cols.narrow .right { padding: ${sp(4)}; }
-.card { background: var(--gm-card); border: 1px solid var(--ha-card-border-color, var(--gm-line));
-  border-radius: var(--ha-card-border-radius, 12px); overflow: hidden; }
-.filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: ${sp(2)}; }
-.search, .filters .seg { grid-column: 1 / -1; }
+.narrow .page { padding: ${sp(4)}; }
+.two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: ${sp(3)} ${sp(10)}; align-items: start; }
+.two > div { display: flex; flex-direction: column; gap: ${sp(2)}; min-width: 0; }
+.stack > div > h3:first-child { margin-top: 0; }
+.stack > div { display: flex; flex-direction: column; gap: ${sp(2)}; }
+.two .btn { align-self: flex-start; }
+.form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "name members" "options members"; grid-template-rows: auto 1fr; gap: ${sp(5)} ${sp(10)}; }
+.f-name { grid-area: name; }
+.f-members { grid-area: members; }
+.f-options { grid-area: options; }
+.form > div { display: flex; flex-direction: column; gap: ${sp(3)}; min-width: 0; }
+@container (max-width: 760px) {
+  .two { grid-template-columns: minmax(0, 1fr); }
+  .form { grid-template-columns: minmax(0, 1fr); grid-template-areas: "name" "members" "options"; grid-template-rows: none; }
+  .form .picker { max-height: 320px; }
+}
+.search { display: block; }
 input[type="search"], input[type="text"], select {
   width: 100%; height: ${sp(11)}; padding: 0 ${sp(3)}; font-size: ${fs("l")};
   background: var(--gm-card); border: 1px solid var(--gm-edge); border-radius: ${br("md")}; }
@@ -1495,26 +1815,20 @@ input[aria-invalid="true"] { border-color: var(--error-color, #db4437); }
 .seg { display: flex; gap: ${sp(1)}; padding: ${sp(1)}; border-radius: ${br("lg")}; background: var(--gm-quiet); }
 .seg button { flex: 1; min-height: 40px; border: none; border-radius: ${br("md")}; background: none; }
 .seg button.on { background: var(--gm-card); font-weight: ${MEDIUM}; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25); }
-h2.section { margin: ${sp(5)} ${sp(1)} ${sp(2)}; font-size: ${fs("m")}; color: var(--secondary-text-color); }
-.row { display: flex; align-items: center; gap: ${sp(4)}; padding-right: ${sp(4)}; }
-.row + .row { border-top: 1px solid var(--gm-line); }
-.row:hover, .member:hover, .pick:hover { background: color-mix(in srgb, var(--primary-text-color) 4%, transparent); }
-.row.sel { background: var(--gm-soft); }
-.row-main { flex: 1; min-width: 0; padding: ${sp(3)} 0 ${sp(3)} ${sp(4)}; border: none; background: none; text-align: start; }
-.row-main:focus-visible, .member:focus-visible { outline-offset: -2px; }
-.name { display: block; font-weight: ${MEDIUM}; overflow-wrap: anywhere; }
-.row .sub { display: flex; flex-wrap: wrap; align-items: center; gap: ${sp(1)} ${sp(2)}; margin-top: ${sp(1)}; }
+.member:hover, .pick:hover { background: color-mix(in srgb, var(--primary-text-color) 4%, transparent); }
+.member:focus-visible { outline-offset: -2px; }
+.name { font-weight: ${MEDIUM}; overflow-wrap: anywhere; }
+.item .name { display: block; }
 .kind { padding: 2px ${sp(2)}; border-radius: ${br("pill")}; font-weight: ${MEDIUM}; color: var(--primary-text-color); white-space: nowrap; }
 .kind-box { padding: ${sp(3)} ${sp(4)}; border-radius: ${br("lg")}; }
 .native { background: var(--gm-soft); }
 .hybrid { box-shadow: inset 0 0 0 1px var(--primary-color); }
 .software { background: var(--gm-quiet); }
-.row.sel .native, .row.sel .software { background: var(--gm-card); }
 .tip { display: flex; align-items: center; gap: ${sp(1)}; margin-top: ${sp(1)}; font-size: ${fs("s")}; font-weight: ${MEDIUM}; }
-.card.zha { display: flex; flex-direction: column; gap: ${sp(3)}; padding: ${sp(4)}; }
-.card.zha select { display: block; margin-top: ${sp(2)}; font-weight: 400; }
+.item.zha { display: flex; flex-direction: column; gap: ${sp(3)}; padding: ${sp(4)}; }
+.item.zha select { display: block; margin-top: ${sp(2)}; font-weight: 400; }
 .tip svg { width: 16px; height: 16px; color: var(--info-color, #039be5); }
-.member > svg { color: var(--secondary-text-color); }
+.member > svg { width: 20px; height: 20px; color: var(--secondary-text-color); }
 .alert { display: flex; gap: ${sp(2)}; padding: ${sp(2)}; border-radius: ${br("sm")}; overflow-wrap: anywhere;
   --gm-type: var(--info-color, #039be5); background: color-mix(in srgb, var(--gm-type) 12%, transparent); }
 .alert.warning { --gm-type: var(--warning-color, #ffa600); }
@@ -1523,22 +1837,25 @@ h2.section { margin: ${sp(5)} ${sp(1)} ${sp(2)}; font-size: ${fs("m")}; color: v
 .alert > div { flex: 1; min-width: 0; padding: 2px 0; }
 .alert-title { font-weight: ${BOLD}; }
 .alert .btn { margin-top: ${sp(3)}; }
-.notice-slot .alert, .list .alert { margin-bottom: ${sp(3)}; }
-.list > .alert:first-child { margin-top: ${sp(3)}; }
-.list > p { padding: ${sp(6)} ${sp(1)}; }
+.notice-slot .alert { margin-bottom: ${sp(3)}; }
+.errors-slot { display: flex; flex-direction: column; gap: ${sp(2)}; }
 .detail, .editor { display: flex; flex-direction: column; gap: ${sp(3)}; }
 .detail:empty, .editor:empty { display: none; }
-.detail h2, .editor h2 { font-size: ${fs("2xl")}; overflow-wrap: anywhere; }
+.detail h2 { font-size: ${fs("2xl")}; overflow-wrap: anywhere; }
 .detail h3 { margin-top: ${sp(3)}; font-size: ${fs("m")}; }
 .d-head { display: flex; align-items: flex-start; gap: ${sp(4)}; }
 .d-title { flex: 1; min-width: 0; }
 .d-title .muted { margin-top: ${sp(1)}; overflow-wrap: anywhere; }
 .link { padding: 0; border: none; background: none; color: inherit; text-decoration: underline; text-align: start; }
-.member { display: flex; align-items: center; gap: ${sp(4)}; width: 100%; min-height: 48px; padding: ${sp(2)} 0;
+.member { display: flex; align-items: center; gap: ${sp(3)}; width: 100%; min-height: 48px; padding: ${sp(2)} 0;
   border: none; border-bottom: 1px solid var(--gm-line); background: none; text-align: start; }
 a.member { color: inherit; text-decoration: none; }
 .m-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.m-name .sub, .m-state .sub { display: block; }
+.m-state .sub { display: block; }
+.m-name > .line { display: block; }
+.m-name > .press { display: flex; gap: ${sp(2)}; }
+.press .muted { flex: none; min-width: 92px; }
+.m-name + .which { flex: 0 1 auto; max-width: 50%; text-align: end; overflow-wrap: anywhere; }
 .m-state { text-align: end; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: ${sp(3)}; margin-top: ${sp(2)}; }
 .btn { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: ${sp(1)} ${sp(4)};
@@ -1565,17 +1882,14 @@ a.member { color: inherit; text-decoration: none; }
 .field-error { font-size: ${fs("s")}; color: color-mix(in srgb, var(--error-color, #db4437) 80%, var(--primary-text-color)); }
 .field-error:empty, .error-slot:empty { display: none; }
 .facts-slot { display: flex; flex-direction: column; gap: ${sp(2)}; }
-.picker { max-height: 320px; overflow: auto; border: 1px solid var(--gm-line); border-radius: ${br("md")}; }
+.picker { max-height: 680px; overflow: auto; border: 1px solid var(--gm-line); border-radius: ${br("md")}; }
 .picker > p { padding: ${sp(4)}; }
 .pick { display: flex; align-items: center; gap: ${sp(4)}; min-height: 48px; padding: ${sp(2)} ${sp(4)}; cursor: pointer; }
+.pick .sub { display: block; }
 .pick + .pick { border-top: 1px solid var(--gm-line); }
 .pick:has(input:checked) { background: var(--gm-soft); }
 input[type="checkbox"] { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--primary-color); }
 .check { display: flex; align-items: center; gap: ${sp(3)}; min-height: 40px; cursor: pointer; }
-.empty-state { max-width: 500px; margin: 0 auto; padding: ${sp(12)} ${sp(4)}; text-align: center; }
-.empty-state svg { width: 64px; height: 64px; color: var(--secondary-text-color); }
-.empty-state h2 { margin: ${sp(3)} 0 ${sp(2)}; font-size: ${fs("xl")}; }
-.empty-state p { color: var(--secondary-text-color); }
 .footer { text-align: center; font-size: ${fs("s")}; margin-top: ${sp(6)}; }
 dialog { width: min(var(--ha-dialog-width-sm, 320px), calc(100vw - 32px)); padding: ${sp(6)} ${sp(6)} ${sp(4)}; border: none;
   border-radius: ${br("3xl")}; background: var(--card-background-color, #fff); color: inherit; }

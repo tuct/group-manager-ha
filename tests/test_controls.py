@@ -174,8 +174,17 @@ async def test_automation_trigger(hass: HomeAssistant) -> None:
     )
     config["triggers"].append({"trigger": "device", "device_id": wheel.id, "type": "opened"})
 
+    remote_id = remote.id
+
     def item(name: str, part: str = "", press: str = "", remote: bool = True) -> dict[str, Any]:
-        return {"name": name, "part": part, "press": press, "remote": remote}
+        device_id = {"Wheel": wheel.id, "Remote": remote_id}[name]
+        return {
+            "name": name,
+            "part": part,
+            "press": press,
+            "remote": remote,
+            "device_id": device_id,
+        }
 
     assert controls._triggers(hass, config) == [
         item("Wheel"),
@@ -278,6 +287,14 @@ async def test_bilresa(hass: HomeAssistant) -> None:
     assert BilresaReader().controls(hass) == []
 
 
+def test_button_names() -> None:
+    """The names from the device triggers, for people."""
+    assert controls._button_name("turn_on", ["turn_on", "left"]) == "On/off button"
+    assert controls._button_name("turn_on", ["turn_on", "turn_off"]) == "On button"
+    assert controls._button_name("button_3") == "Button 3"
+    assert controls._button_name("") == "Button"  # the TRADFRI shortcut button
+
+
 def test_bilresa_options() -> None:
     """Every kind of binding: colors, scenes in place of the press, double, triple, hold."""
     does = controls._bilresa_does
@@ -353,7 +370,10 @@ def deconz(hass: HomeAssistant):
     answers: list[Any] = [RULES]
 
     async def request(method: str, path: str) -> Any:
-        assert (method, path) == ("get", "/rules")
+        assert method == "get"
+        if path == "/groups":
+            return {"5": {}}
+        assert path == "/rules"
         if isinstance(answers[-1], Exception):
             raise answers[-1]
         return answers[-1]
@@ -363,7 +383,7 @@ def deconz(hass: HomeAssistant):
         answers=answers,
         api=NS(
             request=request,
-            groups={"5": NS(deconz_id="/groups/5")},
+            groups={"5": NS(deconz_id="/groups/5", resource_id="5", name="Living", lights=[])},
             lights=NS(lights={"1": NS(unique_id="00:aa-01")}),
             sensors={
                 "1": NS(name="Daylight", type="Daylight", resource_id="1"),
