@@ -159,7 +159,7 @@ test("the detail: members with state and protocol; edit and delete only for help
   const p = panel(undefined, { "light.a": ["on", { friendly_name: "Left" }], "light.b": ["off"] });
   p._sel = KITCHEN.id;
   let html = p._detailHtml();
-  assert.match(html, /Left<span class="sub">light\.a/);
+  assert.match(html, /data-action="light" data-id="light\.a">\s*<span class="m-name">Left</);
   assert.match(html, />On</);
   assert.match(html, />Unavailable</);
   assert.match(html, /data-action="edit"/);
@@ -336,10 +336,11 @@ test("the form for a suggestion starts filled in, and unchanged", () => {
 });
 
 const control = (name, targets, extra = {}) => ({
-  id: `c:${name}`, kind: "automation", name, targets, detail: "", trigger: "", certain: true, warning: null,
+  id: `c:${name}`, kind: "automation", name, does: Object.fromEntries(targets.map((t) => [t, [{ part: "", press: "", does: ["on"] }]])), triggers: [], buttons: [], certain: true, warning: null,
   entity_id: `automation.${name.toLowerCase()}`, edit_url: null, read_at: null, ...extra,
 });
 const ON = ["on"];
+const WHEEL = { name: "Wheel", part: "", press: "", remote: true };
 function controlled(controls, groups = [COUNTER, KITCHEN, helper("House", ["light.kitchen", "light.floor"])]) {
   const p = panel(groups, { "light.a": ON, "light.floor": ON, "light.desk": ON, "switch.p1": ON, "light.kitchen": ON, "switch.led": ON });
   p._data.controls = controls;
@@ -349,25 +350,25 @@ function controlled(controls, groups = [COUNTER, KITCHEN, helper("House", ["ligh
 
 test("a light: what controls it directly and through groups, also groups in groups", () => {
   const p = controlled([control("Own", ["light.a"]), control("Cook", ["light.kitchen"]), control("Leave", ["light.house"])]);
-  const { direct, through, count } = p._controlsOf("light.a");
+  const { direct, through, names: who } = p._controlsOf("light.a");
   assert.deepEqual(direct.map((c) => c.name), ["Own"]);
   assert.deepEqual(through.map((t) => [t.group.name, t.controls.map((c) => c.name)]), [["Counter", []], ["Kitchen", ["Cook"]], ["House", ["Leave"]]]);
-  assert.equal(count, 3);
+  assert.deepEqual(who, ["Own", "Cook", "Leave"]);
   p._selLight = "light.a";
   const html = p._lightHtml(p._lights());
-  assert.match(html, /Controlled directly[\s\S]*Own[\s\S]*data-action="show-group" data-id="helper:Kitchen"[\s\S]*Cook/);
+  assert.match(html, /Controlled by[\s\S]*Own[\s\S]*data-action="show-group" data-id="helper:Kitchen"[\s\S]*Cook/);
 });
 
 test("groups that contain each other do not hang the controls", () => {
   const p = controlled([control("X", ["light.two"])], [helper("One", ["light.two"]), helper("Two", ["light.one"])]);
-  assert.equal(p._controlsOf("light.one").count, 1);
+  assert.equal(p._controlsOf("light.one").names.length, 1);
 });
 
 test("the lights: no groups, no settings of a device unless something controls them, search by remote", () => {
-  const p = controlled([control("Hall", ["light.floor"], { trigger: "Wheel" })]);
+  const p = controlled([control("Hall", ["light.floor"], { triggers: [WHEEL] })]);
   const ids = () => p._lights().map((l) => l.entity_id);
   assert.deepEqual(ids(), ["light.desk", "light.a", "light.floor", "switch.p1"]);
-  assert.match(p._lightsHtml(p._lights()), /Controlled by 1[\s\S]*No control found/);
+  assert.match(p._lightsHtml(p._lights()), /Controlled by Hall<[\s\S]*No remote or automation found/);
   p._filter.search = "wheel";
   assert.deepEqual(ids(), ["light.floor"]);
   p._filter.search = "zzz";
@@ -378,18 +379,74 @@ test("the lights: no groups, no settings of a device unless something controls t
 test("a group's detail says what controls it, or that nothing was found", () => {
   const p = controlled([control("Cook", ["light.kitchen"]), control("Leave", ["light.house"])]);
   p._sel = KITCHEN.id;
-  assert.match(p._detailHtml(), /Controlled by<\/h3>[\s\S]*Cook[\s\S]*Through the group[\s\S]*House[\s\S]*Leave/);
+  assert.match(p._detailHtml(), /Controlled by<\/h3>[\s\S]*Cook[\s\S]*Together with[\s\S]*House[\s\S]*Leave/);
   p._sel = COUNTER.id;
-  assert.match(p._detailHtml(), /found nothing that controls this group/);
+  assert.match(p._detailHtml(), /No remote or automation found for this group/);
 });
 
-test("a control's row: kind, trigger, template, warning, date, and its link", () => {
+test("a control's row: what it does, trigger, template, date, and its link", () => {
   const p = panel();
-  const row = (extra) => p._controlRow(control("A<b>", [], extra));
-  assert.match(row({ trigger: "Wheel", certain: false }), /<button[^>]*more-info[\s\S]*A&lt;b&gt;[\s\S]*Automation · Triggered by Wheel · Selected by a template/);
-  assert.match(row({ kind: "bilresa", edit_url: "/ikea-bilresa", warning: "remote_missing" }), /<a [^>]*href="\/ikea-bilresa"[\s\S]*not in Home Assistant any more/);
-  assert.match(row({ kind: "deconz", entity_id: null, detail: "Button 1" }), /^<div[\s\S]*· Button 1<[\s\S]*deCONZ rule/);
+  const row = (extra) => p._controlRow(control("A<b>", ["light.a"], extra), "light.a");
+  assert.match(row({ triggers: [{ ...WHEEL, part: "Button 1", press: "hold" }], certain: false }), /<button[^>]*more-info[\s\S]*A&lt;b&gt;[\s\S]*>Turn on<\/span><span class="sub">Automation · Started by Wheel \(Button 1, hold\) · Can also control other lights</);
+  assert.match(row({ kind: "bilresa", edit_url: "/ikea-bilresa" }), /<a [^>]*href="\/ikea-bilresa"[\s\S]*>Turn on</);
+  assert.match(row({ kind: "deconz", entity_id: null }), /^<div/);
   assert.match(row({ kind: "zha", entity_id: null, read_at: "2026-12-28T12:00:00+00:00" }), /Works without Home Assistant · Read on [^<]*2026/);
+});
+
+test("what a remote does, in plain words: a line for each button", () => {
+  const p = panel();
+  const one = (...does) => p._does([{ part: "", press: "", does }]);
+  assert.deepEqual(one("toggle", "on", "off", "dim"), ["Toggle, turn on and off, dim up and down"]);
+  assert.deepEqual(one("off", "color"), ["Turn off, change color"]);
+  assert.deepEqual(one(), []);
+  assert.deepEqual(
+    p._does([
+      { part: "Button 1", press: "press", does: ["on"] },
+      { part: "Button 1", press: "hold", does: ["brighter"] },
+      { part: "Channel 3", press: "turn", does: ["white"] },
+      { part: "Channel 3", press: "double", does: ["next_scene"] },
+    ]),
+    ["Button 1 · Press: turn on · Hold: brighten", "Channel 3 · Turn: change color temperature · Double press: next scene"],
+  );
+});
+
+test("the remotes: every button with what it does, also automations and buttons with no use", () => {
+  const does = { "light.kitchen": [{ part: "Button 1", press: "press", does: ["toggle"] }, { part: "Button 1", press: "hold", does: ["dim"] }], "light.floor": [{ part: "Button 2", press: "press", does: ["off"] }] };
+  const remote = (id, name, extra) => ({ ...control(name, []), id, kind: "deconz", entity_id: null, does: {}, buttons: ["Button 1", "Button 2", "Button 3", "Button 4"], ...extra });
+  const start = (name, part, press) => ({ name, part, press, remote: true });
+  const p = controlled([
+    remote("r1", "Hall", { does }),
+    remote("r2", "Old", { does, warning: "remote_missing" }),
+    remote("r3", "Motion", { buttons: [], does: { "light.floor": [{ part: "", press: "", does: ["on"] }] } }),
+    control("Cook", ["light.desk"], { triggers: [start("Hall", "Button 3", "double"), start("Cube", "", ""), { ...start("Door", "", ""), remote: false }] }),
+  ]);
+  assert.deepEqual(p._remotes().map((x) => x.name), ["Cube", "Hall", "Old"]);
+  p._selRemote = "r1";
+  const html = p._remoteHtml(p._remotes());
+  assert.match(html, /<h3>Button 1<\/h3>[\s\S]*show-group" data-id="helper:Kitchen"[\s\S]*>Press: toggle · Hold: dim up and down<[\s\S]*<h3>Button 2<\/h3>[\s\S]*data-id="light.floor"[\s\S]*>Press: turn off</);
+  assert.match(html, /<h3>Button 3<\/h3>[\s\S]*Cook[\s\S]*Double press: starts this automation[\s\S]*<h3>Button 4<\/h3><p class="muted">No use found/);
+  assert.match(p._remotesHtml(p._remotes()), /Remotes<\/h2>[\s\S]*Hall[\s\S]*Old remotes<\/h2>[\s\S]*Old/);
+  p._filter.search = "cook";
+  assert.deepEqual(p._remotes().map((x) => x.name), ["Cube", "Hall"]);
+  assert.match(controlled([])._remotesHtml([]), /No remotes yet/);
+});
+
+test("remotes that are gone: not counted, folded away, shown on request", () => {
+  const gone = { kind: "bilresa", warning: "remote_missing" };
+  const p = controlled([control("Cook", ["light.kitchen"]), control("Lost", ["light.kitchen"], gone)]);
+  p._sel = KITCHEN.id;
+  assert.deepEqual(p._controlsOf("light.kitchen").names, ["Cook"]);
+  assert.match(p._detailHtml(), /Show 1 old remote</);
+  assert.doesNotMatch(p._detailHtml(), /Lost/);
+  p._oldToo = true;
+  assert.match(p._detailHtml(), /Hide 1 old remote<[\s\S]*Lost/);
+});
+
+test("many controls: two names and the number of the others", () => {
+  const p = panel();
+  assert.equal(p._controlledBy(["A", "B", "C"]), "Controlled by A, B, and C");
+  assert.equal(p._controlledBy(["Left, front", "B"]), "Controlled by Left, front and B");
+  assert.equal(p._controlledBy(["A", "B", "C", "D"]), "Controlled by A, B, and 2 more");
 });
 
 test("members open on the page: a light, a group; one that is not there, in the dialog", () => {
@@ -411,7 +468,7 @@ test("ZHA remotes: only with ZHA; reading shows the result or the error", async 
   const reading = p._readBindings();
   assert.match(p._zhaHtml(), /Press a button on the remote now/);
   await reading;
-  assert.match(p._zhaHtml(), /controls 2 entities by itself/);
+  assert.match(p._zhaHtml(), /controls 2 entities without Home Assistant/);
   answer = async () => { throw new Error("No answer."); };
   await p._readBindings();
   assert.match(p._zhaHtml(), /role="alert"[\s\S]*Could not read the bindings\. No answer\./);

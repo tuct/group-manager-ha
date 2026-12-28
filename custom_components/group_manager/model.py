@@ -65,9 +65,13 @@ class Control:
     id: str  # unique on the page
     kind: str  # automation, script, bilresa, deconz, z2m or zha
     name: str  # the automation, or the remote
-    targets: list[str]  # entity ids
-    detail: str = ""  # which part of the remote, for example "Button 1"
-    trigger: str = ""  # the devices that trigger an automation
+    # what each button does with each entity: {"light.a": [{"part": "Button 1", "press": "hold",
+    # "does": ["dim"]}]}; the words are in controls.py. No part and press: it is not known, or
+    # an automation
+    does: dict[str, list[dict[str, Any]]]
+    buttons: list[str] = field(default_factory=list)  # all buttons of a remote, also unused ones
+    # what starts an automation: {name, part, press, remote}
+    triggers: list[dict[str, Any]] = field(default_factory=list)
     certain: bool = True  # False: a template selects the targets when it runs
     warning: str | None = None
     entity_id: str | None = None  # the automation or script

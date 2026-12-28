@@ -7,7 +7,7 @@ Status on 2026-12-28. For the next person or session that works on this repo.
 - The branch is `main`. The first commit is `2e2daad` ("Group Manager 0.1.0: all light and switch groups on one page"). The commit "Redesign the Groups page" adds the new panel design.
 - The design is a private canvas: https://claude.ai/artifact/HGNNnKNfQr6GayJWrbMMuv. The panel is the reference where the two differ.
 - The public repo is https://github.com/tuct/group-manager-ha. There is no release yet.
-- It runs on the owner's Home Assistant 2026.12.3 since 2026-12-28 (commit `ec62747`, installed through the built-in marketplace): 18 groups, no errors. The controls ("Controlled by", `controls.py`) did not run there yet.
+- It runs on the owner's Home Assistant 2026.12.3 since 2026-12-28 (commit `ec62747`, installed through the built-in marketplace): 18 groups, no errors. The controls ("Controlled by", `controls.py`) run there since commit `bf2c56d`. Automations, scripts and BILRESA are correct. The version with one line for each button and the view **Remotes** did not run there yet.
 - The owner's setup: deCONZ (most Zigbee groups), IKEA Matter-over-Thread devices, Group helpers. ZHA and Zigbee2MQTT are supported but are not in their setup.
 
 ## What it does
@@ -59,8 +59,8 @@ The structure is copied from `room-climate-ha`: a plain web component with no bu
 
 | What | Command | Result on 2026-12-28 |
 |---|---|---|
-| Backend | `pytest -q -p no:cacheprovider` | 85 passed, HA 2026.10.4 |
-| Panel | `node --test tests/frontend_panel.mjs` | 35 passed |
+| Backend | `pytest -q -p no:cacheprovider` | 97 passed, HA 2026.10.4 |
+| Panel | `node --test tests/frontend_panel.mjs` | 39 passed |
 | Lint | `ruff check .` and `ruff format --check .` | clean |
 
 **On Windows:** HA does not support Windows. Use a Python 3.14.8 venv from uv and a POSIX shim on `PYTHONPATH`. The memory note `ha-tests-on-windows` has the details. The session's copies (`gm-venv`, `gm-shim` in the scratchpad) can be gone; build them again:
@@ -96,7 +96,8 @@ Run the full tests on 2026.12 when a newer plugin is on PyPI.
 - Suggestions: the analysis ran on the owner's live configurations on 2026-12-27 (read only) and found the two expected switch groups. The installed integration gives the same result. `raw_config` and `hass.data["automation"]` are core internals; check them after a core update.
 - Suggestions: a group helper for switches does not make them faster. It only makes the automations simpler.
 
-- Controls: the owner's deCONZ remotes are members of empty groups only, so group membership says nothing. The reader uses the rules (`/rules`). It is not known yet if the owner's gateway has rules for the remotes.
+- Controls: the owner's deCONZ remotes are members of empty groups only, so group membership says nothing. The reader uses the rules (`/rules`). The owner's gateway has many rules from Phoscon, but in commit `bf2c56d` the reader found the remote of none of them. The remotes exist and work, so the likely cause is that Phoscon names the sensors by their unique id. The reader accepts both now, but this is not confirmed on the gateway. To check it, use **Download diagnostics** (`diagnostics.py`): it has the conditions of each rule and the ids of the sensors.
+- Controls: `Control.does` has one entry for each button and press. The button names of a deCONZ remote come from `REMOTES` in the core file `deconz/device_trigger.py`. The numbers of the presses are in `_PRESS_CODES`.
 - Controls: deCONZ sends no event for rules. They are read at the start and each time a panel opens. The error text never has the address, because the address contains the API key.
 - Controls: a template target counts for every entity id and device id in its text. A target in a variable is not found.
 - Controls: none of the owner's Matter devices has the Binding cluster, so there is no reader for Matter bindings. Hue rooms are not a group source yet, so there is none for the Hue bridge.

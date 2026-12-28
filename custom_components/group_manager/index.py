@@ -89,7 +89,7 @@ class GroupIndex:
             except Exception as err:
                 _LOGGER.exception("Could not read what controls the lights: %s", reader.name)
                 errors.append({"source": reader.name, "error": str(err) or type(err).__name__})
-        controls.sort(key=lambda c: (c.name.casefold(), c.detail, c.id))
+        controls.sort(key=lambda c: (c.name.casefold(), c.id))
         return {
             "groups": [g.as_dict() for g in groups],
             "suggestions": suggestions,

@@ -15,15 +15,16 @@ and reported (index.py); the others still count.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 import json
 import logging
 import re
-from typing import Any, Protocol
+from typing import Any, ClassVar, Protocol
 
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.helpers.importlib import async_import_module
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.target import TargetSelection, async_extract_referenced_entity_ids
 from homeassistant.util import dt as dt_util
@@ -46,8 +47,36 @@ from .suggestions import (
 _LOGGER = logging.getLogger(__name__)
 
 WARNING_REMOTE_MISSING = "remote_missing"
+# deCONZ keeps the rules of a remote that was removed from it
+WARNING_SENSOR_MISSING = "sensor_missing"
+
+# What a control does, in the order the page shows it. brighter and darker go one way, dim
+# goes both ways; white is the color temperature.
+WORDS = (
+    "toggle",
+    "on",
+    "off",
+    "brighter",
+    "darker",
+    "dim",
+    "white",
+    "color",
+    "scene",
+    "next_scene",
+    "previous_scene",
+)
+# how a button is used; "" if that is not known
+PRESSES = ("", "turn", "press", "double", "triple", "hold")
 
 _ON_OFF = frozenset({"turn_on", "turn_off", "toggle"})
+# the actions of lights and switches, also the device actions
+_VERB_WORDS = {
+    "turn_on": "on",
+    "turn_off": "off",
+    "toggle": "toggle",
+    "brightness_increase": "brighter",
+    "brightness_decrease": "darker",
+}
 _TARGET_KEYS = ("entity_id", "device_id", "area_id", "floor_id", "label_id")
 _DEVICE_ID = re.compile(r"\b[0-9a-f]{32}\b")
 _ENTITY_ID = re.compile(rf"\b(?:{'|'.join(GROUP_DOMAINS)})\.[a-z0-9_]+\b")
@@ -61,6 +90,72 @@ class Reader(Protocol):
 
     def controls(self, hass: HomeAssistant) -> list[Control]:
         """What this reader knows now (in the event loop)."""
+
+
+class Does:
+    """Collects what a control does: words by entity, button and press."""
+
+    def __init__(self) -> None:
+        """Nothing yet."""
+        self._words: dict[str, dict[tuple[str, str], set[str]]] = {}
+
+    def add(self, target: str, words: Iterable[str], part: str = "", press: str = "") -> None:
+        """This button does this with this entity."""
+        by_button = self._words.setdefault(target, {})
+        if words := set(words):
+            by_button.setdefault((part, press), set()).update(words)
+
+    def result(self, buttons: Sequence[str] = ()) -> dict[str, list[dict[str, Any]]]:
+        """For Control.does, in the order of the buttons."""
+
+        def order(item: tuple[tuple[str, str], set[str]]) -> tuple[int, str, int]:
+            part, press = item[0]
+            position = buttons.index(part) if part in buttons else len(buttons)
+            return position, part, PRESSES.index(press)
+
+        return {
+            target: [
+                {"part": part, "press": press, "does": self._merged(words, press)}
+                for (part, press), words in sorted(by_button.items(), key=order)
+            ]
+            for target, by_button in sorted(self._words.items())
+        }
+
+    @staticmethod
+    def _merged(words: set[str], press: str) -> list[str]:
+        """One press that does both of a pair changes between them."""
+        if press and {"on", "off"} <= words:
+            words = words - {"on", "off"} | {"toggle"}
+        if {"brighter", "darker"} <= words:
+            words = words - {"brighter", "darker"} | {"dim"}
+        return [word for word in WORDS if word in words]
+
+
+# The names that Home Assistant's device triggers have for buttons and presses.
+_BUTTON_NAMES = {
+    "turn_on": "On button",
+    "turn_off": "Off button",
+    "dim_up": "Brighter button",
+    "dim_down": "Darker button",
+    "left": "Left button",
+    "right": "Right button",
+    "open": "Open button",
+    "close": "Close button",
+}
+_PRESS_TYPES = {
+    "short_press": "press",
+    "short_release": "press",
+    "long_press": "hold",
+    "double_press": "double",
+    "triple_press": "triple",
+}
+
+
+def _button_name(subtype: str, subtypes: Iterable[str] = ()) -> str:
+    """The name of a button for people; one button for on and off is the On/off button."""
+    if subtype == "turn_on" and (subtypes := set(subtypes)) and "turn_off" not in subtypes:
+        return "On/off button"
+    return _BUTTON_NAMES.get(subtype) or subtype.replace("_", " ").capitalize()
 
 
 # ---- automations and scripts ----
@@ -79,19 +174,23 @@ class AutomationReader:
         for entity_id, config, edit_url in loaded_configurations(hass):
             try:
                 fixed, selected = _targets(hass, actions_of(config), resolver)
-                trigger = _trigger(hass, config)
+                triggers = _triggers(hass, config)
             except Exception:
                 _LOGGER.exception("Could not read what %s controls", entity_id)
                 continue
-            for targets, certain in ((fixed, True), (selected - fixed, False)):
-                if targets:
+            for actions, certain in ((fixed, True), (selected, False)):
+                does = Does()
+                for target, words in actions.items():
+                    if certain or target not in fixed:
+                        does.add(target, words)
+                if targets := does.result():
                     found.append(
                         Control(
                             id=entity_id if certain else f"{entity_id}:template",
                             kind=entity_id.split(".", 1)[0],
                             name=entity_name(hass, entity_id),
-                            targets=sorted(targets),
-                            trigger=trigger,
+                            does=targets,
+                            triggers=triggers,
                             certain=certain,
                             entity_id=entity_id,
                             edit_url=edit_url,
@@ -117,10 +216,30 @@ def _steps(step: Any) -> Iterator[dict[str, Any]]:
         yield from _steps(step.get(key))
 
 
-def _targets(hass: HomeAssistant, actions: Any, resolver: Resolver) -> tuple[set[str], set[str]]:
-    """The lights and switches these actions name, and the ones named in templates."""
-    fixed: set[str] = set()
-    selected: set[str] = set()
+def _words(verb: str, data: Any) -> set[str]:
+    """What an action does with its lights."""
+    words = {_VERB_WORDS[verb]} if verb in _VERB_WORDS else set()
+    if verb == "turn_on" and isinstance(data, dict):
+        keys = " ".join(data)
+        found = {
+            word
+            for word, pattern in (
+                ("dim", "brightness"),
+                ("white", "color_temp|kelvin"),
+                ("color", "rgb|hs_color|xy_color|color_name|effect"),
+            )
+            if re.search(pattern, keys)
+        }
+        return found or words
+    return words
+
+
+def _targets(
+    hass: HomeAssistant, actions: Any, resolver: Resolver
+) -> tuple[dict[str, set[str]], dict[str, set[str]]]:
+    """What these actions do with the entities they name, and with the ones in templates."""
+    fixed: dict[str, set[str]] = {}
+    selected: dict[str, set[str]] = {}
     for step in _steps(actions):
         name = step.get("action") or step.get("service")
         if isinstance(name, str):
@@ -132,16 +251,20 @@ def _targets(hass: HomeAssistant, actions: Any, resolver: Resolver) -> tuple[set
             else:
                 continue
             places = [step, step.get("target"), step.get("data")]
+            words = _words(verb, step.get("data"))
         elif step.get("domain") in GROUP_DOMAINS:
             # a device action: the device is where the entity is, not a target of its own
             domains = (step["domain"],)
             places = [{"entity_id": step.get("entity_id")}]
+            words = _words(str(step.get("type")), step)
         else:
             continue
         for place in places:
             in_fixed, in_template = _place(hass, place, resolver, domains)
-            fixed |= {e for e in in_fixed if e.split(".", 1)[0] in domains}
-            selected |= {e for e in in_template if e.split(".", 1)[0] in domains}
+            for entities, result in ((in_fixed, fixed), (in_template, selected)):
+                for entity_id in entities:
+                    if entity_id.split(".", 1)[0] in domains:
+                        result.setdefault(entity_id, set()).update(words)
     return fixed, selected
 
 
@@ -188,40 +311,45 @@ def _in_template(text: str, resolver: Resolver) -> set[str]:
     return found
 
 
-def _trigger(hass: HomeAssistant, config: dict[str, Any]) -> str:
-    """The names of the devices whose buttons or states trigger an automation."""
+def _triggers(hass: HomeAssistant, config: dict[str, Any]) -> list[dict[str, Any]]:
+    """The devices whose buttons or states start an automation, with the button if it is known."""
     devices = dr.async_get(hass)
     entities = er.async_get(hass)
-    names: dict[str, None] = {}  # a set that keeps the order
+    found: list[dict[str, Any]] = []
+
+    def add(name: str, *, remote: bool, part: str = "", press: str = "") -> None:
+        item = {"name": name, "part": part, "press": press, "remote": remote}
+        if item not in found:
+            found.append(item)
+
     for trigger in as_list(config.get("triggers", config.get("trigger"))):
         if not isinstance(trigger, dict) or trigger.get("enabled", True) is not True:
             continue
+        kind, subtype = str(trigger.get("type", "")), trigger.get("subtype")
+        device_id = trigger.get("device_id")
+        if isinstance(device_id, str) and (device := devices.async_get(device_id)):
+            press = _PRESS_TYPES.get(kind.removeprefix("remote_button_"), "")
+            part = _button_name(subtype) if isinstance(subtype, str) else ""
+            add(device_name(device), remote=bool(part), part=part, press=press)
         data = trigger.get("event_data")
-        ids = [trigger.get("device_id"), data.get("device_id") if isinstance(data, dict) else None]
+        device_id = data.get("device_id") if isinstance(data, dict) else None
+        if isinstance(device_id, str) and (device := devices.async_get(device_id)):
+            add(device_name(device), remote=True)
         for entity_id in _EVENT_ENTITY_ID.findall(json.dumps(trigger, default=str)):
             if (entry := entities.async_get(entity_id)) is None:
                 continue
-            if entry.device_id:
-                ids.append(entry.device_id)
-            else:
-                names[entity_name(hass, entity_id)] = None
-        for device_id in ids:
-            if isinstance(device_id, str) and (device := devices.async_get(device_id)):
-                names[device_name(device)] = None
-    return ", ".join(names)
+            device = devices.async_get(entry.device_id) if entry.device_id else None
+            name = device_name(device) if device else entity_name(hass, entity_id)
+            add(name, remote=device is not None)
+    return found
 
 
 # ---- IKEA BILRESA ----
 
 BILRESA_DOMAIN = "ikea_bilresa"
 _MATTER_DOMAIN = "matter"
-_BILRESA_TARGETS = (
-    "target",
-    "click_target",
-    "double_press_target",
-    "triple_press_target",
-    "hold_target",
-)
+_BILRESA_MODES = {"brightness": "dim", "color_temp": "white", "color": "color"}
+_BILRESA_RAMPS = {"up": "brighter", "down": "darker"}
 _MATTER_NODE = re.compile(r"^deviceid_[0-9A-F]{16}-([0-9A-F]{16})-")
 
 
@@ -232,43 +360,77 @@ class BilresaReader:
 
     @callback
     def controls(self, hass: HomeAssistant) -> list[Control]:
-        """One control per binding that has a light or a switch."""
+        """One control per remote that has a light or a switch."""
         remotes = _matter_nodes(hass)
         registry = er.async_get(hass)
-        found = []
+        found: dict[str, tuple[str, str | None, Does, set[str]]] = {}
         for entry in hass.config_entries.async_loaded_entries(BILRESA_DOMAIN):
             for subentry in entry.subentries.values():
                 if subentry.subentry_type != "binding":
                     continue
                 data = subentry.data
-                targets = {
-                    target
-                    for key in _BILRESA_TARGETS
-                    if isinstance(target := data.get(key), str)
-                    and target.split(".", 1)[0] in GROUP_DOMAINS
-                    and (registry.async_get(target) or hass.states.get(target))
-                }
-                if not targets:
-                    continue
-                if endpoint := data.get("endpoint"):
-                    detail = f"Button {endpoint}"
-                else:
-                    detail = f"Channel {data.get('channel')}"
-                remote = remotes.get(str(data.get("node_id"))) if remotes else None
-                found.append(
-                    Control(
-                        id=f"bilresa:{subentry.subentry_id}",
-                        kind="bilresa",
-                        # the title has the remote's name and the button
-                        name=device_name(remote) if remote else subentry.title,
-                        targets=sorted(targets),
-                        detail=detail if remote else "",
+                node = str(data.get("node_id"))
+                endpoint = data.get("endpoint")
+                part = f"Button {endpoint}" if endpoint else f"Channel {data.get('channel')}"
+                for target, press, word in _bilresa_does(data):
+                    if target.split(".", 1)[0] not in GROUP_DOMAINS or not (
+                        registry.async_get(target) or hass.states.get(target)
+                    ):
+                        continue
+                    if node not in found:
+                        remote = remotes.get(node)
+                        # the title is "<remote> · CH 1"
+                        name = device_name(remote) if remote else subentry.title.split(" · ")[0]
                         # with no Matter device at all, Matter itself is not ready
-                        warning=WARNING_REMOTE_MISSING if remotes and not remote else None,
-                        edit_url=f"/{BILRESA_DOMAIN.replace('_', '-')}",
-                    )
-                )
-        return found
+                        missing = WARNING_REMOTE_MISSING if remotes and not remote else None
+                        found[node] = (name, missing, Does(), set())
+                    found[node][2].add(target, [word], part, press)
+                    found[node][3].add(part)
+        return [
+            Control(
+                id=f"bilresa:{node}",
+                kind="bilresa",
+                name=name,
+                does=does.result(),
+                buttons=_bilresa_buttons(parts),
+                warning=missing,
+                edit_url="/ikea-bilresa",
+            )
+            for node, (name, missing, does, parts) in found.items()
+        ]
+
+
+def _bilresa_buttons(used: set[str]) -> list[str]:
+    """The scroll wheel has three channels, the dual button two buttons."""
+    if any(part.startswith("Channel") for part in used):
+        return ["Channel 1", "Channel 2", "Channel 3"]
+    return ["Button 1", "Button 2"]
+
+
+def _bilresa_does(data: Mapping[str, Any]) -> list[tuple[str, str, str]]:
+    """What a channel or button does: (target, press, word)."""
+    found: list[tuple[str, str, str]] = []
+
+    def add(target: Any, press: str, word: str | None) -> None:
+        if isinstance(target, str) and word:
+            found.append((target, press, word))
+
+    target = data.get("target")
+    if "mode" in data:
+        add(target, "turn", _BILRESA_MODES.get(data["mode"]))
+    if data.get("scenes"):  # a press goes to the next scene, in place of the click action
+        add(target, "press", "next_scene")
+    elif (click := data.get("click_action", "toggle")) in ("on", "off", "toggle"):
+        add(data.get("click_target") or target, "press", click)
+    add(data.get("double_press_target"), "double", "toggle")
+    add(data.get("triple_press_target"), "triple", "toggle")
+    hold = data.get("hold_action", "toggle")
+    if hold == "ramp":
+        ramp = _BILRESA_RAMPS.get(data.get("ramp_direction", ""), "dim")
+        add(data.get("hold_target") or target, "hold", ramp)
+    elif hold == "toggle":
+        add(data.get("hold_target"), "hold", "toggle")
+    return found
 
 
 @callback
@@ -288,11 +450,14 @@ def _matter_nodes(hass: HomeAssistant) -> dict[str, dr.DeviceEntry]:
 
 # ---- deCONZ rules ----
 
+_DEVICE_TRIGGERS = "homeassistant.components.deconz.device_trigger"
 _DECONZ_TIMEOUT = 10  # seconds
-_SENSOR = re.compile(r"^/sensors/([^/]+)/state/(\w+)$")
+_SENSOR = re.compile(r"^/sensors/([^/]+)/(?:state|config)/(\w+)$")
 _ACTED_ON = re.compile(r"^/(groups|lights)/([^/]+)(?:/|$)")
 # the states that a press or a turn changes; the other conditions of the rule only limit it
 _PRESSED = frozenset({"buttonevent", "gesture", "angle", "expectedrotation"})
+# the last digit of a button event: 2001 is button 2, held; 3 is the end of that
+_PRESS_CODES = {0: "press", 1: "hold", 2: "press", 4: "double", 5: "triple"}
 
 
 class DeconzReader:
@@ -304,10 +469,17 @@ class DeconzReader:
         """Nothing is read yet."""
         self._rules: dict[str, dict[str, Any]] = {}  # by bridge id
         self._error: Exception | None = None
+        # the button names of each remote: {model: {(press type, button): {"event": code}}}
+        self._models: dict[str, dict[tuple[str, str], dict[str, int]]] = {}
 
     async def async_refresh(self, hass: HomeAssistant) -> bool:
         """Ask each gateway for its rules; True if something is different."""
         before = (self._rules, repr(self._error))
+        if not self._models and loaded_hubs(hass):
+            try:
+                self._models = (await async_import_module(hass, _DEVICE_TRIGGERS)).REMOTES
+            except (ImportError, AttributeError):
+                _LOGGER.debug("No button names from the deCONZ integration")
         rules: dict[str, dict[str, Any]] = {}
         error: Exception | None = None
         for hub in loaded_hubs(hass):
@@ -325,38 +497,95 @@ class DeconzReader:
         return before != (rules, repr(error))
 
     @callback
+    def diagnostics(self, hass: HomeAssistant) -> list[dict[str, Any]]:
+        """The rules without what they send, and the ids of the sensors that deCONZ has."""
+        return [
+            {
+                "sensors": sorted(hub.api.sensors.keys()),
+                "rules": {
+                    rule_id: {
+                        "name": rule.get("name"),
+                        "status": rule.get("status"),
+                        "conditions": [
+                            [c.get("address"), c.get("operator"), c.get("value")]
+                            for c in rule.get("conditions") or []
+                        ],
+                        "actions": [a.get("address") for a in rule.get("actions") or []],
+                    }
+                    for rule_id, rule in self._rules.get(hub.bridgeid, {}).items()
+                    if isinstance(rule, dict)
+                },
+            }
+            for hub in loaded_hubs(hass)
+        ]
+
+    @callback
     def controls(self, hass: HomeAssistant) -> list[Control]:
-        """One control per remote and target, with the buttons."""
+        """One control per remote, also with no rules; the rules with no remote are one control."""
         if self._error is not None and not self._rules:
             raise self._error
         registry = er.async_get(hass)
-        found: dict[str, Control] = {}
-        buttons: dict[str, set[int]] = {}
+        found: list[Control] = []
         for hub in loaded_hubs(hass):
-            for rule_id, rule in self._rules.get(hub.bridgeid, {}).items():
+            rules = self._rules.get(hub.bridgeid)
+            if rules is None:  # not read yet
+                continue
+            does: dict[str, Does] = {
+                sensor_id: Does()
+                for sensor_id, sensor in hub.api.sensors.items()
+                if getattr(sensor, "type", "") == "ZHASwitch"
+            }
+            for rule in rules.values():
                 if not isinstance(rule, dict) or rule.get("status", "enabled") != "enabled":
                     continue
-                targets = _rule_targets(registry, hub, rule)
-                sensors = _rule_sensors(hub, rule)
-                if not sensors:  # a schedule
-                    sensors = {"": (str(rule.get("name") or f"Rule {rule_id}"), set())}
-                for sensor, (name, pressed) in sensors.items():
-                    for target in targets:
-                        key = f"deconz:{hub.bridgeid}:{sensor or f'rule{rule_id}'}:{target}"
-                        found.setdefault(key, Control(key, "deconz", name, [target]))
-                        buttons.setdefault(key, set()).update(pressed)
-        for key, pressed in buttons.items():
-            if pressed:
-                word = "Button" if len(pressed) == 1 else "Buttons"
-                found[key].detail = f"{word} {', '.join(map(str, sorted(pressed)))}"
-        return list(found.values())
+                for target, words in _rule_does(registry, hub, rule).items():
+                    for sensor_id, event in _rule_sensors(hub, rule).items():
+                        part, press = self._button(hub, sensor_id, event)
+                        does.setdefault(sensor_id, Does()).add(target, words, part, press)
+            for sensor_id, collected in does.items():
+                sensor = hub.api.sensors.get(sensor_id)
+                buttons = self._buttons(sensor)
+                name = str(sensor.name) if sensor else "Old remote"
+                found.append(
+                    Control(
+                        id=f"deconz:{hub.bridgeid}:{sensor_id}",
+                        kind="deconz",
+                        name=name if sensor_id else "Automation in deCONZ",
+                        does=collected.result(buttons),
+                        buttons=buttons,
+                        warning=WARNING_SENSOR_MISSING if sensor_id and not sensor else None,
+                    )
+                )
+        return found
+
+    def _model(self, sensor: Any) -> dict[int, str]:
+        """The names of a remote's buttons, by number."""
+        triggers = self._models.get(str(getattr(sensor, "model_id", "")), {})
+        subtypes = {subtype for _, subtype in triggers}
+        return {
+            trigger["event"] // 1000: _button_name(subtype, subtypes)
+            for (_, subtype), trigger in triggers.items()
+            if trigger.get("event", 0) >= 1000
+        }
+
+    def _buttons(self, sensor: Any) -> list[str]:
+        return [name for _, name in sorted(self._model(sensor).items())]
+
+    def _button(self, hub: Any, sensor_id: str, event: int) -> tuple[str, str]:
+        """The name of the button of an event, and how it is pressed."""
+        if event < 1000:
+            return "", ""
+        number, code = divmod(event, 1000)
+        names = self._model(hub.api.sensors.get(sensor_id))
+        return names.get(number, f"Button {number}"), _PRESS_CODES.get(code, "")
 
 
-def _rule_targets(registry: er.EntityRegistry, hub: Any, rule: dict[str, Any]) -> set[str]:
-    """The entities of the groups and lights a rule changes."""
-    targets = set()
+def _rule_does(registry: er.EntityRegistry, hub: Any, rule: dict[str, Any]) -> dict[str, set[str]]:
+    """What a rule does with the entities of its groups and lights."""
+    does: dict[str, set[str]] = {}
     for action in rule.get("actions") or []:
-        if not (match := _ACTED_ON.match(str(action.get("address", "")))):
+        address = str(action.get("address", ""))
+        if not (match := _ACTED_ON.match(address)):
             continue
         if match[1] == "groups":
             group = hub.api.groups.get(match[2])
@@ -365,32 +594,72 @@ def _rule_targets(registry: er.EntityRegistry, hub: Any, rule: dict[str, Any]) -
             light = hub.api.lights.lights.get(match[2])
             entity_id = light_entity(registry, light) if light else None
         if entity_id:
-            targets.add(entity_id)
-    return targets
+            if "/scenes/" in address:
+                words = {_SCENES.get(address.split("/")[4], "scene")}
+            else:
+                words = _body_words(action.get("body"))
+            does.setdefault(entity_id, set()).update(words)
+    return does
 
 
-def _rule_sensors(hub: Any, rule: dict[str, Any]) -> dict[str, tuple[str, set[int]]]:
-    """The remotes (or motion sensors) that start a rule: their name and buttons, by id."""
-    pressed: dict[str, set[int]] = {}
-    others: dict[str, set[int]] = {}
+_SCENES = {"next": "next_scene", "prev": "previous_scene"}
+_FULL = 250  # deCONZ's brightness is 0 to 255; a button that is held goes to one end
+_LOW = 10
+
+
+def _body_words(body: Any) -> set[str]:
+    """What a deCONZ command does."""
+    if not isinstance(body, dict):
+        return set()
+    words = set()
+    if body.get("toggle"):
+        words.add("toggle")
+    if isinstance(body.get("on"), bool):
+        words.add("on" if body["on"] else "off")
+    if step := body.get("bri_inc"):  # 0 stops
+        words.add("brighter" if step > 0 else "darker")
+    if isinstance(level := body.get("bri"), int):
+        words.add("brighter" if level >= _FULL else "darker" if level <= _LOW else "dim")
+    if body.get("ct") or body.get("ct_inc"):
+        words.add("white")
+    if any(key in body for key in ("hue", "sat", "xy", "effect")):
+        words.add("color")
+    return words
+
+
+def _rule_sensors(hub: Any, rule: dict[str, Any]) -> dict[str, int]:
+    """The remotes (or motion sensors) that start a rule, by id, with the button event.
+
+    The id is empty for a rule that no remote or sensor starts, such as a schedule.
+    """
+    pressed: dict[str, int] = {}
+    others: dict[str, int] = {}
     for condition in rule.get("conditions") or []:
         if not (match := _SENSOR.match(str(condition.get("address", "")))):
             continue
-        sensor_id, state = match[1], match[2]
-        if state not in _PRESSED:
-            if state != "lastupdated":
-                others.setdefault(sensor_id, set())
-            continue
-        numbers = pressed.setdefault(sensor_id, set())
-        value = str(condition.get("value", ""))
-        if state == "buttonevent" and value.isdigit() and int(value) >= 1000:
-            numbers.add(int(value) // 1000)  # 2001 is button 2, held
-    result = {}
-    for sensor_id, numbers in (pressed or others).items():
-        sensor = hub.api.sensors.get(sensor_id)
-        if sensor is not None and getattr(sensor, "type", "") != "Daylight":
-            result[sensor_id] = (str(sensor.name), numbers)
-    return result
+        sensor = _deconz_sensor(hub, match[1])
+        sensor_id = match[1] if sensor is None else str(sensor.resource_id)
+        if match[2] in _PRESSED:
+            value = str(condition.get("value", ""))
+            pressed[sensor_id] = int(value) if value.isdigit() else 0
+        elif match[2] != "lastupdated" and getattr(sensor, "type", "") != "Daylight":
+            others[sensor_id] = 0
+    return pressed or others or {"": 0}
+
+
+def _deconz_sensor(hub: Any, sensor_id: str) -> Any:
+    """The sensor with this id; deCONZ also accepts a sensor's unique id as its id."""
+    if (sensor := hub.api.sensors.get(sensor_id)) is not None or ":" not in sensor_id:
+        return sensor
+    wanted = sensor_id.lower()
+    return next(
+        (
+            s
+            for s in hub.api.sensors.values()
+            if str(getattr(s, "unique_id", None) or "").lower().startswith(wanted)
+        ),
+        None,
+    )
 
 
 # ---- Zigbee bindings: Zigbee2MQTT and ZHA ----
@@ -402,7 +671,12 @@ class Z2mReader:
     name = "controls_z2m"
 
     # the clusters that control a light or switch; the others only report
-    _CLUSTERS = frozenset({"genOnOff", "genLevelCtrl", "lightingColorCtrl", "genScenes"})
+    _CLUSTERS: ClassVar = {
+        "genOnOff": ("on", "off"),
+        "genLevelCtrl": ("dim",),
+        "lightingColorCtrl": ("color",),
+        "genScenes": ("scene",),
+    }
 
     def __init__(self, source: Z2mSource) -> None:
         """The source follows the topic."""
@@ -413,23 +687,24 @@ class Z2mReader:
         """One control per device that is bound to a group, light or switch."""
         found = []
         for device in self._source.bound:
-            targets: set[str] = set()
+            does = Does()
             for binding in device["bindings"]:
                 target = binding.get("target") or {}
-                if binding.get("cluster") not in self._CLUSTERS:
+                if (words := self._CLUSTERS.get(binding.get("cluster"))) is None:
                     continue
                 if target.get("type") == "group":
                     key = f"{GROUP_ID_PREFIX}{target.get('id')}"
                 else:  # the coordinator has no lights or switches, so it adds none
                     key = f"{Z2M_ID_PREFIX}{target.get('ieee_address')}"
-                targets.update(_device_targets(hass, identifiers={(MQTT_DOMAIN, key)}))
-            if targets:
+                for entity_id in _device_targets(hass, identifiers={(MQTT_DOMAIN, key)}):
+                    does.add(entity_id, words)
+            if result := does.result():
                 found.append(
                     Control(
                         id=f"z2m:{device['ieee_address']}",
                         kind="z2m",
                         name=device["name"],
-                        targets=sorted(targets),
+                        does=result,
                     )
                 )
         return found
@@ -471,8 +746,12 @@ class ZhaReader:
 
     name = "controls_zha"
 
-    # on/off, level, color, scenes
-    _CLUSTERS = frozenset({0x0006, 0x0008, 0x0300, 0x0005})
+    _CLUSTERS: ClassVar = {
+        0x0006: ("on", "off"),
+        0x0008: ("dim",),
+        0x0300: ("color",),
+        0x0005: ("scene",),
+    }
 
     def __init__(
         self,
@@ -482,7 +761,8 @@ class ZhaReader:
         """The device proxy comes from ZHA; the tests hand in their own."""
         self._device_proxy = device_proxy
         self._store: Store[dict[str, Any]] = Store(hass, _STORAGE_VERSION, f"{DOMAIN}.zha_bindings")
-        # by the remote's address: {read_at, groups: [id], devices: [address]}
+        # by the remote's address: {read_at, groups: [[cluster, id]],
+        # devices: [[cluster, address]]}
         self._read: dict[str, dict[str, Any]] = {}
 
     async def async_load(self) -> None:
@@ -500,20 +780,20 @@ class ZhaReader:
         except (KeyError, ValueError, StopIteration) as err:
             raise ReadError("not_found", "ZHA does not have this device.") from err
         table = await self._table(zdo)
-        groups: set[int] = set()
-        devices: set[str] = set()
+        groups: set[tuple[int, int]] = set()
+        devices: set[tuple[int, str]] = set()
         for binding in table:
-            if int(binding.ClusterId) not in self._CLUSTERS:
+            if (cluster := int(binding.ClusterId)) not in self._CLUSTERS:
                 continue
             target = binding.DstAddress
             if int(target.addrmode) == _ADDRESS_GROUP:
-                groups.add(int(target.nwk))
+                groups.add((cluster, int(target.nwk)))
             else:
-                devices.add(str(target.ieee))
+                devices.add((cluster, str(target.ieee)))
         self._read[ieee] = {
             "read_at": dt_util.utcnow().isoformat(),
-            "groups": sorted(groups),
-            "devices": sorted(devices),
+            "groups": [list(g) for g in sorted(groups)],
+            "devices": [list(d) for d in sorted(devices)],
         }
         await self._store.async_save(self._read)
         return len(self._found(hass, self._read[ieee]))
@@ -551,28 +831,29 @@ class ZhaReader:
         found = []
         for ieee, read in self._read.items():
             devices = registry.async_get_devices(connections={(ZIGBEE_CONNECTION, ieee)})
-            if devices and (targets := self._found(hass, read)):
+            if devices and (does := self._found(hass, read)):
                 found.append(
                     Control(
                         id=f"zha:{ieee}",
                         kind="zha",
                         name=device_name(devices[0]),
-                        targets=sorted(targets),
+                        does=does,
                         read_at=read["read_at"],
                     )
                 )
         return found
 
-    @staticmethod
     @callback
-    def _found(hass: HomeAssistant, read: dict[str, Any]) -> set[str]:
-        """The lights, switches and groups of the addresses in a table."""
-        targets: set[str] = set()
-        for ieee in read["devices"]:  # the coordinator has no lights or switches
-            targets.update(_device_targets(hass, connections={(ZIGBEE_CONNECTION, ieee)}))
-        for group_id in read["groups"]:
-            targets.update(_zha_group(hass, group_id))
-        return targets
+    def _found(self, hass: HomeAssistant, read: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
+        """What a remote does with the lights, switches and groups in its table."""
+        does = Does()
+        for cluster, ieee in read["devices"]:  # the coordinator has no lights or switches
+            for entity_id in _device_targets(hass, connections={(ZIGBEE_CONNECTION, ieee)}):
+                does.add(entity_id, self._CLUSTERS[cluster])
+        for cluster, group_id in read["groups"]:
+            for entity_id in _zha_group(hass, group_id):
+                does.add(entity_id, self._CLUSTERS[cluster])
+        return does.result()
 
 
 @callback

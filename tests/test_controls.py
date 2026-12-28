@@ -18,6 +18,7 @@ from custom_components.group_manager.controls import (
     Z2mReader,
     ZhaReader,
 )
+from custom_components.group_manager.diagnostics import async_get_config_entry_diagnostics
 from custom_components.group_manager.index import GroupIndex
 from custom_components.group_manager.sources.z2m import GROUP_ID_PREFIX, Z2mSource
 from homeassistant.config_entries import ConfigEntryState, ConfigSubentryData
@@ -30,6 +31,17 @@ from homeassistant.helpers import (
 from homeassistant.setup import async_setup_component
 
 from .conftest import add_device, add_entity, setup_group_manager
+
+
+def did(control: Any) -> dict[str, str]:
+    """What a control does, short: {"light.a": "Button 1 press: toggle; Button 1 hold: dim"}."""
+    return {
+        target: "; ".join(
+            ": ".join(filter(None, (f"{p['part']} {p['press']}".strip(), " ".join(p["does"]))))
+            for p in parts
+        )
+        for target, parts in control.does.items()
+    }
 
 
 async def automation(hass: HomeAssistant, actions: Any) -> list[Any]:
@@ -72,7 +84,12 @@ async def test_automation_branches(hass: HomeAssistant) -> None:
         ],
     )
     assert len(found) == 1
-    assert found[0].targets == ["light.a", "light.b", "light.c", "switch.a"]
+    assert did(found[0]) == {
+        "light.a": "on",
+        "light.b": "on",
+        "light.c": "on",
+        "switch.a": "toggle",
+    }
     assert (found[0].kind, found[0].name, found[0].certain) == ("automation", "Evening", True)
     assert found[0].edit_url == "/config/automation/edit/1"
 
@@ -91,7 +108,7 @@ async def test_automation_area_and_all(hass: HomeAssistant) -> None:
             {"action": "switch.turn_off", "target": {"entity_id": "all"}},
         ],
     )
-    assert found[0].targets == ["light.hall", "switch.one"]
+    assert did(found[0]) == {"light.hall": "on", "switch.one": "off"}
 
 
 async def test_automation_template(hass: HomeAssistant) -> None:
@@ -109,10 +126,26 @@ async def test_automation_template(hass: HomeAssistant) -> None:
             light_on(entity_id="light.sink"),
         ],
     )
-    assert [(c.certain, c.targets) for c in found] == [
+    assert [(c.certain, list(c.does)) for c in found] == [
         (True, ["light.sink"]),
         (False, ["light.counter", "light.table"]),
     ]
+
+
+async def test_automation_words(hass: HomeAssistant) -> None:
+    """Dimming and colors have their own words; on and off together is a toggle for one button."""
+    for name in ("a", "b", "c"):
+        add_entity(hass, "x", f"light.{name}")
+    found = await automation(
+        hass,
+        [
+            {**light_on(entity_id="light.a"), "data": {"brightness_pct": "{{ x }}"}},
+            {**light_on(entity_id="light.b"), "data": {"rgb_color": [1, 2, 3], "transition": 1}},
+            {**light_on(entity_id="light.b"), "action": "light.turn_off"},
+            {**light_on(entity_id="light.c"), "data": {"color_temp_kelvin": 3000}},
+        ],
+    )
+    assert did(found[0]) == {"light.a": "dim", "light.b": "off color", "light.c": "white"}
 
 
 async def test_automation_trigger(hass: HomeAssistant) -> None:
@@ -131,7 +164,25 @@ async def test_automation_trigger(hass: HomeAssistant) -> None:
             {"trigger": "event", "event_type": "panel_pressed"},
         ]
     }
-    assert controls._trigger(hass, config) == "Wheel, Remote"
+    config["triggers"].append(
+        {
+            "trigger": "device",
+            "device_id": remote.id,
+            "type": "remote_button_long_press",
+            "subtype": "turn_off",
+        }
+    )
+    config["triggers"].append({"trigger": "device", "device_id": wheel.id, "type": "opened"})
+
+    def item(name: str, part: str = "", press: str = "", remote: bool = True) -> dict[str, Any]:
+        return {"name": name, "part": part, "press": press, "remote": remote}
+
+    assert controls._triggers(hass, config) == [
+        item("Wheel"),
+        item("Remote"),
+        item("Remote", "Off button", "hold"),
+        item("Wheel", remote=False),
+    ]
 
 
 async def test_scripts(hass: HomeAssistant) -> None:
@@ -149,7 +200,7 @@ async def test_scripts(hass: HomeAssistant) -> None:
     )
     await hass.async_block_till_done()
     found = AutomationReader().controls(hass)
-    assert [(c.kind, c.entity_id, c.targets) for c in found] == [
+    assert [(c.kind, c.entity_id, list(c.does)) for c in found] == [
         ("script", "script.alarm", ["light.a"])
     ]
 
@@ -182,13 +233,24 @@ async def test_bilresa(hass: HomeAssistant) -> None:
         domain="ikea_bilresa",
         state=ConfigEntryState.LOADED,
         subentries_data=[
-            binding("Wheel · CH 1", node_id="36", channel="1", target="light.a"),
+            binding(
+                "Wheel · CH 1",
+                node_id="36",
+                channel="1",
+                target="light.a",
+                mode="brightness",
+                click_action="toggle",
+                hold_action="toggle",
+            ),
             binding(
                 "Wheel · BTN 2",
                 node_id="36",
                 endpoint="2",
+                click_action="on",
                 click_target="light.a",
+                hold_action="ramp",
                 hold_target="light.b",
+                ramp_direction="up",
             ),
             binding("Old wheel · CH 1", node_id="6", channel="1", target="light.b"),
             binding("Wheel · CH 2", node_id="36", channel="2", target="media_player.tv"),
@@ -201,12 +263,40 @@ async def test_bilresa(hass: HomeAssistant) -> None:
     entry.add_to_hass(hass)
     found = BilresaReader().controls(hass)
     entry.mock_state(hass, ConfigEntryState.NOT_LOADED)
-    assert [(c.name, c.detail, c.targets, c.warning) for c in found] == [
-        ("Hall wheel", "Channel 1", ["light.a"], None),
-        ("Hall wheel", "Button 2", ["light.a", "light.b"], None),
-        ("Old wheel · CH 1", "", ["light.b"], "remote_missing"),
+    assert [(c.name, did(c), c.warning) for c in found] == [
+        (
+            "Hall wheel",
+            {
+                "light.a": "Button 2 press: on; Channel 1 turn: dim; Channel 1 press: toggle",
+                "light.b": "Button 2 hold: brighter",
+            },
+            None,
+        ),
+        ("Old wheel", {"light.b": "Channel 1 press: toggle"}, "remote_missing"),
     ]
+    assert found[1].buttons == ["Channel 1", "Channel 2", "Channel 3"]
     assert BilresaReader().controls(hass) == []
+
+
+def test_bilresa_options() -> None:
+    """Every kind of binding: colors, scenes in place of the press, double, triple, hold."""
+    does = controls._bilresa_does
+    wheel = {"channel": "1", "target": "light.a"}
+    assert does({**wheel, "mode": "color_temp", "click_action": "none"}) == [
+        ("light.a", "turn", "white")
+    ]
+    assert does({**wheel, "mode": "color", "scenes": ["scene.x"], "click_action": "toggle"}) == [
+        ("light.a", "turn", "color"),
+        ("light.a", "press", "next_scene"),
+    ]
+    button = {"endpoint": "1", "click_action": "off", "click_target": "light.a"}
+    more = {"double_press_target": "light.b", "triple_press_target": "light.c"}
+    assert does({**button, **more, "hold_action": "ramp", "hold_target": "light.d"}) == [
+        ("light.a", "press", "off"),
+        ("light.b", "double", "toggle"),
+        ("light.c", "triple", "toggle"),
+        ("light.d", "hold", "dim"),
+    ]
 
 
 # ---- deCONZ ----
@@ -221,15 +311,25 @@ def press(sensor: str, value: int) -> list[dict[str, Any]]:
     ]
 
 
-def act(address: str) -> list[dict[str, Any]]:
+def act(address: str, **body: Any) -> list[dict[str, Any]]:
     """One action of a rule."""
-    return [{"address": address, "method": "PUT", "body": {"on": True}}]
+    return [{"address": address, "method": "PUT", "body": body or {"on": True}}]
+
+
+GROUP_5 = "/groups/5/action"
 
 
 RULES = {
-    "1": {"status": "enabled", "conditions": press("7", 1002), "actions": act("/groups/5/action")},
-    "2": {"status": "enabled", "conditions": press("7", 2001), "actions": act("/groups/5/action")},
-    "3": {"status": "enabled", "conditions": press("7", 3002), "actions": act("/lights/1/state")},
+    # button 1 toggles with two rules, button 2 dims up, button 3 switches a light off
+    "1": {"status": "enabled", "conditions": press("7", 1002), "actions": act(GROUP_5, on=True)},
+    "11": {"status": "enabled", "conditions": press("7", 1002), "actions": act(GROUP_5, on=False)},
+    "2": {"status": "enabled", "conditions": press("7", 2001), "actions": act(GROUP_5, bri_inc=9)},
+    "12": {"status": "enabled", "conditions": press("7", 2003), "actions": act(GROUP_5, bri_inc=0)},
+    "3": {
+        "status": "enabled",
+        "conditions": press("7", 3002),
+        "actions": act("/lights/1/state", on=False),
+    },
     "4": {"status": "disabled", "conditions": press("8", 1002), "actions": act("/lights/1/state")},
     "5": {
         "conditions": [{"address": "/sensors/8/state/presence", "operator": "eq", "value": "true"}],
@@ -237,6 +337,12 @@ RULES = {
     },
     "6": {"name": "Night", "conditions": [], "actions": act("/lights/1/state")},
     "7": {"conditions": press("7", 4002), "actions": act("/groups/99/action")},
+    "8": {"conditions": press("44", 1002), "actions": act("/lights/1/state")},
+    "9": {"conditions": press("44", 2002), "actions": act("/lights/1/state")},
+    "10": {
+        "conditions": press("00:11:22:FF-01-1000", 1002),
+        "actions": act("/groups/5/action"),
+    },
 }
 
 
@@ -260,9 +366,16 @@ def deconz(hass: HomeAssistant):
             groups={"5": NS(deconz_id="/groups/5")},
             lights=NS(lights={"1": NS(unique_id="00:aa-01")}),
             sensors={
-                "1": NS(name="Daylight", type="Daylight"),
-                "7": NS(name="Hall remote", type="ZHASwitch"),
-                "8": NS(name="Hall motion", type="ZHAPresence"),
+                "1": NS(name="Daylight", type="Daylight", resource_id="1"),
+                "7": NS(name="Hall remote", type="ZHASwitch", resource_id="7", model_id="REMOTE"),
+                "10": NS(name="Unused remote", type="ZHASwitch", resource_id="10"),
+                "8": NS(name="Hall motion", type="ZHAPresence", resource_id="8"),
+                "9": NS(
+                    name="Desk remote",
+                    type="ZHASwitch",
+                    unique_id="00:11:22:ff-01-1000",
+                    resource_id="9",
+                ),
             },
         ),
     )
@@ -276,17 +389,70 @@ def deconz(hass: HomeAssistant):
 
 
 async def test_deconz_rules(hass: HomeAssistant, deconz: Any) -> None:
-    """Remotes with their buttons, a motion sensor and a schedule; no disabled rule."""
+    """Remotes by id or unique id, a removed one, a motion sensor and a schedule."""
     reader = DeconzReader()
     assert reader.controls(hass) == []
     assert await reader.async_refresh(hass) is True
     assert await reader.async_refresh(hass) is False
-    assert sorted((c.name, c.detail, c.targets) for c in reader.controls(hass)) == [
-        ("Hall motion", "", ["light.living"]),
-        ("Hall remote", "Button 3", ["light.sofa"]),
-        ("Hall remote", "Buttons 1, 2", ["light.living"]),
-        ("Night", "", ["light.sofa"]),
+    # the names that the deCONZ integration has for the buttons of this model
+    reader._models = {
+        "REMOTE": {
+            ("remote_button_short_press", "turn_on"): {"event": 1002},
+            ("remote_button_long_press", "dim_up"): {"event": 2001},
+            ("remote_button_short_press", "left"): {"event": 3002},
+            ("remote_button_short_press", "right"): {"event": 4002},
+        }
+    }
+    found = {c.name: c for c in reader.controls(hass)}
+    assert {name: did(c) for name, c in found.items()} == {
+        "Hall remote": {
+            "light.living": "On/off button press: toggle; Brighter button hold: brighter",
+            "light.sofa": "Left button press: off",
+        },
+        "Desk remote": {"light.living": "Button 1 press: on"},
+        "Hall motion": {"light.living": "scene"},
+        "Automation in deCONZ": {"light.sofa": "on"},
+        "Old remote": {"light.sofa": "Button 1 press: on; Button 2 press: on"},
+        "Unused remote": {},
+    }
+    assert found["Hall remote"].buttons == [
+        "On/off button",
+        "Brighter button",
+        "Left button",
+        "Right button",
     ]
+    assert [c.name for c in reader.controls(hass) if c.warning] == ["Old remote"]
+
+
+@pytest.mark.parametrize(
+    ("body", "words"),
+    [
+        ({"bri": 254, "transitiontime": 40}, {"brighter"}),
+        ({"bri": 2, "transitiontime": 40}, {"darker"}),
+        ({"on": True, "bri": 100}, {"on", "dim"}),
+        ({"bri_inc": -56}, {"darker"}),
+        ({"ct_inc": 20}, {"white"}),
+        ({"xy": [0.1, 0.2]}, {"color"}),
+        ({"toggle": True}, {"toggle"}),
+        ({"stop": True}, set()),
+        (None, set()),
+    ],
+)
+def test_deconz_words(body: Any, words: set[str]) -> None:
+    """What a deCONZ command does."""
+    assert controls._body_words(body) == words
+
+
+async def test_diagnostics(hass: HomeAssistant, deconz: Any) -> None:
+    """The page's data and the rules, without what the rules send."""
+    entry = await setup_group_manager(hass)
+    data = await async_get_config_entry_diagnostics(hass, entry)
+    assert len(data["snapshot"]["controls"]) == 6
+    (gateway,) = data["readers"]["controls_deconz"]
+    assert gateway["sensors"] == ["1", "10", "7", "8", "9"]
+    assert gateway["rules"]["1"]["conditions"][0] == ["/sensors/7/state/buttonevent", "eq", "1002"]
+    assert gateway["rules"]["1"]["actions"] == ["/groups/5/action"]
+    json.dumps(data)
 
 
 async def test_deconz_no_answer(
@@ -306,7 +472,7 @@ async def test_deconz_no_answer(
     await reader.async_refresh(hass)
     deconz.answers.append(OSError())
     await reader.async_refresh(hass)
-    assert len(reader.controls(hass)) == 4
+    assert len(reader.controls(hass)) == 6
 
 
 # ---- Zigbee2MQTT ----
@@ -348,7 +514,9 @@ async def test_z2m_bindings(hass: HomeAssistant) -> None:
         )
     )
     found = Z2mReader(source).controls(hass)
-    assert [(c.name, c.targets) for c in found] == [("Remote", ["light.hall", "light.lamp"])]
+    assert [(c.name, did(c)) for c in found] == [
+        ("Remote", {"light.hall": "on off", "light.lamp": "dim"})
+    ]
     source.update_devices("no json")
     source.update_devices("{}")
     assert len(Z2mReader(source).controls(hass)) == 1
@@ -414,7 +582,9 @@ async def test_zha_read(
     again = ZhaReader(hass, proxy)
     await again.async_load()
     found = again.controls(hass)
-    assert [(c.name, c.targets) for c in found] == [("Remote", ["light.hall", "light.lamp"])]
+    assert [(c.name, did(c)) for c in found] == [
+        ("Remote", {"light.hall": "on off", "light.lamp": "dim"})
+    ]
     assert found[0].read_at
 
 

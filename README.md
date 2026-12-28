@@ -53,10 +53,10 @@ For each group, the page shows:
 - The kind and the number of commands, for example **Software · 4 commands**.
 - The source and the protocols of the members.
 - The members, with their state and protocol. Select a member to see what controls it.
-- **Controlled by**: the automations, scripts and remotes that control the group.
+- **Controlled by**: the automations, scripts and remotes that control the group. For a remote, it shows what each button does.
 - **Can be hybrid** or **Can be native**, when the group can need fewer commands.
 
-The view **Lights** shows the same for each light and switch that is not a group.
+The view **Lights** shows the same for each light and switch that is not a group. The view **Remotes** shows each remote with its buttons.
 
 The page also suggests new groups for lights and switches that your automations switch together.
 
@@ -153,13 +153,30 @@ Group Manager ignores these actions:
 
 ### Find what controls a light
 
-1. Select **Lights**. The list shows the lights and switches, with the number of things that control each one.
+1. Select **Lights**. The list shows the lights and switches, with the names of the things that control each one.
 2. Select a light.
-3. Read **Controlled directly**. It shows the automations, scripts and remotes that control the light itself.
-4. Read **Through the group …**. It shows the automations, scripts and remotes that control a group with this light in it.
-5. To change a control, select it. Home Assistant opens the automation, the script or the IKEA BILRESA page.
+3. Read **Controlled by**. It shows the automations, scripts and remotes that control the light itself.
+4. Read **Together with …**. It shows the automations, scripts and remotes that control a group with this light in it.
+5. To change a control, select it. Home Assistant opens the automation, the script or the IKEA BILRESA page. For a remote in deCONZ, use Phoscon.
 
-To find the lights of a remote, type the name of the remote in the search field.
+For a remote, each line shows one button and its actions. An example is "Button 1 · Press: turn on · Hold: brighten".
+
+### Find what a remote does
+
+1. Select **Remotes**.
+2. Select a remote.
+3. Read the list below each button. It shows the lights, groups and automations of the button.
+
+**No use found** means that Group Manager did not find an action for this button. An automation can still use the button in a way that Group Manager cannot read.
+
+These are the actions that Group Manager can show for a button:
+
+| Remote | How you use the button | Actions |
+|---|---|---|
+| IKEA BILRESA | Turn, press, double press, triple press, hold | Toggle, turn on, turn off, brighten, dim, change color temperature, change color, next scene |
+| deCONZ | Press, double press, triple press, hold | The same actions, and also previous scene and activate scene |
+
+Group Manager gets the button names of a deCONZ remote from the deCONZ integration. If the integration does not know the model, the names are "Button 1", "Button 2" and so on.
 
 | Control | What Group Manager reads |
 |---|---|
@@ -173,8 +190,8 @@ Group Manager only shows the controls. It does not change them.
 
 These texts can show with a control:
 
-- **Selected by a template**: the automation selects its targets when it runs. Group Manager shows all lights and switches that the template names.
-- **This remote is not in Home Assistant any more**: the binding stays from a remote that you removed. You can delete the binding in the IKEA BILRESA integration.
+- **Can also control other lights**: the automation selects its targets when it runs. Group Manager shows all lights and switches that the template names.
+- **Show old remotes**: these are remotes that you removed, but their settings are still there. You can delete the settings in the IKEA BILRESA integration or in deCONZ.
 - **Works without Home Assistant**: the remote sends its commands directly to the lights.
 
 Group Manager does not find these controls:
@@ -187,7 +204,7 @@ Group Manager does not find these controls:
 
 ZHA does not know which lights a remote controls directly. Group Manager must ask the remote. A remote with a battery answers only when it is awake.
 
-1. Select **Lights**.
+1. Select **Remotes**.
 2. Go to **ZHA remotes** below the list.
 3. Select the remote.
 4. Select **Read bindings**.
