@@ -114,10 +114,16 @@ const COLS = [
   { col: "light", tab: "Lights and switches", title: "Lights and switches", empty: "No lights or switches yet. Add one to Home Assistant.", none: "No lights or switches." },
 ];
 const NO_AREA = "No area";
+const UNAVAILABLE = "Unavailable"; // the last section of the lights and switches
+// an icon with a line through it; the wide line below makes a gap
+const crossedOut = (path) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"></path><path class="gap" d="M3 3L21 21"></path><path class="slash" d="M3 3L21 21"></path></svg>`;
 const GONE = '<p class="muted">This is not in Home Assistant any more.</p>';
 
 // what a selection does is kept in this browser
 const ONLY_KEY = "group-manager-only-connected";
+
+// our part of the state of a browser history entry; Home Assistant keeps its own part
+const HISTORY = "groupManager";
 
 // what an error in the data is about, when it is not about the groups of a source
 const PARTS = {
@@ -189,8 +195,10 @@ class GroupManagerPanel extends HTMLElement {
     } catch {} // no storage: highlight only
     this._listScroll = 0; // where the lists were before the selection
     this._page = null; // the open page, {kind: "group", "light", "control" or "suggestion", id}; none: the start page
-    this._trail = []; // the pages before it, for Back
-    this._scroll = 0; // where the start page was
+    this._entry = null; // the browser history entry that shows: _view(), and steps, index and top (refer to _go)
+    this._startTop = null; // where to scroll when the data is there, after a return from another page
+    this._form = null; // how the open form was opened, {id} of a group or {start}
+    this._onPop = (e) => this._popped(e.state?.[HISTORY]);
     this._oldToo = false; // also show the remotes that are gone
     this._othersToo = false; // also show the lights and switches with no group and no control
     this._zha = { device: "", reading: false, result: null }; // the remote to ask for its bindings
@@ -221,6 +229,8 @@ class GroupManagerPanel extends HTMLElement {
 
   connectedCallback() {
     window.addEventListener("beforeunload", this._beforeUnload);
+    window.addEventListener("popstate", this._onPop);
+    this._enter();
     if (this._hass && !this._unsub && !this._subscribing) this._subscribe();
     this._render();
     this._watchBoard();
@@ -230,6 +240,7 @@ class GroupManagerPanel extends HTMLElement {
     this._sizes?.disconnect();
     this._sizes = null;
     window.removeEventListener("beforeunload", this._beforeUnload);
+    window.removeEventListener("popstate", this._onPop);
     if (this._unsub) {
       this._unsub.then((unsub) => unsub()).catch(() => {});
       this._unsub = null;
@@ -247,6 +258,8 @@ class GroupManagerPanel extends HTMLElement {
           this._busy = false;
           if (this._pending && data.groups.some((g) => g.id === this._pending)) this._pending = null;
           this._render();
+          if (this._startTop !== null) window.scrollTo(0, this._startTop);
+          this._startTop = null;
         },
         { type: "group_manager/groups" },
       );
@@ -394,6 +407,18 @@ class GroupManagerPanel extends HTMLElement {
     return network ? `matter_${network}` : "matter";
   }
 
+  // Out of reach: all entities of the device, for example its battery, are unavailable.
+  _isUnavailable(deviceId) {
+    const entities = this._hass?.entities || {};
+    if (this._deviceSource !== entities) {
+      this._deviceSource = entities;
+      this._deviceEntities = new Map();
+      for (const [id, e] of Object.entries(entities)) if (e.device_id) this._deviceEntities.set(e.device_id, [...(this._deviceEntities.get(e.device_id) || []), id]);
+    }
+    const states = (this._deviceEntities.get(deviceId) || []).map((id) => this._state(id)?.state).filter(Boolean);
+    return states.length > 0 && states.every((state) => state === "unavailable");
+  }
+
   _remoteConnection({ kind, device_id: deviceId }) {
     if (["deconz", "zha", "z2m"].includes(kind)) return "zigbee";
     if (kind === "bilresa") return this._matter(deviceId);
@@ -406,10 +431,11 @@ class GroupManagerPanel extends HTMLElement {
     const remotes = this._remotes().map((x) => {
       const connection = this._remoteConnection(x);
       return {
-        col: "control", key: x.id, name: x.name, what: "Remote", icon: "remote", section: "Remotes", old: !!x.warning, connections: connection ? [connection] : [],
+        col: "control", key: x.id, name: x.name, what: "Remote", icon: "remote", section: "Remotes", old: !!x.warning, gone: !x.warning && this._isUnavailable(x.device_id), connections: connection ? [connection] : [],
         targets: x.uses.filter((u) => u.target).map((u) => u.target), starts: x.uses.filter((u) => u.control).map((u) => u.control.entity_id), byDevice: CONTROLS[x.kind]?.byDevice, remote: x,
       };
     });
+    remotes.sort((a, b) => a.gone - b.gone); // the others stay by name
     const others = new Map();
     for (const c of this._data?.controls || []) {
       if (this._hasButtons(c)) continue;
@@ -429,7 +455,7 @@ class GroupManagerPanel extends HTMLElement {
 
   // Everything on the start page, and the connections between them. dev: the devices do it, not Home Assistant.
   _map() {
-    const byArea = (a, b) => (a.section === NO_AREA) - (b.section === NO_AREA) || a.section.localeCompare(b.section) || a.name.localeCompare(b.name);
+    const byArea = (a, b) => (a.section === UNAVAILABLE) - (b.section === UNAVAILABLE) || (a.section === NO_AREA) - (b.section === NO_AREA) || a.section.localeCompare(b.section) || a.name.localeCompare(b.name);
     const controls = this._controlNodes();
     const groups = (this._data?.groups || [])
       .map((g) => {
@@ -442,9 +468,10 @@ class GroupManagerPanel extends HTMLElement {
       })
       .sort(byArea);
     const lights = this._lights()
+      .map((l) => ({ ...l, gone: this._state(l.entity_id).state === "unavailable" }))
       .map((l) => ({
-        col: "light", key: l.entity_id, name: l.name, what: l.entity_id.startsWith("switch.") ? "Switch" : "Light", icon: l.entity_id.startsWith("switch.") ? "switch" : "light", section: l.area || NO_AREA,
-        connections: [this._connection(l.entity_id)], count: 0, groups: l.controls.through.length, gone: this._state(l.entity_id).state === "unavailable",
+        col: "light", key: l.entity_id, name: l.name, what: l.entity_id.startsWith("switch.") ? "Switch" : "Light", icon: l.entity_id.startsWith("switch.") ? "switch" : "light", section: l.gone ? UNAVAILABLE : l.area || NO_AREA, words: l.area,
+        connections: [this._connection(l.entity_id)], count: 0, groups: l.controls.through.length, gone: l.gone,
       }))
       .sort(byArea);
     const all = new Map([...controls, ...groups, ...lights].map((n) => [n.key, n]));
@@ -469,6 +496,8 @@ class GroupManagerPanel extends HTMLElement {
       for (const x of seen) for (const e of edges) if (e.a === x) seen.add(e.b);
       for (const key of seen) if (all.get(key).col !== "control") all.get(key).count++;
     }
+    // in each area, the groups that nothing controls are last
+    groups.sort((a, b) => (a.section === b.section && !a.count - !b.count) || byArea(a, b));
     return { controls, groups, lights, all, edges };
   }
 
@@ -916,21 +945,22 @@ class GroupManagerPanel extends HTMLElement {
 
   _cardHtml(n, path, how) {
     const mark = !path ? "" : n.key === this._sel ? " sel" : path.near.has(n.key) ? " near" : " dim";
+    const what = n.gone ? `${n.what}, unavailable` : n.what;
     const controls = n.count ? plural(n.count, "control") : "No controls";
     let line;
     if (how) line = how.map((text) => `<span class="sub">${esc(text)}</span>`).join("");
     else {
       const words =
         n.col === "control"
-          ? this._usedFor(n)
+          ? [n.gone && "Unavailable", this._usedFor(n)].filter(Boolean).join(" · ")
           : n.col === "group"
-            ? `${this._counted(n.leaves)} · ${controls}`
+            ? this._counted(n.leaves) + (n.count ? ` · ${controls}` : "")
             : [n.what === "Switch" && "Switch", n.gone && "Unavailable", n.groups ? plural(n.groups, "group") : "No groups", controls].filter(Boolean).join(" · ");
       line = `<span class="sub">${n.kind ? `<span class="kind ${n.kind}">${KINDS[n.kind].label}</span>` : ""}<span>${esc(words)}</span></span>`;
     }
     return `<div class="item${mark}" data-key="${esc(n.key)}"><button data-action="pick" data-id="${esc(n.key)}" aria-pressed="${n.key === this._sel}">
-      <span class="what" role="img" aria-label="${esc(n.what)}" title="${esc(n.what)}">${icon(ICONS[n.icon])}</span>
-      <span class="text"><span class="name">${esc(n.name)}</span>${line}${n.faster && !how ? `<span class="tip">${icon(ICONS.info)}Can be faster</span>` : ""}</span>
+      <span class="what${n.gone ? " gone" : ""}" role="img" aria-label="${esc(what)}" title="${esc(what)}">${n.gone ? crossedOut(ICONS[n.icon]) : icon(ICONS[n.icon])}</span>
+      <span class="text"><span class="name">${esc(n.name)}</span>${line}${n.faster && !how ? `<span class="tip">${icon(ICONS.info)}Can be faster</span>` : ""}${n.col === "group" && !n.count && !how ? `<span class="tip unused">${crossedOut(ICONS.remote)}No remote or automation</span>` : ""}</span>
       <span class="conns">${n.connections.map((c) => this._connectionHtml(c)).join("")}</span></button></div>`;
   }
 
@@ -1083,6 +1113,7 @@ class GroupManagerPanel extends HTMLElement {
     const where = { bilresa: "IKEA BILRESA", deconz: "deCONZ (Phoscon)", z2m: "Zigbee2MQTT", zha: "ZHA" }[x.kind];
     return `${this._head(x.name, meta)}
       ${x.warning ? alertBox("warning", "", "This remote is gone, but its settings are still there. You can delete them.") : box}
+      ${node.gone ? alertBox("warning", "This remote is unavailable", "Home Assistant cannot reach it. Press a button on the remote. If it stays unavailable, replace the battery.") : ""}
       ${x.buttons.size ? "" : '<p class="muted">Group Manager found nothing that this remote controls.</p>'}
       <div class="two">${[...x.buttons]
         .map(([button, uses]) => `<div><h3>${esc(button || (x.buttons.size > 1 ? "Other" : "Controls"))}</h3>${uses.length ? uses.map(row).join("") : '<p class="muted">No use found.</p>'}</div>`)
@@ -1469,21 +1500,22 @@ class GroupManagerPanel extends HTMLElement {
         // a new tab or window stays the browser's
         if (e.ctrlKey || e.metaKey || e.shiftKey) break;
         e.preventDefault();
+        this._keepTop();
         history.pushState(null, "", target.getAttribute("href"));
         window.dispatchEvent(new CustomEvent("location-changed"));
         break;
       case "tab":
-        this._tab = target.dataset.value;
+        this._go(() => (this._tab = target.dataset.value));
         this._renderLive();
         break;
       case "pick":
-        this._select(this._sel === id ? null : id);
+        this._go(() => this._select(this._sel === id ? null : id));
         break;
       case "only":
-        this._setOnly(target.dataset.value === "true");
+        this._go(() => this._setOnly(target.dataset.value === "true"));
         break;
       case "clear":
-        this._select(null);
+        this._go(() => this._select(null));
         this.shadowRoot.querySelector(".search")?.focus({ preventScroll: true });
         break;
       case "open":
@@ -1493,11 +1525,11 @@ class GroupManagerPanel extends HTMLElement {
         this._guard(() => this._back());
         break;
       case "old-too":
-        this._oldToo = !this._oldToo;
+        this._go(() => (this._oldToo = !this._oldToo));
         this._renderLive();
         break;
       case "others-too":
-        this._othersToo = !this._othersToo;
+        this._go(() => (this._othersToo = !this._othersToo));
         this._renderLive();
         break;
       case "read-bindings":
@@ -1514,7 +1546,7 @@ class GroupManagerPanel extends HTMLElement {
         break;
       }
       case "dismissed-too":
-        this._dismissedToo = !this._dismissedToo;
+        this._go(() => (this._dismissedToo = !this._dismissedToo));
         this._renderLive();
         break;
       case "new":
@@ -1557,6 +1589,94 @@ class GroupManagerPanel extends HTMLElement {
   }
 
   // ---- moving between the pages ----
+  // Each step is an entry in the browser history, so the back button of the browser, the
+  // mouse and the phone go one step back.
+
+  // what an entry must know to show the same again
+  _view() {
+    return { page: this._page, sel: this._sel, tab: this._tab, only: this._only, old: this._oldToo, others: this._othersToo, dismissed: this._dismissedToo, form: this._draft ? this._form : null };
+  }
+
+  // the page, form or selection of an entry: Back in the toolbar goes out of it in one go
+  _place({ page, form, sel }) {
+    return JSON.stringify([page, form, !page && !form && !!sel]);
+  }
+
+  // the page opens, new or again: use the entry of the browser, or fill in a new one
+  _enter() {
+    const entry = history.state?.[HISTORY];
+    if (this._entry && entry?.index === this._entry.index) return; // it was only hidden
+    if (entry && !this._draft) {
+      this._show({ ...entry, form: null }); // a form does not come back with its content
+      this._startTop = entry.top || 0;
+    } else this._entry = { ...this._view(), steps: 0, index: 0 };
+    history.replaceState({ ...history.state, [HISTORY]: this._entry }, "");
+  }
+
+  // One step: change() changes what shows. steps: how many entries Back in the toolbar goes back.
+  _go(change, replace = false) {
+    const from = this._entry;
+    this._keepTop();
+    change();
+    const view = this._view();
+    if (JSON.stringify(view) === JSON.stringify(Object.fromEntries(Object.keys(view).map((k) => [k, from[k]])))) return;
+    if (replace) {
+      this._entry = { ...view, steps: from.steps, index: from.index };
+      history.replaceState({ ...history.state, [HISTORY]: this._entry }, "");
+      return;
+    }
+    const inside = this._place(view) === this._place(from);
+    this._entry = { ...view, steps: !inside ? 1 : from.steps && from.steps + 1, index: from.index + 1 };
+    history.pushState({ [HISTORY]: this._entry }, "");
+  }
+
+  _keepTop() {
+    history.replaceState({ ...history.state, [HISTORY]: { ...this._entry, top: window.scrollY } }, "");
+  }
+
+  // the browser went to another entry, back or forward
+  _popped(to) {
+    if (!to || to.index === this._entry.index) return; // a dialog of Home Assistant, or our own return
+    const away = to.index - this._entry.index;
+    const cancel = this.shadowRoot.querySelector('dialog [value="no"]');
+    if (cancel || this._dirty()) {
+      history.go(-away); // stay here
+      if (cancel) cancel.click();
+      else
+        this._guard(() => {
+          this._draft = null;
+          history.go(away);
+        });
+      return;
+    }
+    if (this._isGone(to.page)) {
+      if (away > 0) history.go(-away);
+      else if (to.steps) {
+        this._entry = to;
+        history.go(-to.steps);
+      } else this._show({ ...to, page: null, form: null });
+      return;
+    }
+    const same = this._place(to) === this._place(this._entry);
+    this._show(to);
+    this._moved(to.top || 0, !same);
+    // the browser scrolls after this event, to where it was when the next page was already open
+    globalThis.requestAnimationFrame?.(() => this._entry === to && window.scrollTo(0, to.top || 0));
+  }
+
+  // a page of something that was deleted since then
+  _isGone(page) {
+    if (!page || !this._data) return false;
+    if (page.kind === "group") return page.id !== this._pending && !this._groupById(page.id);
+    return page.kind === "suggestion" && !this._suggestion(page.id);
+  }
+
+  _show(entry) {
+    this._entry = entry;
+    Object.assign(this, { _page: entry.page, _sel: entry.sel, _tab: entry.tab, _only: entry.only, _oldToo: entry.old, _othersToo: entry.others, _dismissedToo: entry.dismissed, _draft: null });
+    const group = entry.form?.id && this._groupById(entry.form.id);
+    if (entry.form && (group || !entry.form.id)) this._openForm(group, entry.form.start);
+  }
 
   _select(key) {
     if (!this._sel) this._listScroll = window.scrollY;
@@ -1578,38 +1698,30 @@ class GroupManagerPanel extends HTMLElement {
 
   // open the page of an item; Back returns to the page before it
   _visit(kind, id) {
-    if (!this._page && !this._draft) this._scroll = window.scrollY;
-    this._trail.push(this._page);
-    this._page = { kind, id };
-    this._draft = null;
-    this._moved(0);
+    this._go(() => {
+      this._page = { kind, id };
+      this._draft = null;
+      this._moved(0);
+    });
   }
 
-  // out of the form, or to the page before
+  // out of the form, the page, or on a phone the selection
   _back() {
-    if (this._draft) this._draft = null;
-    else if (this._page) {
-      do this._page = this._trail.pop() || null;
-      while (this._page?.kind === "group" && !this._groupById(this._page.id)); // deleted since then
-    } else {
-      this._sel = null;
-      this._scroll = this._listScroll;
-    }
-    this._moved(this._page ? 0 : this._scroll);
-  }
-
-  _home() {
-    this._page = null;
-    this._trail = [];
     this._draft = null;
-    this._moved(this._scroll);
+    if (this._entry.steps) history.go(-this._entry.steps);
+    else
+      this._go(() => {
+        this._page = null;
+        this._sel = null;
+        this._moved(0);
+      });
   }
 
-  _moved(top) {
+  _moved(top, focus = true) {
     this._renderEditor();
     this._renderLive();
     window.scrollTo(0, top);
-    this.shadowRoot.querySelector(".title")?.focus({ preventScroll: true });
+    if (focus) this.shadowRoot.querySelector(this._draft ? '[data-form="name"]' : ".title")?.focus({ preventScroll: true });
   }
 
   _content(d) {
@@ -1628,6 +1740,14 @@ class GroupManagerPanel extends HTMLElement {
 
   // a group to change, or none for a new one, which can start with some content
   _edit(group, start = {}) {
+    this._go(() => {
+      this._openForm(group, start);
+      this._moved(0);
+    });
+  }
+
+  _openForm(group, start = {}) {
+    this._form = group ? { id: group.id } : { start };
     const entities = group ? group.members.map((m) => m.entity_id) : start.entities || [];
     this._draft = {
       mode: group ? "edit" : "create",
@@ -1642,11 +1762,6 @@ class GroupManagerPanel extends HTMLElement {
       search: "",
     };
     this._draft.saved = this._content(this._draft);
-    if (!this._page) this._scroll = window.scrollY;
-    this._renderLive();
-    this._renderEditor();
-    window.scrollTo(0, 0);
-    this.shadowRoot.querySelector('[data-form="name"]')?.focus();
   }
 
   _saveMessage(d) {
@@ -1674,15 +1789,18 @@ class GroupManagerPanel extends HTMLElement {
       this._toast("Successfully saved");
       // the form can be closed, or another one opened, while the save ran
       if (this._draft !== d) return;
-      this._draft = null;
-      if (d.mode === "create") {
-        const id = `helper:${result?.entry_id}`;
-        if (!this._groupById(id)) this._pending = id;
-        // Back does not go to the suggestion, because the group is there now
-        if (!this._page) this._trail.push(null);
-        this._page = { kind: "group", id };
+      if (d.mode === "edit") {
+        this._back();
+        return;
       }
-      this._moved(0);
+      const id = `helper:${result?.entry_id}`;
+      if (!this._groupById(id)) this._pending = id;
+      // in place of the form: Back does not go to the form again
+      this._go(() => {
+        this._draft = null;
+        this._page = { kind: "group", id };
+        this._moved(0);
+      }, true);
     } catch (err) {
       d.saving = false;
       d.error = err?.message || String(err);
@@ -1736,15 +1854,14 @@ class GroupManagerPanel extends HTMLElement {
           return false;
         });
     if (!(await send(dismissed))) return;
-    if (dismissed) this._back();
+    if (dismissed && this._page?.id === s.id) this._back();
     this._toast(dismissed ? "Suggestion dismissed" : "Suggestion restored", () => send(!dismissed));
   }
 
   async _delete(group) {
     try {
       await this._hass.connection.sendMessagePromise({ type: "group_manager/helper/delete", entry_id: group.entry_id });
-      this._sel = null;
-      this._home();
+      if (this._page?.id === group.id) this._back();
       this._toast("Successfully deleted");
     } catch (err) {
       this._toast(`Could not delete ${group.name}: ${err?.message || err}`);
@@ -1842,6 +1959,10 @@ h3.section { margin: ${sp(4)} ${sp(1)} ${sp(2)}; font-size: ${fs("m")}; color: v
 .item.dim > button:hover, .item.dim > button:focus-visible { opacity: 1; }
 .item.dim .sub { color: inherit; }
 .item .what { display: flex; color: var(--gm-link); }
+.tip.unused, .tip.unused svg { color: var(--secondary-text-color); }
+.item .what.gone { color: var(--secondary-text-color); }
+.gap, .slash { fill: none; stroke: var(--gm-card); stroke-width: 6; }
+.slash { stroke: currentColor; stroke-width: 2; }
 .item .text { flex: 1; min-width: 0; }
 .item .sub { display: flex; flex-wrap: wrap; align-items: center; gap: ${sp(1)} ${sp(2)}; margin-top: 2px; }
 .item.sel .native, .item.sel .software { background: var(--gm-card); }

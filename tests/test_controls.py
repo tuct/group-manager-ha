@@ -444,6 +444,11 @@ async def test_deconz_rules(hass: HomeAssistant, deconz: Any) -> None:
     assert [c.name for c in reader.controls(hass) if c.warning] == ["Old remote"]
     # deCONZ numbers remotes and groups separately: remote 7 is not group 7
     assert found["Hall remote"].id == "deconz:BRIDGE:sensor:7"
+    # the device tells if the remote is available
+    _, device = add_device(hass, "deconz", "Desk", identifiers={("deconz", "00:11:22:ff")})
+    found = {c.name: c for c in reader.controls(hass)}
+    assert found["Desk remote"].device_id == device.id
+    assert found["Hall remote"].device_id is None
 
 
 @pytest.mark.parametrize(

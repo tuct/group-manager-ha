@@ -35,7 +35,7 @@ const PLUGS = helper("Plugs", ["switch.p1", "switch.p2"], { domain: "switch", en
 function panel(groups = [COUNTER, KITCHEN, LIVING, MATTER, PLUGS], states = {}) {
   const p = Object.create(Panel.prototype);
   p._data = { groups, suggestions: [], controls: [], networks: {}, errors: [] };
-  Object.assign(p, { _search: "", _tab: "group", _othersToo: false, _only: false, _listScroll: 0, _draft: null, _sel: null, _page: null, _trail: [], _scroll: 0 });
+  Object.assign(p, { _search: "", _tab: "group", _othersToo: false, _oldToo: false, _dismissedToo: false, _only: false, _listScroll: 0, _draft: null, _sel: null, _page: null, _entry: null, _form: null });
   p._zha = { device: "", reading: false, result: null };
   p._dismissedToo = false;
   p._pending = null;
@@ -54,6 +54,21 @@ function moving(p) {
   p._renderLive = p._renderEditor = () => {};
   Object.defineProperty(p, "shadowRoot", { value: { querySelector: () => null } });
   globalThis.window = { scrollY: 120, scrollTo: (_x, y) => (p.scrolled = y) };
+  // the history of a browser, but at once
+  const entries = [null];
+  let at = 0;
+  globalThis.history = {
+    get state() { return entries[at]; },
+    get length() { return entries.length; },
+    replaceState: (state) => (entries[at] = structuredClone(state)),
+    pushState: (state) => entries.splice(++at, Infinity, structuredClone(state)),
+    go: (n) => {
+      if (!entries[at + n]) return;
+      at += n;
+      p._popped(entries[at].groupManager);
+    },
+  };
+  p._enter();
   return p;
 }
 
@@ -146,7 +161,7 @@ test("a card: what it is, kind, counts, hint, connection; no toggle", () => {
   assert.match(html, /data-key="helper:Kitchen">[\s\S]*?aria-label="Group"[\s\S]*?>Software<\/span><span>4 lights · 1 control<[\s\S]*?Can be faster[\s\S]*?title="Matter over Thread"[\s\S]*?title="Zigbee"/);
   assert.match(html, /data-key="light.desk">[\s\S]*?<span>Unavailable · 3 groups · 1 control</);
   assert.match(html, /data-key="switch.p1">[\s\S]*?aria-label="Switch"[\s\S]*?<span>Switch · 1 group · No controls</);
-  assert.match(html, /<span>2 switches · No controls</);
+  assert.match(html, /<span>2 switches<\/span><\/span><span class="tip unused">[\s\S]*?No remote or automation</);
   assert.doesNotMatch(html, /role="switch"/);
   assert.match(p._toggle(LIVING), /disabled/);
   assert.equal(p._toggle({ ...COUNTER, entity_id: null }), "");
@@ -531,6 +546,57 @@ test("Back: to the page before, past a deleted group, and to the place on the st
   assert.equal(p.scrolled, 120);
 });
 
+test("each click is one step for the back button of the browser, and forward again", () => {
+  const p = moving(connected());
+  const click = (data) => p._onClick({ target: { closest: () => ({ dataset: data }) } });
+  click({ action: "pick", id: "helper:Kitchen" });
+  click({ action: "pick", id: "r1" });
+  click({ action: "only", value: "true" });
+  click({ action: "open", kind: "group", id: "helper:Kitchen" });
+  click({ action: "old-too" });
+  const now = () => [p._sel, p._only, p._page?.id, p._oldToo];
+  const seen = [now()];
+  for (let i = 0; i < 5; i++) history.go(-1), seen.push(now());
+  assert.deepEqual(seen, [
+    ["r1", true, "helper:Kitchen", true], ["r1", true, "helper:Kitchen", false], ["r1", true, undefined, false],
+    ["r1", false, undefined, false], ["helper:Kitchen", false, undefined, false], [null, false, undefined, false],
+  ]);
+  for (let i = 0; i < 5; i++) history.go(1);
+  assert.deepEqual(now(), seen[0]);
+  p._back(); // Back in the toolbar goes out of the page in one go
+  assert.deepEqual(now(), ["r1", true, undefined, false]);
+  // the same again is not a step
+  const { length } = history;
+  click({ action: "only", value: "true" });
+  assert.equal(history.length, length);
+});
+
+test("the back button of the browser asks before it closes a changed form", () => {
+  const p = moving(connected());
+  let discard;
+  p._ask = (_text, act) => (discard = act);
+  p._visit("group", "helper:Kitchen");
+  p._edit(KITCHEN);
+  p._draft.name = "Other";
+  history.go(-1);
+  assert.equal(p._draft.name, "Other");
+  assert.ok(history.state.groupManager.form);
+  discard();
+  assert.deepEqual([p._draft, p._page.id], [null, "helper:Kitchen"]);
+  history.go(1); // the form again, with what is saved
+  assert.equal(p._draft.name, "Kitchen");
+  p._back();
+  assert.equal(p._draft, null);
+});
+
+test("after a return from another page, the same item shows", () => {
+  const p = moving(connected());
+  p._visit("group", "helper:Kitchen");
+  const again = Object.assign(connected(), { _renderLive() {}, _renderEditor() {} });
+  again._enter();
+  assert.deepEqual(again._page, { kind: "group", id: "helper:Kitchen" });
+});
+
 test("the title is the path to the item", () => {
   const p = connected();
   const title = (page, draft = null) => Object.assign(p, { _page: page, _draft: draft }) && p._title().join(" › ");
@@ -603,4 +669,43 @@ test("a selection can show only what is connected, with the selected item in its
   p._setOnly(false);
   p._sel = "helper:Kitchen";
   assert.deepEqual(keys(), all);
+});
+
+test("unavailable lights and switches are last, with a crossed-out icon; a search finds their area", () => {
+  const p = panel(undefined, { "light.a": ["unavailable"], "light.desk": ["on"], "switch.p1": ["on"], "switch.p2": ["unavailable"] });
+  const lights = p._map().lights;
+  assert.deepEqual(lights.slice(-2).map((n) => [n.key, n.section]).sort(), [["light.a", "Unavailable"], ["switch.p2", "Unavailable"]]);
+  const html = p._colsHtml(p._map());
+  assert.match(html, /<h3 class="section">Unavailable<[\s\S]*data-key="light.a"[\s\S]*?class="what gone" role="img" aria-label="Light, unavailable"[\s\S]*?class="slash"/);
+  assert.equal(html.match(/class="what gone"/g).length, 2);
+});
+
+test("in each area, groups that nothing controls are last, with a mark", () => {
+  const p = panel();
+  const before = p._map().groups.map((n) => [n.section, n.name]);
+  assert.deepEqual(before.slice(0, 2).map(([, name]) => name), ["Kitchen", "Counter"]);
+  // Counter is after Kitchen by area; Plugs is the last one of "No area" by name
+  p._data.controls = [control("Cook", ["switch.plugs"])];
+  const groups = p._map().groups;
+  const sections = groups.map((n) => n.section);
+  assert.deepEqual([...new Set(sections)], [...new Set(before.map(([section]) => section))]);
+  const own = groups.filter((n) => n.section === groups.find((g) => g.name === "Plugs").section);
+  assert.equal(own[0].name, "Plugs");
+  assert.ok(own.length > 1);
+  assert.equal(p._colsHtml(p._map()).match(/tip unused/g).length, groups.length - 1);
+});
+
+test("a remote that is out of reach is last, with a crossed-out icon and a warning on its page", () => {
+  const remote = (name) => control(name, ["light.a"], { id: name, kind: "bilresa", entity_id: null, buttons: ["Button 1"], device_id: name });
+  const p = controlled([remote("A"), remote("B")]);
+  const set = (a, b) => {
+    p._hass.entities = { ...p._hass.entities, "sensor.a": { device_id: "A" }, "sensor.a2": { device_id: "A" }, "sensor.b": { device_id: "B" } };
+    Object.assign(p._hass.states, { "sensor.a": { state: a, attributes: {} }, "sensor.a2": { state: "unavailable", attributes: {} }, "sensor.b": { state: b, attributes: {} } });
+  };
+  set("unavailable", "40");
+  assert.deepEqual(p._controlNodes().map((n) => [n.name, n.gone]), [["B", false], ["A", true]]);
+  assert.match(p._colsHtml(p._map()), /data-key="A"[\s\S]*?class="what gone" role="img" aria-label="Remote, unavailable"[\s\S]*?Unavailable · /);
+  assert.match(p._remoteHtml(p._controlNodes()[1]), /This remote is unavailable/);
+  set("30", "40"); // one entity is there: the remote is there
+  assert.deepEqual(p._controlNodes().map((n) => [n.name, n.gone]), [["A", false], ["B", false]]);
 });

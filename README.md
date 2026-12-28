@@ -60,6 +60,8 @@ Lines connect the items:
 - A thin line: Home Assistant sends the commands.
 - A thick line: the devices do it. This also works without Home Assistant.
 
+Groups that no remote, automation or script controls are at the end of their area, with the mark **No remote or automation**. A crossed-out icon shows a remote, light or switch that is not available. Remotes that are not available are below the other remotes. Lights and switches that are not available are at the end of the list.
+
 The last list shows only the lights and switches that are in a group or have a control. To see the others, select **Show … others** at the end of the list. The search field also finds them.
 
 A small window shows the lists without lines. A phone shows one list at a time.
@@ -103,6 +105,8 @@ The page **Groups** appears in the sidebar. Only administrators see it.
 3. Select **Open details** to see the page of the item.
 4. Select **Back** to go to the page before.
 5. Select **Clear selection** to go back to the full lists.
+
+The back button of the browser, the mouse or the phone goes back one step. A step is, for example, a selection or an opened page.
 
 On a phone, Group Manager shows only the connected items, and how each one is connected.
 

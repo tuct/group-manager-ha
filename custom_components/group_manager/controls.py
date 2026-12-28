@@ -550,6 +550,13 @@ class DeconzReader:
                         name=name if sensor_id else "Automation in deCONZ",
                         does=collected.result(buttons),
                         buttons=buttons,
+                        # the serial number is the first part, as in the deCONZ integration
+                        device_id=_device_id(
+                            hass,
+                            identifiers={
+                                ("deconz", str(getattr(sensor, "unique_id", "")).split("-")[0])
+                            },
+                        ),
                         warning=WARNING_SENSOR_MISSING if sensor_id and not sensor else None,
                     )
                 )
@@ -702,9 +709,20 @@ class Z2mReader:
                         kind="z2m",
                         name=device["name"],
                         does=result,
+                        device_id=_device_id(
+                            hass,
+                            identifiers={(MQTT_DOMAIN, f"{Z2M_ID_PREFIX}{device['ieee_address']}")},
+                        ),
                     )
                 )
         return found
+
+
+@callback
+def _device_id(hass: HomeAssistant, **lookup: Any) -> str | None:
+    """The device with this identifier or connection."""
+    devices = dr.async_get(hass).async_get_devices(**lookup)
+    return devices[0].id if devices else None
 
 
 @callback
@@ -835,6 +853,7 @@ class ZhaReader:
                         kind="zha",
                         name=device_name(devices[0]),
                         does=does,
+                        device_id=devices[0].id,
                         read_at=read["read_at"],
                     )
                 )
