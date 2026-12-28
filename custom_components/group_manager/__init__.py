@@ -50,6 +50,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: GroupManagerConfigEntry)
             MatterHelperSource(),
         ],
     )
+    await index.async_load()
     entry.runtime_data = index
 
     async def _start(_hass: HomeAssistant) -> None:

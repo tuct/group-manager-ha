@@ -104,7 +104,7 @@ async def test_deconz(hass: HomeAssistant) -> None:
 
 async def test_deconz_not_loaded(hass: HomeAssistant) -> None:
     """No deCONZ: no deCONZ groups, no error."""
-    assert snapshot(hass, DeconzSource()) == {"groups": [], "errors": []}
+    assert snapshot(hass, DeconzSource()) == {"groups": [], "suggestions": [], "errors": []}
 
 
 @pytest.fixture
@@ -123,7 +123,7 @@ async def test_zha_component_without_setup(hass: HomeAssistant) -> None:
     def no_gateway(_hass):
         raise ValueError("No gateway object exists")
 
-    assert snapshot(hass, ZhaSource(no_gateway)) == {"groups": [], "errors": []}
+    assert snapshot(hass, ZhaSource(no_gateway)) == {"groups": [], "suggestions": [], "errors": []}
 
 
 def zha_proxy(groups: dict) -> object:

@@ -38,7 +38,8 @@ The structure is copied from `room-climate-ha`: a plain web component with no bu
 | `sources/matter_helper.py` | Entities with the attribute `matter_group_id` (Matter Binding Helper). Panel path `/matter-binding-helper-panel` |
 | `index.py` | `GroupIndex`: asks every source, catches errors for each source (shown as `errors`), and follows changes with a 1 s debounce. It listens to registry events, member changes (the `entity_id` attribute), `SIGNAL_CONFIG_ENTRY_CHANGED` and source events |
 | `helpers_flow.py` | Create, update and delete Group helpers through the core flows. Checks: domain, members exist, no duplicates, no group inside itself (at any depth). A rename sets the entry title and reloads, because the group entity takes its name from the title |
-| `websocket.py` | `group_manager/groups` (a subscription: the full snapshot now and after each change); `group_manager/helper/create`, `update` and `delete` |
+| `suggestions.py` | The groups to suggest. `switched_together()` finds the sets in one configuration, `candidates()` ranks them, `async_suggestions()` reads `raw_config` of the loaded automations and scripts (core has blueprints filled in there). The dismissed ids are in the store `group_manager.dismissed` (`index.py`) |
+| `websocket.py` | `group_manager/groups` (a subscription: the full snapshot now and after each change); `group_manager/helper/create`, `update` and `delete`; `group_manager/suggestion/dismiss` |
 | `config_flow.py` | One entry. The option is the Zigbee2MQTT base topic (default `zigbee2mqtt`) |
 | `panel.py` | Copied from room-climate-ha without the dashboard cards. URL `/group-manager`, static `/group_manager_static`, version and hash cache key, 60 s grace on reload |
 | `frontend/group-manager-panel.js` | The panel: list and detail side by side (one at a time when narrow), the form, the dialogs. `_walk` counts commands through nested groups, `_talks` finds the Zigbee network of an entity from `hass.entities` and `hass.devices`, `_advise` makes the hints. Toasts go through the `hass-notification` event |
@@ -57,8 +58,8 @@ The structure is copied from `room-climate-ha`: a plain web component with no bu
 
 | What | Command | Result on 2026-12-27 |
 |---|---|---|
-| Backend | `pytest -q -p no:cacheprovider` | 22 passed, HA 2026.10.4 |
-| Panel | `node --test tests/frontend_panel.mjs` | 20 passed |
+| Backend | `pytest -q -p no:cacheprovider` | 71 passed, HA 2026.10.4 |
+| Panel | `node --test tests/frontend_panel.mjs` | 27 passed |
 | Lint | `ruff check .` and `ruff format --check .` | clean |
 
 **On Windows:** HA does not support Windows. Use a Python 3.14.8 venv from uv and a POSIX shim on `PYTHONPATH`. The memory note `ha-tests-on-windows` has the details. The session's copies (`gm-venv`, `gm-shim` in the scratchpad) can be gone; build them again:
@@ -91,6 +92,9 @@ Run the full tests on 2026.12 when a newer plugin is on PyPI.
 - Only `light` and `switch`. Old-style `group.*` entities and cover, fan and valve groups are not shown.
 - `images/overview.png` and `images/edit-group.png` show **example data** from a fake `hass` in headless Edge, not a real installation. Replace them after the first real run.
 
+- Suggestions: the analysis ran on the owner's live configurations on 2026-12-27 (read only) and found the two expected switch groups. The integration itself did not run there. `raw_config` and `hass.data["automation"]` are core internals; check them after a core update.
+- Suggestions: a group helper for switches does not make them faster. It only makes the automations simpler.
+
 ## Next steps
 
 In this order:
@@ -108,6 +112,7 @@ In this order:
 
 ## Rules from the owner
 
+- Group Manager links to automations and never changes them.
 - Follow https://contributors.home-assistant.io/design/ for all UI work.
 - Write READMEs and user docs in ASD-STE100 (Simplified Technical English).
 - Do not commit secrets, tokens or photo EXIF data.

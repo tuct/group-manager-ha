@@ -1,0 +1,316 @@
+"""Groups to suggest: lights or switches that automations and scripts switch together.
+
+The first part reads one configuration and finds the sets of entities that it
+switches together; it knows Home Assistant only through a Resolver. The second
+part (async_suggestions) reads the automations and scripts that are loaded.
+Group Manager never changes them: the panel links to them.
+
+Switched together means: in one sequence, with the same command (on, off,
+toggle) and the same data, and with no delay, wait or condition in between.
+An action whose entities are not fixed (a template) or that has a grouping
+already (an area, floor or label) does not count.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterable
+from dataclasses import asdict, dataclass, field
+from itertools import combinations
+import json
+import logging
+from typing import Any
+
+from homeassistant.core import HomeAssistant, callback, valid_entity_id
+from homeassistant.helpers import area_registry as ar, entity_registry as er
+from homeassistant.helpers.target import TargetSelection, async_extract_referenced_entity_ids
+
+from .const import GROUP_DOMAINS
+from .model import Group, area_of, entity_name, make_member
+from .sources import WARNING_OTHER_MEMBERS
+
+_LOGGER = logging.getLogger(__name__)
+
+_VERBS = frozenset({"turn_on", "turn_off", "toggle"})
+_PAUSES = ("delay", "wait_template", "wait_for_trigger")
+_CONDITIONS = ("condition", "and", "or", "not")
+_NESTED = ("sequence", "choose", "default", "then", "else", "repeat", "parallel")
+_TARGETS = ("entity_id", "device_id")
+_GROUPED_TARGETS = ("area_id", "floor_id", "label_id", "exclude")
+# the keys of a device action that are not data of the command
+_DEVICE_ACTION_KEYS = frozenset(
+    {"device_id", "entity_id", "domain", "type", "metadata", "alias", "id", "enabled"}
+    | {"continue_on_error", "note"}
+)
+# first words that automation names share but that name no group
+_NO_NAMES = frozenset({"turn", "switch", "toggle", "all", "the", "lights", "light", "auto"})
+
+
+# ---- one configuration: the sets it switches together ----
+
+
+@dataclass(frozen=True, slots=True)
+class Resolver:
+    """Ids in a configuration to entity ids that exist."""
+
+    entity: Callable[[str], str | None]  # an entity id or registry id
+    device: Callable[[str], Iterable[str]]  # a device's entities
+
+
+@dataclass(slots=True)
+class _Together:
+    """The entities of one sequence, by command and data, until something ends the sets."""
+
+    found: list[frozenset[str]]
+    open: dict[tuple[str, str], set[str]] = field(default_factory=dict)
+
+    def add(self, key: tuple[str, str], entities: set[str]) -> None:
+        self.open.setdefault(key, set()).update(entities)
+
+    def end(self) -> None:
+        self.found += [frozenset(entities) for entities in self.open.values()]
+        self.open.clear()
+
+
+def switched_together(actions: Any, resolver: Resolver) -> set[frozenset[str]]:
+    """The sets of two or more entities of one domain that these actions switch together."""
+    found: list[frozenset[str]] = []
+    _sequence(actions, resolver, found)
+    by_domain = {
+        frozenset(e for e in entities if e.split(".", 1)[0] == domain)
+        for entities in found
+        for domain in GROUP_DOMAINS
+    }
+    return {entities for entities in by_domain if len(entities) > 1}
+
+
+def _sequence(actions: Any, resolver: Resolver, found: list[frozenset[str]]) -> None:
+    together = _Together(found)
+    for step in _as_list(actions):
+        _step(step, resolver, together)
+    together.end()
+
+
+def _step(step: Any, resolver: Resolver, together: _Together) -> None:
+    if not isinstance(step, dict):  # a template condition
+        together.end()
+        return
+    if step.get("enabled", True) is not True:
+        return
+    if any(key in step for key in _CONDITIONS):  # a device condition has a device_id too
+        together.end()
+        return
+    if (command := _command(step, resolver)) is not None:
+        together.add(*command)
+        return
+    if "action" in step or "service" in step or "device_id" in step:
+        return  # another action, for example a notification
+    _branches(step, resolver, together)
+    if _pauses(step):
+        together.end()
+
+
+def _branches(step: dict[str, Any], resolver: Resolver, together: _Together) -> None:
+    """The sequences in a step, each on its own; single parallel actions belong to the step's."""
+    for branch in _as_list(step.get("parallel")):
+        inner = branch.get("sequence") if isinstance(branch, dict) else branch
+        steps = _as_list(branch if inner is None else inner)
+        if len(steps) == 1 and isinstance(steps[0], dict) and not _nested(steps[0]):
+            _step(steps[0], resolver, together)
+        else:
+            _sequence(steps, resolver, together.found)
+    for option in _as_list(step.get("choose")):
+        if isinstance(option, dict):
+            _sequence(option.get("sequence"), resolver, together.found)
+    if isinstance(repeat := step.get("repeat"), dict):
+        _sequence(repeat.get("sequence"), resolver, together.found)
+    for key in ("sequence", "default", "then", "else"):
+        _sequence(step.get(key), resolver, together.found)
+
+
+def _command(step: dict[str, Any], resolver: Resolver) -> tuple[tuple[str, str], set[str]] | None:
+    """An on, off or toggle action: its command with its data, and its entities."""
+    name = step.get("action") or step.get("service")
+    if isinstance(name, str):
+        domain, _, verb = name.partition(".")
+        if domain not in (*GROUP_DOMAINS, "homeassistant") or verb not in _VERBS:
+            return None
+        data = step.get("data") or {}
+        target = step.get("target") or {}
+        if not isinstance(data, dict) or not isinstance(target, dict):
+            return None  # a template
+        entities = _targets([step, target, data], resolver)
+        data = {k: v for k, v in data.items() if k not in _TARGETS}
+    elif step.get("domain") in GROUP_DOMAINS and step.get("type") in _VERBS:
+        domain, verb = step["domain"], step["type"]
+        # the device is where the entity is, not a target of its own
+        entities = _targets([{"entity_id": step.get("entity_id")}], resolver)
+        data = {k: v for k, v in step.items() if k not in _DEVICE_ACTION_KEYS}
+    else:
+        return None
+    domains = GROUP_DOMAINS if domain == "homeassistant" else (domain,)
+    entities = {e for e in entities if e.split(".", 1)[0] in domains}
+    return (verb, json.dumps(data, sort_keys=True, default=str)), entities
+
+
+def _targets(places: list[dict[str, Any]], resolver: Resolver) -> set[str]:
+    """The entities an action names; none if they are not fixed or come from a grouping."""
+    if any(place.get(key) for place in places for key in _GROUPED_TARGETS):
+        return set()
+    entities: set[str] = set()
+    for place in places:
+        for key in _TARGETS:
+            for value in _as_list(place.get(key)):
+                if not isinstance(value, str) or "{" in value or value == "all":
+                    return set()
+                for part in filter(None, (p.strip() for p in value.split(","))):
+                    if key == "device_id":
+                        entities.update(resolver.device(part))
+                    elif (entity_id := resolver.entity(part)) is not None:
+                        entities.add(entity_id)
+    return entities
+
+
+def _nested(step: dict[str, Any]) -> bool:
+    return any(key in step for key in (*_NESTED, "if"))
+
+
+def _pauses(step: Any) -> bool:
+    """A delay or wait in the step, at any depth."""
+    if isinstance(step, list):
+        return any(_pauses(s) for s in step)
+    if not isinstance(step, dict) or step.get("enabled", True) is not True:
+        return False
+    return any(key in step for key in _PAUSES) or any(_pauses(step.get(k)) for k in _NESTED)
+
+
+def _as_list(value: Any) -> list[Any]:
+    if value is None:
+        return []
+    return value if isinstance(value, list) else [value]
+
+
+# ---- all configurations: which sets to suggest ----
+
+
+def candidates(
+    switched: dict[str, set[frozenset[str]]],
+) -> list[tuple[frozenset[str], list[str]]]:
+    """The sets worth a group, each with who switches it; the most used and largest first.
+
+    These are the sets found and the common part of any two. A set inside a
+    larger one that the same automations switch adds nothing.
+    """
+    sets = {entities for found in switched.values() for entities in found}
+    sets |= {a & b for a, b in combinations(sets, 2) if len(a & b) > 1}
+    # sets of different domains share nothing, so a common part has one domain too
+    uses = {
+        entities: frozenset(
+            source for source, found in switched.items() if any(entities <= f for f in found)
+        )
+        for entities in sets
+    }
+    kept = [
+        entities
+        for entities in sets
+        if not any(entities < other and uses[entities] == uses[other] for other in sets)
+    ]
+    kept.sort(key=lambda e: (-len(uses[e]), -len(e), sorted(e)))
+    return [(entities, sorted(uses[entities])) for entities in kept]
+
+
+def common_name(names: list[str]) -> str:
+    """The first words that all these names share, up to a dash; empty if they say nothing."""
+    if len(names) < 2:
+        return ""
+    words: list[str] = []
+    for column in zip(*(name.split() for name in names), strict=False):
+        if len({word.casefold() for word in column}) > 1 or not any(c.isalnum() for c in column[0]):
+            break
+        words.append(column[0])
+    name = " ".join(words).rstrip(":,;- ")
+    return "" if len(name) < 3 or name.split()[0].casefold() in _NO_NAMES else name
+
+
+# ---- Home Assistant ----
+
+
+@callback
+def async_suggestions(
+    hass: HomeAssistant, groups: list[Group], dismissed: set[str]
+) -> list[dict[str, Any]]:
+    """The groups to suggest, for the panel."""
+    resolver = _resolver(hass)
+    switched: dict[str, set[frozenset[str]]] = {}
+    urls: dict[str, str | None] = {}
+    for domain in ("automation", "script"):
+        if (component := hass.data.get(domain)) is None:
+            continue
+        for entity in component.entities:
+            config = getattr(entity, "raw_config", None)  # blueprints are filled in here
+            if not config:
+                continue
+            actions = config.get("actions", config.get("action", config.get("sequence")))
+            try:
+                found = switched_together(actions, resolver)
+            except Exception:
+                _LOGGER.exception("Could not read the actions of %s", entity.entity_id)
+                continue
+            if found:
+                switched[entity.entity_id] = found
+                key = entity.unique_id
+                urls[entity.entity_id] = f"/config/{domain}/edit/{key}" if key else None
+    existing = {
+        frozenset(m.entity_id for m in g.members): g.id
+        for g in groups
+        if g.entity_id and WARNING_OTHER_MEMBERS not in g.warnings
+    }
+    result = []
+    for entities, sources in candidates(switched):
+        members = sorted(entities)
+        domain = members[0].split(".", 1)[0]
+        suggestion_id = f"{domain}:{','.join(members)}"
+        uses = [
+            {"entity_id": s, "name": entity_name(hass, s), "edit_url": urls[s]} for s in sources
+        ]
+        result.append(
+            {
+                "id": suggestion_id,
+                "domain": domain,
+                "name": _shared_area(hass, members) or common_name([u["name"] for u in uses]),
+                "members": [asdict(make_member(hass, e)) for e in members],
+                "uses": uses,
+                "existing": existing.get(entities),
+                "dismissed": suggestion_id in dismissed,
+            }
+        )
+    return result
+
+
+@callback
+def _resolver(hass: HomeAssistant) -> Resolver:
+    registry = er.async_get(hass)
+
+    def entity(entity_or_registry_id: str) -> str | None:
+        if (entry := registry.async_get(entity_or_registry_id)) is not None:
+            return entry.entity_id
+        if valid_entity_id(entity_or_registry_id) and hass.states.get(entity_or_registry_id):
+            return entity_or_registry_id
+        return None
+
+    def device(device_id: str) -> set[str]:
+        selected = async_extract_referenced_entity_ids(
+            hass, TargetSelection({"device_id": [device_id]}), expand_group=False
+        )
+        return selected.referenced | selected.indirectly_referenced
+
+    return Resolver(entity, device)
+
+
+@callback
+def _shared_area(hass: HomeAssistant, members: list[str]) -> str:
+    """The name of the area that all members are in."""
+    registry = er.async_get(hass)
+    areas = {area_of(hass, registry.async_get(e)) for e in members}
+    area_id = areas.pop() if len(areas) == 1 else None
+    area = ar.async_get(hass).async_get_area(area_id) if area_id else None
+    return area.name if area else ""

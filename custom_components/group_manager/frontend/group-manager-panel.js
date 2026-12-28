@@ -1,5 +1,6 @@
 // Group Manager sidebar panel: every light and switch group, how many commands
-// it needs, and how it can need fewer. Plain web component, no build step; the
+// it needs, and how it can need fewer; and the groups to suggest, because
+// automations switch their members together. Plain web component, no build step; the
 // groups come from the integration's WebSocket commands (group_manager/*),
 // admins only. Live states and the entity registry come from the hass object.
 //
@@ -50,6 +51,9 @@ const WARNINGS = {
 // where a new native group is made, by the integration of its members
 const NETWORK_APPS = { deconz: "deCONZ (Phoscon)", zha: "ZHA", z2m: "Zigbee2MQTT" };
 
+// the words for a domain: one group of it, its entities
+const DOMAINS = { light: { group: "Light group", many: "lights" }, switch: { group: "Switch group", many: "switches" } };
+
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const listed = (names) => names.join(", ").replace(/, ([^,]*)$/, names.length > 2 ? ", and $1" : " and $1");
 const esc = (s) =>
@@ -62,12 +66,14 @@ class GroupManagerPanel extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
-    this._data = null; // {groups, errors}
+    this._data = null; // {groups, suggestions, errors}
     this._error = null;
     this._unsub = null;
     this._subscribing = false;
-    this._filter = { search: "", source: "", domain: "", kind: "", faster: false, by: "area" };
+    this._filter = { search: "", source: "", domain: "", kind: "", show: "", by: "area" }; // show: "" (all), "faster" or "suggested"
     this._sel = null; // the id of the selected group; none: the first in the list
+    this._selSuggestion = null; // the same for the suggestions
+    this._dismissedToo = false; // the list also shows the dismissed suggestions
     this._pending = null; // the id of a group just created, until it is in the data
     this._open = false; // narrow screens show the list or the selected group
     this._busy = false; // a swap is on its way
@@ -161,6 +167,7 @@ class GroupManagerPanel extends HTMLElement {
     this._indexed = this._data;
     this._groupsByEntity = new Map();
     this._membersByEntity = new Map();
+    for (const s of this._data?.suggestions || []) for (const m of s.members) this._membersByEntity.set(m.entity_id, m);
     for (const g of this._data?.groups || []) {
       if (g.entity_id) this._groupsByEntity.set(g.entity_id, g);
       for (const m of g.members) this._membersByEntity.set(m.entity_id, m);
@@ -312,7 +319,32 @@ class GroupManagerPanel extends HTMLElement {
   }
 
   _filtered(matching = this._matching()) {
-    return this._filter.faster ? matching.filter(({ facts }) => facts.advice) : matching;
+    return this._filter.show === "faster" ? matching.filter(({ facts }) => facts.advice) : matching;
+  }
+
+  // the suggestions that match the search and the type, the dismissed ones too
+  _suggestions() {
+    const { search, domain } = this._filter;
+    const q = search.trim().toLowerCase();
+    return (this._data?.suggestions || []).filter((s) => {
+      if (domain && s.domain !== domain) return false;
+      const words = [s.name, ...s.uses.map((u) => u.name), ...s.members.flatMap((m) => [this._name(m.entity_id), m.entity_id, this._areaName(m.area_id)])];
+      return !q || words.join(" ").toLowerCase().includes(q);
+    });
+  }
+
+  _currentSuggestion() {
+    const shown = this._suggestions().filter((s) => this._dismissedToo || !s.dismissed);
+    return shown.find((s) => s.id === this._selSuggestion) || shown.find((s) => !s.dismissed) || shown[0] || null;
+  }
+
+  _suggestionName(s) {
+    return s.name || listed(s.members.map((m) => this._name(m.entity_id)));
+  }
+
+  // the group that already has these members, if there is one
+  _existing(s) {
+    return (s.existing && (this._data?.groups || []).find((g) => g.id === s.existing)) || null;
   }
 
   _sections(rows) {
@@ -415,16 +447,21 @@ class GroupManagerPanel extends HTMLElement {
         : `<button class="icon-btn" data-action="menu" aria-label="Menu">${icon(ICONS.menu)}</button>`;
     this._put(".toolbar", `${lead}<h1 class="title">Groups</h1><button class="tb-btn" data-action="new">${icon(ICONS.plus)}Create group</button>`);
     const matching = this._data ? this._matching() : [];
-    const seg = (on, value, label, count) =>
-      `<button class="${on ? "on" : ""}" data-action="faster" data-value="${value}" aria-pressed="${on}">${label} ${count}</button>`;
+    const show = this._filter.show;
+    const suggested = show === "suggested";
+    const seg = (value, label, count) =>
+      `<button class="${show === value ? "on" : ""}" data-action="show" data-value="${value}" aria-pressed="${show === value}">${label} ${count}</button>`;
     this._put(
       ".seg-slot",
-      seg(!this._filter.faster, "", "All", matching.length) +
-        seg(this._filter.faster, "1", "Can be faster", matching.filter(({ facts }) => facts.advice).length),
+      seg("", "All", matching.length) +
+        seg("faster", "Can be faster", matching.filter(({ facts }) => facts.advice).length) +
+        seg("suggested", "Suggested", this._suggestions().filter((s) => !s.dismissed).length),
     );
-    this._put(".list", this._listHtml(matching));
-    this._put(".detail", this._draft ? "" : this._detailHtml());
-    root.querySelector(".right").classList.toggle("empty", !this._draft && !this._current() && !this._pending);
+    // a suggestion has no kind, source or section
+    for (const key of ["kind", "source", "by"]) root.querySelector(`[data-filter="${key}"]`).hidden = suggested;
+    this._put(".list", suggested ? this._suggestedHtml() : this._listHtml(matching));
+    this._put(".detail", this._draft ? "" : suggested ? this._suggestionHtml() : this._detailHtml());
+    root.querySelector(".right").classList.toggle("empty", !this._draft && (suggested ? !this._currentSuggestion() : !this._current() && !this._pending));
   }
 
   // Replace a part when it changed, and keep the keyboard focus in it.
@@ -450,13 +487,26 @@ class GroupManagerPanel extends HTMLElement {
       <select data-filter="by" aria-label="Sort by">${opt("area", "By area")}${opt("source", "By source")}</select>`;
   }
 
-  _listHtml(matching = this._matching()) {
+  // What the list shows in place of rows while there is no data, and the sources that failed.
+  _notLoaded() {
     if (this._error) return alertBox("error", "Could not load the groups", this._error);
-    if (!this._data) return '<p class="muted" role="status">Loading groups…</p>';
-    const errors = (this._data.errors || [])
-      .map((e) => alertBox("warning", "", `Could not read the ${SOURCES[e.source]?.label || e.source} groups: ${e.error}`))
-      .join("");
-    const empty = (title, text) => `${errors}<div class="empty-state">${icon(ICONS.bulbs)}<h2>${title}</h2><p>${text}</p></div>`;
+    return this._data ? "" : '<p class="muted" role="status">Loading groups…</p>';
+  }
+
+  _errorsHtml() {
+    const what = (source) => (source === "suggestions" ? "automations" : `${SOURCES[source]?.label || source} groups`);
+    return (this._data.errors || []).map((e) => alertBox("warning", "", `Could not read the ${what(e.source)}: ${e.error}`)).join("");
+  }
+
+  _emptyHtml(title, text) {
+    return `<div class="empty-state">${icon(ICONS.bulbs)}<h2>${title}</h2><p>${text}</p></div>`;
+  }
+
+  _listHtml(matching = this._matching()) {
+    const notLoaded = this._notLoaded();
+    if (notLoaded) return notLoaded;
+    const errors = this._errorsHtml();
+    const empty = (title, text) => errors + this._emptyHtml(title, text);
     if (!(this._data.groups || []).length)
       return empty("No groups yet", "Create a group to switch several lights or switches together. Groups from deCONZ, ZHA, and Zigbee2MQTT show here too.");
     const rows = this._filtered(matching);
@@ -468,6 +518,90 @@ class GroupManagerPanel extends HTMLElement {
         .map(([title, list]) => `<h2 class="section">${esc(title)}</h2><div class="card">${list.map((r) => this._row(r, r.group === current)).join("")}</div>`)
         .join("")
     );
+  }
+
+  _suggestedHtml() {
+    const notLoaded = this._notLoaded();
+    if (notLoaded) return notLoaded;
+    const all = this._suggestions();
+    const open = all.filter((s) => !s.dismissed);
+    const dismissed = all.filter((s) => s.dismissed);
+    const current = this._narrow ? null : this._currentSuggestion();
+    const card = (list) => `<div class="card">${list.map((s) => this._suggestionRow(s, s === current)).join("")}</div>`;
+    let main;
+    if (open.length) main = `<h2 class="section">Switched together by automations</h2>${card(open)}`;
+    else if (this._filter.search.trim() || this._filter.domain)
+      main = dismissed.length ? "" : this._emptyHtml("No results found", "No suggestion matches. Try changing the search or the type.");
+    else
+      main = this._emptyHtml(
+        "No suggestions yet",
+        "When an automation or script switches two or more lights or switches together, a group for them shows here.",
+      );
+    const more = dismissed.length
+      ? `<button class="btn plain" data-action="dismissed-too" aria-expanded="${this._dismissedToo}">${this._dismissedToo ? "Hide" : "Show"} dismissed (${dismissed.length})</button>${
+          this._dismissedToo ? `<h2 class="section">Dismissed</h2>${card(dismissed)}` : ""
+        }`
+      : "";
+    return this._errorsHtml() + main + more;
+  }
+
+  _suggestionRow(s, selected) {
+    const existing = this._existing(s);
+    return `<div class="row${selected ? " sel" : ""}">
+      <button class="row-main" data-action="suggestion" data-id="${esc(s.id)}" aria-pressed="${selected}">
+        <span class="name">${esc(this._suggestionName(s))}</span>
+        <span class="sub">${esc(`${DOMAINS[s.domain].group} · ${plural(s.members.length, "member")} · Used by ${this._usedBy(s)}`)}</span>
+        ${existing ? `<span class="tip">${icon(ICONS.info)}${esc(existing.name)} has the same members</span>` : ""}
+      </button></div>`;
+  }
+
+  // "2 automations", "1 automation and 1 script"
+  _usedBy(s) {
+    const scripts = s.uses.filter((u) => u.entity_id.startsWith("script.")).length;
+    const automations = s.uses.length - scripts;
+    return listed([automations && plural(automations, "automation"), scripts && plural(scripts, "script")].filter(Boolean));
+  }
+
+  _suggestionHtml() {
+    if (!this._data || this._error) return "";
+    const s = this._currentSuggestion();
+    if (!s) return "";
+    const existing = this._existing(s);
+    const { many, group } = DOMAINS[s.domain];
+    const facts = this._facts(
+      s.members.map((m) => m.entity_id),
+      s.domain,
+    );
+    const what = this._usedBy(s);
+    const hint = existing
+      ? alertBox(
+          "info",
+          `${existing.name} has the same members`,
+          `Use ${existing.name} in ${what} in place of the separate ${many}.`,
+          `<button class="btn plain" data-action="show-group" data-id="${esc(existing.id)}">Show ${esc(existing.name)}</button>`,
+        )
+      : alertBox(
+          "info",
+          `${what[0].toUpperCase() + what.slice(1)} ${s.uses.length === 1 ? "switches" : "switch"} these ${many} together`,
+          `Create a group. Then use it there in place of the separate ${many}. Group Manager does not change your automations and scripts.`,
+        );
+    const uses = s.uses
+      .map((u) =>
+        u.edit_url
+          ? `<a class="member" href="${esc(u.edit_url)}" data-action="navigate"><span class="m-name">${esc(u.name)}<span class="sub">${esc(u.entity_id)}</span></span></a>`
+          : `<button class="member" data-action="more-info" data-entity="${esc(u.entity_id)}"><span class="m-name">${esc(u.name)}<span class="sub">${esc(u.entity_id)}</span></span></button>`,
+      )
+      .join("");
+    return `<div class="d-head"><div class="d-title"><h2>${esc(this._suggestionName(s))}</h2>
+        <div class="muted">${esc(["Suggested " + group.toLowerCase(), ...facts.protocols].join(" · "))}</div></div></div>
+      ${hint}
+      ${existing ? "" : `<div class="kind-box ${facts.kind}"><strong>${esc(facts.label)}</strong><div>${esc(facts.text)}</div></div>`}
+      <h3>Used by</h3><div class="members">${uses}</div>
+      <h3>${plural(s.members.length, "member")}</h3>
+      <div class="members">${s.members.map((m) => this._memberRow(m)).join("")}</div>
+      <div class="actions"><button class="btn plain" data-action="dismiss" data-id="${esc(s.id)}">${s.dismissed ? "Restore" : "Dismiss"}</button>${
+        existing ? "" : `<button class="btn accent" data-action="create-suggested" data-id="${esc(s.id)}">Create group</button>`
+      }</div>`;
   }
 
   _toggle(g) {
@@ -677,8 +811,34 @@ class GroupManagerPanel extends HTMLElement {
         history.pushState(null, "", target.getAttribute("href"));
         window.dispatchEvent(new CustomEvent("location-changed"));
         break;
-      case "faster":
-        this._filter.faster = !!target.dataset.value;
+      case "show":
+        this._guard(() => {
+          this._filter.show = target.dataset.value;
+          this._show(this._sel, false);
+        });
+        break;
+      case "suggestion":
+        this._guard(() => {
+          this._selSuggestion = target.dataset.id;
+          this._show(this._sel, true);
+        });
+        break;
+      case "show-group":
+        this._filter.show = "";
+        this._show(target.dataset.id, true);
+        break;
+      case "create-suggested": {
+        const s = this._data.suggestions.find((x) => x.id === target.dataset.id);
+        if (s) this._edit(null, { domain: s.domain, name: s.name, entities: s.members.map((m) => m.entity_id) });
+        break;
+      }
+      case "dismiss": {
+        const s = this._data.suggestions.find((x) => x.id === target.dataset.id);
+        if (s) await this._dismiss(s, !s.dismissed);
+        break;
+      }
+      case "dismissed-too":
+        this._dismissedToo = !this._dismissedToo;
         this._renderLive();
         break;
       case "select":
@@ -748,14 +908,15 @@ class GroupManagerPanel extends HTMLElement {
     else this._ask({ title: "Discard changes?", text: "The changes to this group are not saved.", label: "Discard" }, act);
   }
 
-  _edit(group) {
-    const entities = group ? group.members.map((m) => m.entity_id) : [];
+  // a group to change, or none for a new one, which can start with some content
+  _edit(group, start = {}) {
+    const entities = group ? group.members.map((m) => m.entity_id) : start.entities || [];
     this._draft = {
       mode: group ? "edit" : "create",
       entryId: group?.entry_id,
       ownEntity: group?.entity_id,
-      domain: group?.domain || "light",
-      name: group?.name || "",
+      domain: group?.domain || start.domain || "light",
+      name: group?.name || start.name || "",
       entities,
       order: entities, // these stay on top while the form is open
       hide_members: !!group?.options?.hide_members,
@@ -845,6 +1006,20 @@ class GroupManagerPanel extends HTMLElement {
     );
   }
 
+  async _dismiss(s, dismissed) {
+    const send = (value) =>
+      this._hass.connection
+        .sendMessagePromise({ type: "group_manager/suggestion/dismiss", suggestion_id: s.id, dismissed: value })
+        .then(() => true)
+        .catch((err) => {
+          this._toast(`Could not ${value ? "dismiss" : "restore"} the suggestion: ${err?.message || err}`);
+          return false;
+        });
+    if (!(await send(dismissed))) return;
+    if (dismissed) this._show(this._sel, false);
+    this._toast(dismissed ? "Suggestion dismissed" : "Suggestion restored", () => send(!dismissed));
+  }
+
   async _delete(group) {
     try {
       await this._hass.connection.sendMessagePromise({ type: "group_manager/helper/delete", entry_id: group.entry_id });
@@ -880,6 +1055,7 @@ const STYLE = `
   --gm-quiet: var(--ha-color-fill-neutral-normal-resting, var(--secondary-background-color, rgba(127, 127, 127, 0.14)));
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 svg { width: 24px; height: 24px; fill: currentColor; flex: none; }
 h1, h2, h3, p { margin: 0; }
 h2, h3 { font-weight: ${BOLD}; line-height: var(--ha-line-height-condensed, 1.2); }
@@ -963,6 +1139,7 @@ h2.section { margin: ${sp(5)} ${sp(1)} ${sp(2)}; font-size: ${fs("m")}; color: v
 .link { padding: 0; border: none; background: none; color: inherit; text-decoration: underline; text-align: start; }
 .member { display: flex; align-items: center; gap: ${sp(4)}; width: 100%; min-height: 48px; padding: ${sp(2)} 0;
   border: none; border-bottom: 1px solid var(--gm-line); background: none; text-align: start; }
+a.member { color: inherit; text-decoration: none; }
 .m-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .m-name .sub, .m-state .sub { display: block; }
 .m-state { text-align: end; }

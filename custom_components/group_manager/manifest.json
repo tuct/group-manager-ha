@@ -2,6 +2,7 @@
   "domain": "group_manager",
   "name": "Group Manager",
   "after_dependencies": [
+    "automation",
     "deconz",
     "frontend",
     "group",
@@ -9,6 +10,7 @@
     "matter",
     "mqtt",
     "panel_custom",
+    "script",
     "websocket_api",
     "zha"
   ],

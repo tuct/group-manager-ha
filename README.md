@@ -55,6 +55,8 @@ For each group, the page shows:
 - The members, with their state and protocol. Select a member to open its details.
 - **Can be hybrid** or **Can be native**, when the group can need fewer commands.
 
+The page also suggests new groups for lights and switches that your automations switch together.
+
 <img src="https://raw.githubusercontent.com/tuct/group-manager-ha/main/images/edit-group.png?v=0.1.0" width="560" alt="The Edit group form with example data: the name, the member list with search and check boxes, the number of commands, and the options Hide the members and On only when all members are on">
 
 ## Requirements
@@ -115,6 +117,36 @@ There is no hint for these groups:
 
 - Groups with only Matter members. Home Assistant has no native Matter groups yet.
 - Groups of switches on deCONZ. deCONZ has groups for lights only.
+
+### Create a group from a suggestion
+
+Some automations and scripts switch two or more lights or switches together. Group Manager finds them and suggests a group.
+
+1. Select **Suggested**. The suggestions with the most automations are first.
+2. Select a suggestion. The page shows the members and the automations that use them.
+3. Select **Create group**. The form contains the members, and a name if Group Manager finds one.
+4. Select **Create**.
+5. Select an automation below **Used by**. Home Assistant opens the automation.
+6. Replace the separate actions with one action for the new group.
+7. Do steps 5 and 6 again for each automation.
+
+Group Manager does not change your automations. The suggestion stays on the page until no automation switches the members separately.
+
+If a group with the same members exists, the page shows that group. Use it in your automations.
+
+To hide a suggestion, select **Dismiss**. To see it again, select **Show dismissed**.
+
+Group Manager suggests a group only in these conditions:
+
+- The actions are in the same sequence, with no delay, wait or condition between them.
+- The actions have the same command and the same data, for example the same brightness.
+- The members are all lights or all switches. A Group helper cannot contain the two types.
+
+Group Manager ignores these actions:
+
+- Actions that find their entities with a template.
+- Actions for an area, a floor or a label.
+- Scenes.
 
 ## Options
 

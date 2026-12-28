@@ -1,9 +1,10 @@
 """WebSocket commands of the sidebar panel (admins only).
 
-* group_manager/groups: subscribe; all groups and failed sources now, and
+* group_manager/groups: subscribe; all groups, suggestions and failed sources now, and
   again after every change (index.py).
 * group_manager/helper/create | update | delete: make, change and delete
   light and switch Group helpers (helpers_flow.py).
+* group_manager/suggestion/dismiss: dismiss a suggested group, or bring it back.
 """
 
 from __future__ import annotations
@@ -33,6 +34,7 @@ def async_register(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_helper_create)
     websocket_api.async_register_command(hass, ws_helper_update)
     websocket_api.async_register_command(hass, ws_helper_delete)
+    websocket_api.async_register_command(hass, ws_suggestion_dismiss)
 
 
 @callback
@@ -149,6 +151,26 @@ async def ws_helper_delete(
         connection.send_error(msg["id"], err.code, str(err))
         return
     _refresh(hass)
+    connection.send_result(msg["id"])
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): "group_manager/suggestion/dismiss",
+        probatio.Required("suggestion_id"): str,
+        probatio.Required("dismissed"): bool,
+    }
+)
+@websocket_api.async_response
+async def ws_suggestion_dismiss(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Dismiss a suggestion, or bring it back."""
+    if (index := _index(hass)) is None:
+        connection.send_error(msg["id"], ERR_NOT_LOADED, "Group Manager is not set up")
+        return
+    await index.async_dismiss(msg["suggestion_id"], msg["dismissed"])
     connection.send_result(msg["id"])
 
 

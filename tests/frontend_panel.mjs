@@ -34,10 +34,12 @@ const PLUGS = helper("Plugs", ["switch.p1", "switch.p2"], { domain: "switch", en
 
 function panel(groups = [COUNTER, KITCHEN, LIVING, MATTER, PLUGS], states = {}) {
   const p = Object.create(Panel.prototype);
-  p._data = { groups, errors: [] };
-  p._filter = { search: "", source: "", domain: "", kind: "", faster: false, by: "area" };
+  p._data = { groups, suggestions: [], errors: [] };
+  p._filter = { search: "", source: "", domain: "", kind: "", show: "", by: "area" };
   p._draft = null;
   p._sel = null;
+  p._selSuggestion = null;
+  p._dismissedToo = false;
   p._pending = null;
   p._hass = {
     areas: { kitchen: { name: "Kitchen" }, office: { name: "Office" } },
@@ -121,14 +123,14 @@ test("no advice, with the reason: Matter lights, and switches on deCONZ but not 
 test("filters: source, type, kind, can be faster, search in members and areas", () => {
   const p = panel();
   const shown = (filter) => {
-    p._filter = { search: "", source: "", domain: "", kind: "", faster: false, by: "area", ...filter };
+    p._filter = { search: "", source: "", domain: "", kind: "", show: "", by: "area", ...filter };
     return names(p._filtered());
   };
   assert.equal(shown({}).length, 5);
   assert.deepEqual(shown({ source: "deconz" }), ["Counter"]);
   assert.deepEqual(shown({ domain: "switch" }), ["Plugs"]);
   assert.deepEqual(shown({ kind: "native" }), ["Counter"]);
-  assert.deepEqual(shown({ faster: true }), ["Kitchen", "Living"]);
+  assert.deepEqual(shown({ show: "faster" }), ["Kitchen", "Living"]);
   assert.deepEqual(shown({ search: "shelf" }), ["Matter"]);
   assert.deepEqual(shown({ search: "kitchen" }), ["Kitchen"]);
 });
@@ -240,4 +242,93 @@ test("names are escaped", () => {
   const p = panel([g]);
   assert.match(p._row({ group: g, facts: p._factsOf(g) }, false), /&lt;b&gt;x&lt;\/b&gt;/);
   assert.doesNotMatch(p._detailHtml(), /<b>x/);
+});
+
+const suggestion = (name, ids, uses, extra = {}) => ({
+  id: `x:${ids}`, domain: ids[0].split(".")[0], name, members: ids.map(member), existing: null, dismissed: false,
+  uses: uses.map((id) => ({ entity_id: id, name: id.split(".")[1], edit_url: id.startsWith("automation.") ? `/config/automation/edit/${id}` : null })), ...extra,
+});
+const OUTDOOR = suggestion("Outdoor", ["switch.p1", "switch.p2"], ["automation.on", "automation.off"]);
+const NAMELESS = suggestion("", ["light.sofa", "light.floor"], ["automation.tv", "script.film"]);
+function suggesting(suggestions, groups = [COUNTER]) {
+  const p = panel(groups);
+  p._data.suggestions = suggestions;
+  p._filter.show = "suggested";
+  return p;
+}
+
+test("suggestions: rows say the type, the members and who uses them", () => {
+  const html = suggesting([OUTDOOR, NAMELESS])._suggestedHtml();
+  assert.match(html, /Outdoor<\/span>\s*<span class="sub">Switch group · 2 members · Used by 2 automations</);
+  assert.match(html, /sofa and floor<\/span>\s*<span class="sub">Light group · 2 members · Used by 1 automation and 1 script</);
+});
+
+test("suggestions: search and type filter them", () => {
+  const p = suggesting([OUTDOOR, NAMELESS]);
+  p._filter.search = "film";
+  assert.deepEqual(p._suggestions(), [NAMELESS]);
+  p._filter.search = "";
+  p._filter.domain = "switch";
+  assert.deepEqual(p._suggestions(), [OUTDOOR]);
+  p._filter.search = "film";
+  assert.match(p._suggestedHtml(), /No results found/);
+  assert.match(suggesting([])._suggestedHtml(), /No suggestions yet/);
+});
+
+test("a suggestion's detail: links to the automations, the commands, create and dismiss", () => {
+  const p = suggesting([OUTDOOR, NAMELESS]);
+  let html = p._suggestionHtml();
+  assert.match(html, /2 automations switch these switches together/);
+  assert.match(html, /href="\/config\/automation\/edit\/automation\.on" data-action="navigate"/);
+  assert.match(html, /Software · 2 commands/);
+  assert.match(html, /data-action="create-suggested"/);
+  assert.match(html, />Dismiss</);
+  p._selSuggestion = NAMELESS.id;
+  html = p._suggestionHtml();
+  assert.match(html, /data-action="more-info" data-entity="script\.film"/);
+});
+
+test("a suggestion with a group that has the same members: use that group", () => {
+  const p = suggesting([{ ...OUTDOOR, existing: PLUGS.id }], [PLUGS]);
+  const html = p._suggestionHtml();
+  assert.match(html, /Use Plugs in 2 automations in place of the separate switches/);
+  assert.match(html, /data-action="show-group"/);
+  assert.doesNotMatch(html, /create-suggested/);
+  assert.match(p._suggestedHtml(), /Plugs has the same members/);
+});
+
+test("dismissed suggestions show on request", () => {
+  const p = suggesting([{ ...OUTDOOR, dismissed: true }]);
+  assert.match(p._suggestedHtml(), /No suggestions yet/);
+  assert.match(p._suggestedHtml(), /Show dismissed \(1\)/);
+  assert.equal(p._currentSuggestion(), null);
+  p._dismissedToo = true;
+  assert.match(p._suggestedHtml(), /Outdoor/);
+  assert.match(p._suggestionHtml(), />Restore</);
+});
+
+test("dismiss sends the id, and Undo brings it back", async () => {
+  const p = suggesting([OUTDOOR]);
+  const sent = [];
+  let undo;
+  p._hass.connection = { sendMessagePromise: async (m) => sent.push(m) };
+  p._show = () => {};
+  p._toast = (_message, act) => (undo = act);
+  await p._dismiss(OUTDOOR, true);
+  await undo();
+  assert.deepEqual(sent.map((m) => [m.type, m.suggestion_id, m.dismissed]), [
+    ["group_manager/suggestion/dismiss", OUTDOOR.id, true],
+    ["group_manager/suggestion/dismiss", OUTDOOR.id, false],
+  ]);
+});
+
+test("the form for a suggestion starts filled in, and unchanged", () => {
+  const p = panel();
+  p._renderLive = p._renderEditor = () => {};
+  Object.defineProperty(p, "shadowRoot", { value: { querySelector: () => null } });
+  p._edit(null, { domain: "switch", name: "Outdoor", entities: ["switch.p1", "switch.p2"] });
+  assert.equal(p._dirty(), false);
+  assert.deepEqual(p._saveMessage(p._draft), {
+    type: "group_manager/helper/create", domain: "switch", name: "Outdoor", entities: ["switch.p1", "switch.p2"], hide_members: false, all: false,
+  });
 });

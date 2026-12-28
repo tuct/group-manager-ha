@@ -6,6 +6,9 @@ change: entity or device registry updates, a group's members (the entity_id
 attribute of a group entity), a config entry of the group or deconz
 integrations, a source's own event (Zigbee2MQTT's MQTT topic), and the
 Group helpers that Group Manager writes itself.
+
+The snapshot also has the groups to suggest (suggestions.py). They follow the
+automations and scripts; the index keeps the ones the user dismissed.
 """
 
 from __future__ import annotations
@@ -20,15 +23,22 @@ from homeassistant.core import CALLBACK_TYPE, Event, EventStateChangedData, Home
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.helpers.debounce import Debouncer
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
+from homeassistant.helpers.storage import Store
 
-from .const import GROUP_DOMAINS, REFRESH_DELAY
+from .const import DOMAIN, GROUP_DOMAINS, REFRESH_DELAY
 from .model import Group
 from .sources import Source
+from .suggestions import async_suggestions
 
 _LOGGER = logging.getLogger(__name__)
 
 # config entries whose changes change groups
 _WATCHED_ENTRY_DOMAINS = frozenset({"group", "deconz", "zha", "mqtt"})
+# what the suggestions come from; a script has no event for a reload, but its state
+# goes and comes back
+_SUGGESTION_DOMAINS = frozenset({"automation", "script"})
+_EVENT_AUTOMATION_RELOADED = "automation_reloaded"
+_STORAGE_VERSION = 1
 
 
 class GroupIndex:
@@ -38,6 +48,10 @@ class GroupIndex:
         """Ask these sources."""
         self.hass = hass
         self.sources = sources
+        self._dismissed: set[str] = set()
+        self._store: Store[dict[str, list[str]]] = Store(
+            hass, _STORAGE_VERSION, f"{DOMAIN}.dismissed"
+        )
         self._listeners: list[Callable[[], None]] = []
         self._unsubs: list[CALLBACK_TYPE] = []
         self._debouncer = Debouncer(
@@ -46,7 +60,7 @@ class GroupIndex:
 
     @callback
     def snapshot(self) -> dict[str, Any]:
-        """All groups, sorted by name, and the sources that failed."""
+        """All groups, sorted by name, the groups to suggest, and the sources that failed."""
         groups: list[Group] = []
         errors: list[dict[str, str]] = []
         for source in self.sources:
@@ -56,7 +70,30 @@ class GroupIndex:
                 _LOGGER.exception("Group source %s failed", source.name)
                 errors.append({"source": source.name, "error": str(err) or type(err).__name__})
         groups.sort(key=lambda g: (g.name.casefold(), g.id))
-        return {"groups": [g.as_dict() for g in groups], "errors": errors}
+        suggestions: list[dict[str, Any]] = []
+        try:
+            suggestions = async_suggestions(self.hass, groups, self._dismissed)
+        except Exception as err:
+            _LOGGER.exception("Could not look for groups to suggest")
+            errors.append({"source": "suggestions", "error": str(err) or type(err).__name__})
+        return {
+            "groups": [g.as_dict() for g in groups],
+            "suggestions": suggestions,
+            "errors": errors,
+        }
+
+    async def async_load(self) -> None:
+        """Read which suggestions the user dismissed."""
+        self._dismissed = set((await self._store.async_load() or {}).get("ids", []))
+
+    async def async_dismiss(self, suggestion_id: str, dismissed: bool) -> None:
+        """Dismiss a suggestion, or bring it back."""
+        if dismissed:
+            self._dismissed.add(suggestion_id)
+        else:
+            self._dismissed.discard(suggestion_id)
+        await self._store.async_save({"ids": sorted(self._dismissed)})
+        self._notify()
 
     async def async_start(self) -> None:
         """Follow the sources and the registries."""
@@ -73,6 +110,7 @@ class GroupIndex:
             bus.async_listen(
                 EVENT_STATE_CHANGED, self._on_state, event_filter=self._members_changed
             ),
+            bus.async_listen(_EVENT_AUTOMATION_RELOADED, self._on_event),
             async_dispatcher_connect(self.hass, SIGNAL_CONFIG_ENTRY_CHANGED, self._on_entry),
         ]
 
@@ -115,11 +153,13 @@ class GroupIndex:
     @staticmethod
     @callback
     def _members_changed(data: EventStateChangedData) -> bool:
-        """A group entity came, went, or got other members (its entity_id attribute)."""
-        entity_id = data["entity_id"]
-        if entity_id.split(".", 1)[0] not in GROUP_DOMAINS:
-            return False
+        """A group got other members (its entity_id attribute), or an automation came or went."""
+        domain = data["entity_id"].split(".", 1)[0]
         old, new = data["old_state"], data["new_state"]
+        if domain in _SUGGESTION_DOMAINS:
+            return old is None or new is None
+        if domain not in GROUP_DOMAINS:
+            return False
         old_members = old.attributes.get("entity_id") if old else None
         new_members = new.attributes.get("entity_id") if new else None
         return old_members != new_members

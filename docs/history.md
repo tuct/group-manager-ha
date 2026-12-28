@@ -8,6 +8,7 @@ The first version.
 - Sources: Group helpers (light, switch), YAML groups, deCONZ, ZHA, Zigbee2MQTT and the Matter groups of the Matter Binding Helper.
 - Each group shows its source, its members with their protocol, its kind and its number of commands. The kinds are **Native**, **Hybrid** and **Software**.
 - **Can be faster**: Group Manager finds groups that can need fewer commands. If a native group already contains some of the members, one button puts it in their place. **Undo** puts the members back.
+- **Suggested**: Group Manager finds lights or switches that automations and scripts switch together, and suggests a group. It does not change the automations.
 - Create, change and delete light and switch Group helpers. Group Manager uses the flows of the `group` integration.
 - Filters: kind, source, type, only the groups that can be faster, and a search field. The groups are sorted by area or by source.
 - The page follows the Home Assistant design guidelines, in light and dark, on a desktop and on a phone.
