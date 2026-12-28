@@ -9,6 +9,9 @@ power plugs, as a switch.
 The integration does not see that a group is deleted: it keeps the group until
 it loads again. So deCONZ is asked for its groups each time a panel opens, and
 the ones that it does not have any more are hidden.
+
+The group "Phoscon_All_Off" is hidden too: Phoscon makes it by itself, with all
+lights in it. deCONZ does not mark it, so it is known by its name.
 """
 
 from __future__ import annotations
@@ -29,6 +32,7 @@ _LOGGER = logging.getLogger(__name__)
 
 DECONZ_DOMAIN = "deconz"
 _TIMEOUT = 10  # seconds
+_INTERNAL = "phoscon_all_off"
 
 
 @callback
@@ -97,6 +101,8 @@ class DeconzSource(StaticSource):
             deleted = self._deleted.get(hub.bridgeid, frozenset())
             for group in hub.api.groups.values():
                 if not group.lights or group.resource_id in deleted:
+                    continue
+                if group.name.lower() == _INTERNAL:
                     continue
                 entity_id = group_entity(registry, hub, group)
                 members = []

@@ -184,6 +184,7 @@ class GroupManagerPanel extends HTMLElement {
     this._trail = []; // the pages before it, for Back
     this._scroll = 0; // where the start page was
     this._oldToo = false; // also show the remotes that are gone
+    this._othersToo = false; // also show the lights and switches with no group and no control
     this._zha = { device: "", reading: false, result: null }; // the remote to ask for its bindings
     this._dismissedToo = false; // also show the dismissed suggestions
     this._pending = null; // the id of a group just created, until it is in the data
@@ -799,12 +800,35 @@ class GroupManagerPanel extends HTMLElement {
   _shown(map, col) {
     const q = this._search.trim().toLowerCase();
     const near = this._narrow && this._sel ? this._path(map.edges, this._sel).near : null;
+    const others = col === "light" ? new Set(this._others(map)) : null;
     return map[`${col}s`].filter((n) => {
-      if (n.old || (near && !near.has(n.key))) return false;
+      if (n.old || (near && !near.has(n.key)) || others?.has(n)) return false;
       if (!q || near) return true;
       const words = [n.name, n.key, n.section, n.what, KINDS[n.kind]?.label, n.words, n.faster && "can be faster", ...n.connections.map((c) => this._connectionOf(c).label)];
       return words.filter(Boolean).join(" ").toLowerCase().includes(q);
     });
+  }
+
+  // The lights and switches with no group and no control: most are settings of a device.
+  // They are behind a button, but a search finds them. None if nothing is connected yet.
+  _others(map) {
+    if (this._search.trim() || (this._narrow && this._sel)) return [];
+    const others = map.lights.filter((n) => !n.groups && !n.count);
+    return others.length < map.lights.length ? others : [];
+  }
+
+  _othersHtml(map, path) {
+    const others = this._others(map);
+    if (!others.length) return "";
+    return `<button class="btn plain" data-action="others-too" aria-expanded="${this._othersToo}">${this._othersToo ? "Hide" : "Show"} ${plural(others.length, "other")}</button><p class="muted none">Not in a group, and no control found.</p>${
+      this._othersToo ? this._sectionsHtml(others, (n) => this._cardHtml(n, path, null)) : ""
+    }`;
+  }
+
+  _sectionsHtml(nodes, card) {
+    const sections = new Map();
+    for (const n of nodes) sections.set(n.section, [...(sections.get(n.section) || []), n]);
+    return [...sections].map(([name, list]) => `<h3 class="section">${esc(name)}</h3><div class="items">${list.map(card).join("")}</div>`).join("");
   }
 
   _shownEdges(map) {
@@ -856,13 +880,9 @@ class GroupManagerPanel extends HTMLElement {
   _colHtml(map, { col, title, empty, none }, path) {
     const list = this._shown(map, col);
     const focused = this._narrow && path;
-    const sections = new Map();
-    for (const n of list) sections.set(n.section, [...(sections.get(n.section) || []), n]);
-    const html = [...sections].map(
-      ([name, nodes]) => `<h3 class="section">${esc(name)}</h3><div class="items">${nodes.map((n) => this._cardHtml(n, path, focused ? this._how(map, path, this._sel, n) : null)).join("")}</div>`,
-    );
+    const html = [this._sectionsHtml(list, (n) => this._cardHtml(n, path, focused ? this._how(map, path, this._sel, n) : null))];
     if (!list.length) html.push(`<p class="muted none">${focused ? none : this._search.trim() ? "No results found. Try changing the search." : empty}</p>`);
-    if (!focused) html.push(col === "control" ? this._oldHtml(map) + this._zhaHtml() : col === "group" ? this._suggestedHtml() : "");
+    if (!focused) html.push(col === "control" ? this._oldHtml(map) + this._zhaHtml() : col === "group" ? this._suggestedHtml() : this._othersHtml(map, path));
     return `<section aria-label="${title}"><h2>${title} <span class="muted">${list.length}</span></h2>${html.join("")}</section>`;
   }
 
@@ -1456,6 +1476,10 @@ class GroupManagerPanel extends HTMLElement {
         this._oldToo = !this._oldToo;
         this._renderLive();
         break;
+      case "others-too":
+        this._othersToo = !this._othersToo;
+        this._renderLive();
+        break;
       case "read-bindings":
         await this._readBindings();
         break;
@@ -1769,6 +1793,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 h3.section { margin: ${sp(4)} ${sp(1)} ${sp(2)}; font-size: ${fs("m")}; color: var(--secondary-text-color); }
 .none { padding: ${sp(4)} ${sp(1)}; }
 .cols section > .btn { margin-top: ${sp(3)}; }
+.btn + .none { padding: 0 ${sp(4)}; font-size: ${fs("s")}; }
 .items { display: flex; flex-direction: column; gap: ${sp(2)}; }
 .item { position: relative; z-index: 1; overflow: hidden; background: var(--gm-card); border: 1px solid var(--ha-card-border-color, var(--gm-line)); border-radius: ${br("lg")}; }
 .item:hover { border-color: var(--gm-edge); }

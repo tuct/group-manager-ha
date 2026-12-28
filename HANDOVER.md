@@ -35,7 +35,7 @@ The structure is copied from `room-climate-ha`: a plain web component with no bu
 | `sources/__init__.py` | The `Source` protocol, `StaticSource`, and `device_groups()`, shared by ZHA and Zigbee2MQTT (one Group for each group entity on the group's device) |
 | `sources/helper.py` | Group helpers: config entries of domain `group`, `options["group_type"]` light/switch, members from `options["entities"]` |
 | `sources/yaml_group.py` | YAML groups: states with an `entity_id` attribute on platform `group` with no config entry. Skips Group helpers and entities of other sources |
-| `sources/deconz.py` | `entry.runtime_data.api.groups`. Group entity unique id `<bridgeid>-<deconz_id>`; member lights by `light.unique_id`, as a light or (plugs) a switch. pydeconz ignores the event of a deleted group, so `async_refresh` reads `GET /groups` each time a panel opens and hides the groups that are gone |
+| `sources/deconz.py` | `entry.runtime_data.api.groups`. Group entity unique id `<bridgeid>-<deconz_id>`; member lights by `light.unique_id`, as a light or (plugs) a switch. pydeconz ignores the event of a deleted group, so `async_refresh` reads `GET /groups` each time a panel opens and hides the groups that are gone. It also hides `Phoscon_All_Off` by its name: Phoscon makes this group by itself, and deCONZ does not mark it |
 | `sources/zha.py` | `zha.helpers.get_zha_gateway_proxy(hass).group_proxies`; members by the device registry connection `("zigbee", ieee)` |
 | `sources/z2m.py` | Subscribes to the retained `<base>/bridge/groups`. Group device identifier `("mqtt", "zigbee2mqtt_1221051039810110150109113116116_<id>")`, members `("mqtt", "zigbee2mqtt_<ieee>")` |
 | `sources/matter_helper.py` | Entities with the attribute `matter_group_id` (Matter Binding Helper). Panel path `/matter-binding-helper-panel` |
@@ -64,7 +64,7 @@ The structure is copied from `room-climate-ha`: a plain web component with no bu
 | What | Command | Result on 2026-12-28 |
 |---|---|---|
 | Backend | `pytest -q -p no:cacheprovider` | 100 passed, HA 2026.10.4 |
-| Panel | `node --test tests/frontend_panel.mjs` | 46 passed |
+| Panel | `node --test tests/frontend_panel.mjs` | 47 passed |
 | Lint | `ruff check .` and `ruff format --check .` | clean |
 
 **On Windows:** HA does not support Windows. Use a Python 3.14.8 venv from uv and a POSIX shim on `PYTHONPATH`. The memory note `ha-tests-on-windows` has the details. The session's copies (`gm-venv`, `gm-shim` in the scratchpad) can be gone; build them again:

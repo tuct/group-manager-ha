@@ -80,6 +80,9 @@ async def test_deconz(hass: HomeAssistant) -> None:
                     name="Living", lights=["1", "2", "9"], deconz_id="/groups/5", resource_id="5"
                 ),
                 "6": NS(name="Empty", lights=[], deconz_id="/groups/6", resource_id="6"),
+                "7": NS(
+                    name="Phoscon_All_Off", lights=["1"], deconz_id="/groups/7", resource_id="7"
+                ),
             },
         ),
     )

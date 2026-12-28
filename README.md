@@ -42,7 +42,7 @@ Group Manager shows all groups together, with the kind and the number of command
 |---|---|---|
 | Group helpers (light, switch) | The config entries of the `group` integration | On the page |
 | YAML groups (`platform: group`) | The `entity_id` attribute of the group entity | In `configuration.yaml` |
-| deCONZ | The groups of the deCONZ gateway | In deCONZ (Phoscon) |
+| deCONZ | The groups of the deCONZ gateway, but not the internal group `Phoscon_All_Off` | In deCONZ (Phoscon) |
 | ZHA | The ZHA groups | On the ZHA *Groups* page |
 | Zigbee2MQTT | The topic `zigbee2mqtt/bridge/groups` | In the Zigbee2MQTT frontend |
 | Matter | The group entities of the [Matter Binding Helper](https://github.com/cedricziel/ha-matter-binding-helper) | In the Matter Binding Helper |
@@ -59,6 +59,8 @@ Lines connect the items:
 
 - A thin line: Home Assistant sends the commands.
 - A thick line: the devices do it. This also works without Home Assistant.
+
+The last list shows only the lights and switches that are in a group or have a control. To see the others, select **Show … others** at the end of the list. The search field also finds them.
 
 A small window shows the lists without lines. A phone shows one list at a time.
 

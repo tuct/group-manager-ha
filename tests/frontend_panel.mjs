@@ -35,7 +35,7 @@ const PLUGS = helper("Plugs", ["switch.p1", "switch.p2"], { domain: "switch", en
 function panel(groups = [COUNTER, KITCHEN, LIVING, MATTER, PLUGS], states = {}) {
   const p = Object.create(Panel.prototype);
   p._data = { groups, suggestions: [], controls: [], networks: {}, errors: [] };
-  Object.assign(p, { _search: "", _tab: "group", _draft: null, _sel: null, _page: null, _trail: [], _scroll: 0 });
+  Object.assign(p, { _search: "", _tab: "group", _othersToo: false, _draft: null, _sel: null, _page: null, _trail: [], _scroll: 0 });
   p._zha = { device: "", reading: false, result: null };
   p._dismissedToo = false;
   p._pending = null;
@@ -501,7 +501,7 @@ test("a selected item: what leads to it and what comes from it, the rest is only
   const html = p._colsHtml(map);
   assert.match(html, /item sel" data-key="helper:Kitchen"/);
   assert.match(html, /item near" data-key="light.desk"/);
-  assert.match(html, /item dim" data-key="switch.p1"/);
+  assert.match(html, /item dim" data-key="deconz:Counter"/);
   assert.deepEqual(p._shownEdges(map).map((e) => e.state).sort(), ["dim", "dim", "dim", "lit", "lit", "lit", "lit", "lit"]);
   assert.match(p._barHtml(map), /Connected to 2 controls, 1 group, and 2 lights\./);
 });
@@ -558,4 +558,22 @@ test("a new group opens its own page; Back goes to the start page", async () => 
   assert.deepEqual([p._page, p._pending, p._draft], [{ kind: "group", id: "helper:n1" }, "helper:n1", null]);
   p._back();
   assert.equal(p._page, null);
+});
+
+test("lights and switches that nothing uses are behind a button; a search finds them", () => {
+  const p = panel([KITCHEN], { "light.a": ["on"], "light.lonely": ["on"], "switch.schedule": ["off"] });
+  const shown = () => p._shown(p._map(), "light").map((n) => n.key);
+  assert.deepEqual(shown().filter((k) => /lonely|schedule/.test(k)), []);
+  assert.ok(shown().includes("light.a"));
+  assert.match(p._colsHtml(p._map()), /aria-expanded="false">Show \d+ others</);
+  assert.doesNotMatch(p._colsHtml(p._map()), /data-key="light.lonely"/);
+  p._othersToo = true;
+  assert.match(p._colsHtml(p._map()), />Hide \d+ others<[\s\S]*data-key="light.lonely"/);
+  p._othersToo = false;
+  p._search = "lonely";
+  assert.deepEqual(shown(), ["light.lonely"]);
+  assert.doesNotMatch(p._colsHtml(p._map()), /others-too/);
+  // nothing is connected yet: show everything
+  const fresh = panel([], { "light.lonely": ["on"] });
+  assert.ok(fresh._shown(fresh._map(), "light").some((n) => n.key === "light.lonely"));
 });
