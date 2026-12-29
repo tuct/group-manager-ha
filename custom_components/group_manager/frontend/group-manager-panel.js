@@ -120,7 +120,9 @@ const COLS = [
   { col: "light", tab: "Lights and switches", title: "Lights and switches", empty: "No lights or switches yet. Add one to Home Assistant.", none: "No lights or switches." },
 ];
 const NO_AREA = "No area";
-const UNAVAILABLE = "Unavailable"; // the last section of the lights and switches
+const DECONZ_RULES = "deCONZ rules"; // they cannot have an area
+const UNAVAILABLE = "Unavailable"; // the last section of the remotes, and of the lights and switches
+const byArea = (a, b) => (a.section === UNAVAILABLE) - (b.section === UNAVAILABLE) || (a.section === NO_AREA) - (b.section === NO_AREA) || a.section.localeCompare(b.section) || a.name.localeCompare(b.name);
 // an icon with a line through it; the wide line below makes a gap
 const crossedOut = (path) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"></path><path class="gap" d="M3 3L21 21"></path><path class="slash" d="M3 3L21 21"></path></svg>`;
 // a bulb with a small plug: a switch that is shown as a light
@@ -311,6 +313,7 @@ class GroupManagerPanel extends HTMLElement {
     this._created = null; // the id of the last group that was created here
     this._pending = null; // the id of a group just created, until it is in the data
     this._busy = false; // a swap is on its way
+    this._areas = null; // what is selected on the page that sets many areas (refer to _newAreas)
     this._draft = null; // the open form: {mode, entryId, ownEntity, domain, name, entities, hide_members, all, search, order, saved, errName, errMembers, error, saving}
     this._beforeUnload = (e) => {
       if (this._dirty() || this._change?.phase === "saving") e.preventDefault();
@@ -581,12 +584,13 @@ class GroupManagerPanel extends HTMLElement {
   _controlNodes() {
     const remotes = this._remotes().map((x) => {
       const connection = this._remoteConnection(x);
+      const gone = !x.warning && this._isUnavailable(x.device_id);
+      const area = this._areaName(this._hass?.devices?.[x.device_id]?.area_id);
       return {
-        col: "control", key: x.id, name: x.name, what: "Remote", icon: "remote", section: "Remotes", old: !!x.warning, gone: !x.warning && this._isUnavailable(x.device_id), connections: connection ? [connection] : [],
+        col: "control", key: x.id, name: x.name, what: "Remote", icon: "remote", section: gone ? UNAVAILABLE : area || NO_AREA, words: area, old: !!x.warning, gone, connections: connection ? [connection] : [],
         targets: x.uses.filter((u) => u.target).map((u) => u.target), starts: x.uses.filter((u) => u.control).map((u) => u.control.entity_id), byDevice: CONTROLS[x.kind]?.byDevice, remote: x,
       };
     });
-    remotes.sort((a, b) => a.gone - b.gone); // the others stay by name
     const others = new Map();
     for (const c of this._data?.controls || []) {
       if (this._hasButtons(c)) continue;
@@ -594,25 +598,26 @@ class GroupManagerPanel extends HTMLElement {
       const rule = isRemote(c);
       if (!others.has(key))
         others.set(key, {
-          col: "control", key, name: c.name, what: rule ? "deCONZ rule" : CONTROLS[c.kind].label, icon: rule ? "robot" : CONTROLS[c.kind].icon, section: rule ? "deCONZ rules" : "Automations and scripts",
+          col: "control", key, name: c.name, what: rule ? "deCONZ rule" : CONTROLS[c.kind].label, icon: rule ? "robot" : CONTROLS[c.kind].icon, section: rule ? DECONZ_RULES : this._areaName(this._areaOf(c.entity_id)) || NO_AREA,
           old: !!c.warning, connections: rule ? ["zigbee"] : [], targets: [], starts: [], byDevice: rule, controls: [],
         });
       const node = others.get(key);
       node.controls.push(c);
       node.targets.push(...Object.keys(c.does));
     }
-    return [...remotes, ...[...others.values()].sort((a, b) => a.section.localeCompare(b.section) || a.name.localeCompare(b.name))];
+    // an area has remotes, automations and scripts; the remotes are first
+    const last = (n) => n.section === DECONZ_RULES;
+    return [...remotes, ...others.values()].sort((a, b) => last(a) - last(b) || (a.section === b.section && !!b.remote - !!a.remote) || byArea(a, b));
   }
 
   // Everything on the start page, and the connections between them. dev: the devices do it, not Home Assistant.
   _map() {
-    const byArea = (a, b) => (a.section === UNAVAILABLE) - (b.section === UNAVAILABLE) || (a.section === NO_AREA) - (b.section === NO_AREA) || a.section.localeCompare(b.section) || a.name.localeCompare(b.name);
     const controls = this._controlNodes();
     const groups = (this._data?.groups || [])
       .map((g) => {
         const facts = this._factsOf(g);
         return {
-          col: "group", key: g.id, name: g.name, what: "Group", icon: "group", section: this._areaName(g.area_id) || NO_AREA, kind: facts.kind, faster: !!facts.advice,
+          col: "group", key: g.id, name: g.name, what: "Group", icon: "group", section: this._areaName(g.area_id || this._areaOf(g.entity_id)) || NO_AREA, kind: facts.kind, faster: !!facts.advice,
           connections: [...new Set(facts.leaves.map((id) => this._connection(id)))].sort(), leaves: facts.leaves, members: g.members.map((m) => m.entity_id), byDevice: this._isNative(g),
           count: 0, words: SOURCES[g.source]?.label || g.source, screens: this._screensOf(g.entity_id),
         };
@@ -878,6 +883,7 @@ class GroupManagerPanel extends HTMLElement {
             <input class="search" type="search" placeholder="Search remotes, groups, lights, switches" data-filter="search" aria-label="Search remotes, automations, groups, lights, switches, and areas">
             <div class="seg seg-slot" role="group" aria-label="Show"></div>
             <div class="bar-slot" role="status"></div>
+            <div class="areas-slot"></div>
             <div class="errors-slot"></div>
             <div class="legend muted" hidden><span><svg class="line"><path class="e lit" d="M0 4H32"></path></svg>Home Assistant sends the commands</span><span><svg class="line"><path class="e dev lit" d="M0 4H32"></path></svg>The devices do it, also without Home Assistant</span></div>
             <div class="board"><svg class="lines" aria-hidden="true"></svg><div class="cols"></div></div>
@@ -929,6 +935,7 @@ class GroupManagerPanel extends HTMLElement {
     this._put(".seg-slot", !notLoaded && this._narrow && !focused ? this._tabsHtml(map) : "");
     this._put(".bar-slot", notLoaded || (this._narrow && !focused) ? "" : this._barHtml(map));
     this._put(".errors-slot", notLoaded || this._errorsHtml());
+    this._put(".areas-slot", notLoaded || this._sel ? "" : this._areasSlot());
     const changed = this._put(".cols", notLoaded ? "" : this._colsHtml(map));
     this._links = map ? this._shownEdges(map) : [];
     const key = JSON.stringify([this._links, !!this._narrow]);
@@ -957,6 +964,7 @@ class GroupManagerPanel extends HTMLElement {
       const node = this._controlNodes().find((n) => n.key === id);
       return node ? [node.what, node.name] : ["Remote"];
     }
+    if (kind === "areas") return ["Set areas"];
     if (kind === "as-light" || kind === "as-switch") return [kind === "as-light" ? "Show as light" : "Show as switch", this._changeName()].filter(Boolean);
     if (kind === "use-group") return ["Group", this._groupById(id)?.name, "Where it is used"].filter(Boolean);
     if (kind === "suggestion") {
@@ -1052,6 +1060,7 @@ class GroupManagerPanel extends HTMLElement {
     const n = map.all.get(this._sel);
     if (!n) return '<div class="bar"><div><strong>See what is connected</strong><div>Select a remote, a group, a light, or a switch. ' + (this._only ? "Group Manager then shows only what is connected to it." : "Everything that it is connected to is then highlighted.") + "</div></div></div>";
     const near = [...this._path(map.edges, n.key).near].map((key) => map.all.get(key));
+    const place = this._placeOf(n);
     const count = (col) => near.filter((x) => x.col === col).length;
     const parts = [
       count("control") && plural(count("control"), "control"),
@@ -1061,6 +1070,7 @@ class GroupManagerPanel extends HTMLElement {
     const choice = (only, text) => `<button class="${this._only === only ? "on" : ""}" data-action="only" data-value="${only}" aria-pressed="${this._only === only}">${text}</button>`;
     return `<div class="bar on"><div><strong>${esc(n.name)}</strong><div>${parts.length ? `Connected to ${esc(listed(parts.flatMap((p) => p.split(" and "))))}.` : "Not connected to anything."}</div></div>
       ${this._narrow ? "" : `<div class="seg" role="group" aria-label="When you select an item">${choice(false, "Highlight")}${choice(true, "Only connected")}</div>`}
+      ${place ? `<button class="btn outlined" data-action="area" data-id="${esc(place.key)}" data-entity="${n.col === "light" ? esc(n.key) : ""}">${place.set || place.behind ? "Change area" : "Set area"}</button>` : ""}
       <button class="btn accent" data-action="open" data-kind="${n.col}" data-id="${esc(n.key)}">Open details</button>
       ${this._narrow ? "" : '<button class="btn outlined" data-action="clear">Clear selection</button>'}</div>`;
   }
@@ -1248,14 +1258,15 @@ class GroupManagerPanel extends HTMLElement {
     if (kind === "suggestion") return this._suggestionHtml(id);
     if (kind === "as-light" || kind === "as-switch") return this._changeHtml(kind, id);
     if (kind === "use-group") return this._useGroupHtml(id);
+    if (kind === "areas") return this._areasHtml();
     const node = this._controlNodes().find((n) => n.key === id);
     if (!node) return GONE;
     return node.remote ? this._remoteHtml(node) : this._automationHtml(node);
   }
 
-  _head(name, meta, entityId = "", toggle = "") {
+  _head(name, meta, entityId = "", toggle = "", area = "") {
     const id = entityId ? `<button class="link" data-action="more-info" data-entity="${esc(entityId)}">${esc(entityId)}</button> · ` : "";
-    return `<div class="d-head"><div class="d-title"><h2>${esc(name)}</h2><div class="muted">${id}${esc(meta.filter(Boolean).join(" · "))}</div></div>${toggle}</div>`;
+    return `<div class="d-head"><div class="d-title"><h2>${esc(name)}</h2><div class="muted">${id}${area ? `${area} · ` : ""}${esc(meta.filter(Boolean).join(" · "))}</div></div>${toggle}</div>`;
   }
 
   // "Group › Kitchen": what it is, and which one
@@ -1307,7 +1318,9 @@ class GroupManagerPanel extends HTMLElement {
         ? `<div class="kind-box native"><strong>Works without Home Assistant</strong><div>${x.kind === "deconz" ? "The deCONZ gateway sends the commands." : "The remote sends its commands directly to the lights."}${starts.length ? ` Only ${esc(listed(starts))} ${starts.length === 1 ? "needs" : "need"} Home Assistant.` : ""}</div></div>`
         : '<div class="kind-box software"><strong>Needs Home Assistant</strong><div>Home Assistant receives each press and sends the commands.</div></div>';
     const where = { bilresa: "IKEA BILRESA", deconz: "deCONZ (Phoscon)", z2m: "Zigbee2MQTT", zha: "ZHA" }[x.kind];
-    return `${this._head(x.name, meta)}
+    const place = this._areaPlace("", x.device_id);
+    return `${this._head(x.name, meta, "", "", this._areaLink(place))}
+      ${x.warning ? "" : this._areaBox(place)}
       ${x.warning ? alertBox("warning", "", "This remote is gone, but its settings are still there. You can delete them.") : box}
       ${node.gone ? alertBox("warning", "This remote is unavailable", "Home Assistant cannot reach it. Press a button on the remote. If it stays unavailable, replace the battery.") : ""}
       ${x.buttons.size ? "" : '<p class="muted">Group Manager found nothing that this remote controls.</p>'}
@@ -1331,7 +1344,9 @@ class GroupManagerPanel extends HTMLElement {
       : c.entity_id
         ? `<button class="btn outlined" data-action="more-info" data-entity="${esc(c.entity_id)}">Show ${esc(node.what.toLowerCase())}</button>`
         : '<span class="muted">Change this rule in deCONZ.</span>';
-    return `${this._head(c.name, [node.what], c.entity_id)}
+    const place = this._placeOf(node);
+    return `${this._head(c.name, [node.what], c.entity_id, "", this._areaLink(place))}
+      ${this._areaBox(place)}
       ${node.controls.some((x) => !x.certain) ? alertBox("info", "", "Can also control other lights. The targets are selected when it runs.") : ""}
       <div class="two">${started.length ? `<div><h3>Started by</h3>${started.join("")}</div>` : ""}
       <div><h3>What it does</h3>${does.join("")}</div>${this._reaches(node.targets)}</div>
@@ -1355,8 +1370,9 @@ class GroupManagerPanel extends HTMLElement {
         )
       : "";
     const row = (g) => `<button class="member" ${this._open("group", g.id)}><span class="m-name">${this._which("Group", g.name)}</span><span class="m-state sub">${KINDS[this._factsOf(g).kind].label}</span>${icon(ICONS.next)}</button>`;
-    return `${this._head(l.name, [l.area || NO_AREA, this._connectionOf(this._connection(entityId)).label, this._switchOf(entityId) && AS_LIGHT], entityId, this._toggle(l))}
-      ${this._asLightHtml(entityId)}${advice}
+    const place = this._areaPlace(entityId);
+    return `${this._head(l.name, [!place && NO_AREA, this._connectionOf(this._connection(entityId)).label, this._switchOf(entityId) && AS_LIGHT], entityId, this._toggle(l), this._areaLink(place, entityId))}
+      ${this._areaBox(place, entityId)}${this._asLightHtml(entityId)}${advice}
       <div class="two"><div class="stack">${this._controlsHtml(entityId, one, l.controls)}${this._alsoOnHtml(entityId, groups)}</div>
       <div class="stack"><div><h3>In ${plural(groups.length, "group")}</h3>${groups.length ? groups.map(row).join("") : `<p class="muted">This ${one} is not in a group.</p>`}</div></div></div>
       <div class="actions"><button class="btn outlined" data-action="more-info" data-entity="${esc(entityId)}">Open ${one} settings</button></div>`;
@@ -2077,7 +2093,9 @@ class GroupManagerPanel extends HTMLElement {
     else if (g.edit_url) actions = `<a class="btn plain" href="${esc(g.edit_url)}" data-action="navigate">Edit in ${esc(src.where || src.label)}</a>`;
     else if (src.where) actions = `<span class="muted">Edit this group in ${esc(src.where)}.</span>`;
     if (this._canUse(g)) actions = `<button class="btn plain" ${this._open("use-group", g.id)}>Change where it is used</button>${actions}`;
-    return `${this._head(g.name, [src.label, this._areaName(g.area_id) || NO_AREA, facts.protocols.join(" + ")], g.entity_id, this._toggle(g))}
+    const place = g.entity_id ? this._areaPlace(g.entity_id) : null;
+    return `${this._head(g.name, [src.label, !place && (this._areaName(g.area_id) || NO_AREA), facts.protocols.join(" + ")], g.entity_id, this._toggle(g), this._areaLink(place))}
+      ${this._areaBox(place)}
       <div class="two"><div>
       <div class="kind-box ${facts.kind}"><strong>${esc(facts.label)}</strong><div>${esc(facts.text)}</div></div>
       ${this._useGroupBox(g)}${a ? alertBox("info", a.title, a.text, swap) : ""}
@@ -2098,6 +2116,269 @@ class GroupManagerPanel extends HTMLElement {
     const open = group ? this._open("group", group.id) : st ? this._open("light", m.entity_id) : `data-action="more-info" data-entity="${esc(m.entity_id)}"`;
     return `<button class="member" ${open}><span class="m-name">${this._which(what, this._name(m.entity_id))}</span>
       <span class="m-state">${esc(state)}<span class="sub">${esc(type)}</span></span>${icon(ICONS.next)}</button>`;
+  }
+
+  // ---- areas ----
+  // Home Assistant keeps the area in the device, or in the entity if that one is different.
+
+  // Where the area of an entity or a remote is kept; none if Home Assistant has no entry for it.
+  // A group can be in the device of a gateway, so only a deCONZ group, which is its own device, uses the device.
+  _areaPlace(entityId, deviceId = "") {
+    const reg = entityId ? this._hass?.entities?.[entityId] : null;
+    if (entityId && !reg) return null;
+    const id = reg ? reg.device_id : deviceId;
+    const device = id && this._hass?.devices?.[id];
+    const group = entityId && this._groupOf(entityId);
+    if (reg && (reg.area_id || !device || (group && group.source !== "deconz")))
+      return { key: `entity:${entityId}`, entity_id: entityId, set: reg.area_id || "", behind: device?.area_id || "" };
+    return device ? { key: `device:${id}`, device_id: id, set: device.area_id || "", behind: "" } : null;
+  }
+
+  _areaOf(entityId) {
+    const reg = this._hass?.entities?.[entityId];
+    return reg?.area_id || this._hass?.devices?.[reg?.device_id]?.area_id || "";
+  }
+
+  // the same for an item of the start page
+  _placeOf(n) {
+    if (n.remote) return this._areaPlace("", n.remote.device_id);
+    const entityId = n.col === "group" ? this._groupById(n.key)?.entity_id : n.col === "control" ? n.controls[0].entity_id : n.key;
+    return entityId ? this._areaPlace(entityId) : null;
+  }
+
+  // Each remote, automation, script, group, light and switch that can have an area, once for each device, with suggestions.
+  _areaItems() {
+    const items = new Map();
+    const add = (what, id, name, entityId, deviceId, used, open) => {
+      const place = this._areaPlace(entityId, deviceId);
+      if (!place) return;
+      if (!items.has(place.key)) items.set(place.key, { ...place, area: place.set || place.behind, what, open, names: [], entities: [], remotes: [], used: false });
+      const item = items.get(place.key);
+      item.names.push(name);
+      (entityId ? item.entities : item.remotes).push(id);
+      item.used ||= used;
+    };
+    const remotes = this._remotes().filter((x) => !x.warning);
+    for (const x of remotes) add("Remote", x.id, x.name, "", x.device_id, true, ["control", x.id]);
+    const automations = (this._data?.controls || []).filter((c) => c.entity_id && !this._hasButtons(c) && !c.warning);
+    for (const c of new Map(automations.map((x) => [x.entity_id, x])).values()) add(CONTROLS[c.kind].label, c.entity_id, c.name, c.entity_id, "", true, ["control", c.entity_id]);
+    for (const g of this._data?.groups || []) if (g.entity_id) add("Group", g.entity_id, g.name, g.entity_id, "", true, ["group", g.id]);
+    for (const l of this._lights()) add(l.entity_id.startsWith("switch.") ? "Switch" : "Light", l.entity_id, l.name, l.entity_id, "", !!(l.controls.names.length || l.controls.through.length), ["light", l.entity_id]);
+    const links = this._areaLinks(remotes);
+    return [...items.values()]
+      .map((x) => ({ ...x, name: x.remotes.length ? x.names[0] : this._short([...new Set(x.names)]), suggested: this._suggestAreas(x, links) }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  // what each remote and each automation controls
+  _areaLinks(remotes) {
+    const area = (x) => this._hass?.devices?.[x.device_id]?.area_id || "";
+    return {
+      remotes: new Map(remotes.map((x) => [x.id, { name: x.name, area: area(x), targets: [...new Set(x.uses.flatMap((u) => (u.target ? [u.target] : u.control.certain ? Object.keys(u.control.does) : [])))] }])),
+      automations: (this._data?.controls || []).filter((c) => !this._hasButtons(c) && !c.warning).map((c) => ({ id: c.entity_id, certain: c.certain, name: c.name, area: this._areaOf(c.entity_id), targets: Object.keys(c.does) })),
+    };
+  }
+
+  // The areas of what is connected to an item, the best first: [{area, why, sure}]. A nearer
+  // connection comes first. sure: more connections of that type are there than in any other area.
+  _suggestAreas({ area, entities, remotes }, links) {
+    const own = new Set(entities);
+    // a group without an area is where its lights are
+    const where = (id) => {
+      const known = this._areaOf(id);
+      if (known || !this._groupOf(id)) return [known];
+      return [...new Set([...this._walk([id]).leaves].map((leaf) => this._areaOf(leaf)))];
+    };
+    const at = (ids) => [...new Set(ids)].filter((id) => !own.has(id)).flatMap((id) => where(id).map((a) => ({ area: a, name: this._groupOf(id)?.name || this._name(id) })));
+    const are = (names, text) => `${this._short(names)} ${names.length === 1 ? "is" : "are"} ${text}`;
+    const parents = entities.flatMap((id) => this._controlsOf(id).through.map((t) => t.group)).filter((g) => g.entity_id);
+    const reached = new Set([...entities, ...parents.map((g) => g.entity_id)]);
+    const tiers = [
+      { near: at([...remotes.flatMap((id) => links.remotes.get(id)?.targets || []), ...links.automations.filter((x) => own.has(x.id)).flatMap((x) => x.targets)]), sure: !links.automations.some((x) => own.has(x.id) && !x.certain), why: (n) => `It controls ${this._short(n)}` },
+      { near: at(entities.filter((id) => this._groupOf(id)).flatMap((id) => this._groupOf(id).members.map((m) => m.entity_id))), sure: true, why: (n) => are(n, "in this group") },
+      { near: at(parents.map((g) => g.entity_id)), sure: true, why: (n) => `It is in the ${n.length === 1 ? "group" : "groups"} ${this._short(n)}` },
+      { near: [...links.remotes].filter(([id, x]) => !remotes.includes(id) && x.targets.some((t) => reached.has(t))).map(([, x]) => x), sure: true, why: (n) => `${this._short(n)} ${n.length === 1 ? "controls" : "control"} it` },
+      { near: links.automations.filter((x) => x.targets.some((t) => reached.has(t))), sure: false, why: (n) => `${this._short(n)} ${n.length === 1 ? "controls" : "control"} it` },
+      { near: links.automations.filter((x) => x.targets.some((t) => reached.has(t))).flatMap((x) => at(x.targets.filter((t) => !reached.has(t)))), sure: false, why: (n) => `An automation or script also controls ${this._short(n)}` },
+    ];
+    const found = new Map();
+    for (const { near, sure, why } of tiers) {
+      const areas = new Map();
+      for (const x of near) if (this._areaName(x.area)) areas.set(x.area, (areas.get(x.area) || new Set()).add(x.name));
+      const list = [...areas].sort((a, b) => b[1].size - a[1].size || this._areaName(a[0]).localeCompare(this._areaName(b[0])));
+      const first = !found.size;
+      list.forEach(([id, names], n) => {
+        if (id !== area && !found.has(id)) found.set(id, { area: id, why: why([...names]), sure: first && sure && !n && names.size > (list[1]?.[1].size || 0) });
+      });
+    }
+    return [...found.values()].slice(0, 3);
+  }
+
+  _areaItem(key) {
+    return this._areaItems().find((x) => x.key === key);
+  }
+
+  // the area in the first line of a page: a button that changes it
+  _areaLink(place, entityId = "") {
+    if (!place) return "";
+    const name = this._areaName(place.set || place.behind);
+    return `<button class="link" data-action="area" data-id="${esc(place.key)}" data-entity="${esc(entityId)}" aria-label="${name ? `Change area, now ${esc(name)}` : "Set area"}">${esc(name || NO_AREA)}</button>`;
+  }
+
+  // on the page of an item without an area: what we suggest, one button for each
+  _areaBox(place, entityId = "") {
+    if (!place || place.set || place.behind) return "";
+    const suggested = this._areaItem(place.key)?.suggested || [];
+    const button = (style, action, text, area = "") => `<button class="btn ${style}" data-action="${action}" data-id="${esc(place.key)}" data-entity="${esc(entityId)}" data-area="${esc(area)}">${esc(text)}</button>`;
+    if (!suggested.length) return alertBox("info", "", "This item has no area.", button("plain", "area", "Set area"));
+    const [first] = suggested;
+    return alertBox(
+      "info",
+      suggested.length === 1 || first.sure ? `Is this in ${this._areaName(first.area)}?` : "In which area is this?",
+      `${first.why}.`,
+      `<div class="alert-actions">${suggested.map((s, n) => button(n ? "plain" : "outlined", "set-area", `Set ${this._areaName(s.area)}`, s.area)).join("")}${button("plain", "area", "Other area")}</div>`,
+    );
+  }
+
+  _areaOptions(selected, { suggested = [], none = "" } = {}) {
+    const option = (id, name) => `<option value="${esc(id)}" ${id === selected ? "selected" : ""}>${esc(name)}</option>`;
+    const first = suggested.map((s) => s.area);
+    const others = Object.entries(this._hass?.areas || {})
+      .filter(([id]) => !first.includes(id))
+      .sort((a, b) => a[1].name.localeCompare(b[1].name))
+      .map(([id, a]) => option(id, a.name))
+      .join("");
+    return `${none ? option("", none) : ""}${first.length ? `<optgroup label="Suggested">${first.map((id) => option(id, this._areaName(id))).join("")}</optgroup><optgroup label="Other areas">${others}</optgroup>` : others}`;
+  }
+
+  // the dialog for one item
+  _askArea(key, entityId = "") {
+    const item = this._areaItem(key);
+    if (!item) return;
+    // a device with more lights or switches: all of them, or only this one
+    const others = entityId && item.device_id ? item.entities.filter((id) => id !== entityId).map((id) => this._name(id)) : [];
+    const name = others.length ? this._name(entityId) : item.name;
+    const suggestions = item.suggested.map((s) => `<button class="member" value="${esc(s.area)}" data-pick><span class="m-name"><span class="name">${esc(this._areaName(s.area))}</span><span class="line sub">${esc(s.why)}</span></span></button>`).join("");
+    const body = `${suggestions ? `<h3>Suggested</h3>${suggestions}` : ""}
+      <label class="field">${suggestions ? "Or select an area" : "Area"}<select data-area>${this._areaOptions(item.set, { none: item.behind ? `Same as its device (${this._areaName(item.behind)})` : NO_AREA })}</select></label>
+      ${others.length ? `<label class="check"><input type="checkbox" data-only><span>Only ${esc(name)}<span class="line sub">The device also has ${esc(this._short(others))}.</span></span></label>` : ""}`;
+    this._ask({ title: `Area of ${name}`, body, label: "Save", tone: "accent" }, ({ area, only }) => {
+      const change = only ? { ...this._areaPlace(entityId), key: `entity:${entityId}`, entity_id: entityId, device_id: "", set: "", name } : item;
+      if (area !== change.set) this._setAreas([{ ...change, to: area }]);
+    });
+  }
+
+  async _writeAreas(changes) {
+    const failed = [];
+    const done = [];
+    for (const c of changes) {
+      const message = c.entity_id ? { type: "config/entity_registry/update", entity_id: c.entity_id } : { type: "config/device_registry/update", device_id: c.device_id };
+      try {
+        await this._hass.connection.sendMessagePromise({ ...message, area_id: c.to || null });
+        done.push(c);
+      } catch (err) {
+        failed.push({ ...c, error: reason(err) });
+      }
+    }
+    return { done, failed };
+  }
+
+  // changes: [{key, entity_id or device_id, name, set (the area before), to}]
+  async _setAreas(changes) {
+    const { done, failed } = await this._writeAreas(changes);
+    const where = [...new Set(done.map((c) => c.to))];
+    const what = done.length === 1 ? done[0].name : plural(done.length, "item");
+    const undo = async () => {
+      const back = await this._writeAreas(done.map((c) => ({ ...c, to: c.set, set: c.to })));
+      this._toast(back.failed.length ? `Could not undo the area of ${this._short(back.failed.map((c) => c.name))}: ${back.failed[0].error}` : "Change undone");
+    };
+    if (done.length) this._toast(where.length > 1 ? `Areas of ${what} set` : where[0] ? `${what} moved to ${this._areaName(where[0])}` : `Area of ${what} removed`, undo);
+    if (failed.length && this._page?.kind !== "areas") this._toast(`Could not set the area of ${this._short(failed.map((c) => c.name))}: ${failed[0].error}`);
+    return { done, failed };
+  }
+
+  // ---- the page that sets many areas ----
+
+  // picked: the check boxes that the user changed; to: the areas that the user selected
+  _newAreas() {
+    return { picked: new Map(), to: new Map(), bulk: "", others: false, all: false, saving: false, failed: [] };
+  }
+
+  _areaLists() {
+    const s = (this._areas ||= this._newAreas());
+    const items = this._areaItems();
+    const without = items.filter((x) => !x.area);
+    const suggested = without.filter((x) => x.suggested.length);
+    const rest = without.filter((x) => !x.suggested.length);
+    const lists = {
+      suggested,
+      free: rest.filter((x) => x.used),
+      others: rest.filter((x) => !x.used),
+      have: items.filter((x) => x.area).sort((a, b) => this._areaName(a.area).localeCompare(this._areaName(b.area)) || a.name.localeCompare(b.name)),
+    };
+    const isPicked = (x) => s.picked.get(x.key) ?? !!(suggested.includes(x) && x.suggested[0].sure);
+    const to = (x) => s.to.get(x.key) ?? x.suggested[0].area;
+    return {
+      ...lists,
+      isPicked,
+      to,
+      setSuggested: suggested.filter(isPicked),
+      // only what shows can be changed
+      setBulk: [...lists.free, ...(s.others ? lists.others : []), ...(s.all ? lists.have : [])].filter(isPicked),
+    };
+  }
+
+  _areasSlot() {
+    const missing = this._areaItems().filter((x) => !x.area && x.used).length;
+    return `<div class="h-row"><span class="muted">${missing ? `${plural(missing, "item")} ${missing === 1 ? "has" : "have"} no area.` : ""}</span><button class="btn outlined" ${this._open("areas", "")}>Set areas</button></div>`;
+  }
+
+  _areasHtml() {
+    const l = this._areaLists();
+    const s = this._areas;
+    const off = s.saving ? "disabled" : "";
+    const row = (x, right = "") => {
+      const gone = x.entities.length && x.entities.every((id) => this._state(id)?.state === "unavailable");
+      const sub = [x.what, gone && "Unavailable", x.area ? this._areaName(x.area) : x.suggested[0]?.why].filter(Boolean).join(" · ");
+      return `<div class="area-row"><label class="check"><input type="checkbox" data-action="area-pick" data-id="${esc(x.key)}" ${l.isPicked(x) ? "checked" : ""} ${off}><span class="m-name"><span class="name">${esc(x.name)}</span><span class="line sub">${esc(sub)}</span></span></label>${right}</div>`;
+    };
+    const target = (x) => `<select data-action="area-to" data-id="${esc(x.key)}" aria-label="Area for ${esc(x.name)}" ${off}>${this._areaOptions(l.to(x), x)}</select>`;
+    const head = (title, list, id) =>
+      `<div class="h-row"><h3>${title} (${list.length})</h3>${list.length > 1 ? `<button class="btn plain" data-action="area-all" data-id="${id}" ${off}>${list.every(l.isPicked) ? "Clear all" : "Select all"}</button>` : ""}</div>`;
+    const more = (list, id, open, text) =>
+      list.length ? `<div><button class="btn plain" data-action="area-more" data-id="${id}" aria-expanded="${open}">${open ? "Hide" : "Show"} ${text}</button></div>${open ? head(id === "have" ? "With an area" : "Not connected", list, id) + list.map((x) => row(x)).join("") : ""}` : "";
+    const n = l.setSuggested.length;
+    const m = l.setBulk.length;
+    return `<h2>Set areas</h2>
+      <p class="muted">An action for a complete area also controls the lights and switches that you put in it. Sensors and other parts of a device move with it.</p>
+      ${s.failed.length ? alertBox("error", `Could not set the area of ${plural(s.failed.length, "item")}`, s.failed.map((f) => `${f.name}: ${f.error}`).join(". ")) : ""}
+      ${l.suggested.length ? `<div class="area-list">${head("Suggested", l.suggested, "suggested")}<p class="muted">The suggestions come from what is connected. Check each area before you set it.</p>${l.suggested.map((x) => row(x, target(x))).join("")}
+        <div class="bar on area-bar"><div><strong>${plural(n, "item")} selected</strong></div><select data-action="area-each" aria-label="Area for the selected suggestions" ${n && !s.saving ? "" : "disabled"}><option value="" selected>Area in each line</option>${this._areaOptions(null)}</select>
+        <button class="btn accent" data-action="area-save" data-id="suggested" ${n && !s.saving ? "" : "disabled"}>${n ? `Set areas of ${plural(n, "item")}` : "Set areas"}</button></div></div>` : ""}
+      ${l.free.length ? head("No suggestion", l.free, "free") + l.free.map((x) => row(x)).join("") : l.suggested.length ? "" : "<p>Everything that is connected has an area.</p>"}
+      ${more(l.others, "others", s.others, `${plural(l.others.length, "item")} without a connection`)}
+      ${more(l.have, "have", s.all, `${plural(l.have.length, "item")} with an area`)}
+      ${m ? `<div class="bar on area-bar"><div><strong>${plural(m, "item")} selected</strong></div><select data-action="area-bulk" aria-label="Area for the selected items" ${off}>${s.bulk ? "" : '<option value="" selected>Select an area</option>'}${this._areaOptions(s.bulk)}</select>
+        <button class="btn accent" data-action="area-save" data-id="bulk" ${s.bulk && !s.saving ? "" : "disabled"}>Set area</button></div>` : ""}`;
+  }
+
+  _pickAreas(keys, on) {
+    for (const key of keys) this._areas.picked.set(key, on);
+    this._renderLive();
+  }
+
+  async _saveAreas(which) {
+    const l = this._areaLists();
+    const s = this._areas;
+    const changes = which === "bulk" ? l.setBulk.map((x) => ({ ...x, to: s.bulk })) : l.setSuggested.map((x) => ({ ...x, to: l.to(x) }));
+    if (!changes.length || s.saving) return;
+    Object.assign(s, { saving: true, failed: [] });
+    this._renderLive();
+    const { done, failed } = await this._setAreas(changes.filter((c) => c.to !== c.set));
+    for (const c of done) for (const map of [s.picked, s.to]) map.delete(c.key);
+    if (which === "bulk" && !failed.length) for (const c of changes) s.picked.delete(c.key);
+    Object.assign(s, { saving: false, failed });
+    this._renderLive();
   }
 
   // The form is drawn when it opens; after that only its parts change, so typing and scrolling stay.
@@ -2171,21 +2452,24 @@ class GroupManagerPanel extends HTMLElement {
   }
 
   // Ask before something that cannot be undone. Cancel has the focus.
-  _ask({ title, text, label, tone = "danger" }, act) {
+  // body: html in place of the text, for a choice; act gets what was selected
+  _ask({ title, text, body, label, tone = "danger" }, act) {
     const slot = this.shadowRoot.querySelector(".dialog-slot");
-    slot.innerHTML = `<dialog role="alertdialog" aria-labelledby="ask-title" aria-describedby="ask-text">
-      <h2 id="ask-title">${esc(title)}</h2><p id="ask-text">${esc(text)}</p>
+    slot.innerHTML = `<dialog role="${body ? "dialog" : "alertdialog"}" aria-labelledby="ask-title" ${body ? "" : 'aria-describedby="ask-text"'}>
+      <h2 id="ask-title">${esc(title)}</h2>${body ? `<div class="ask-body">${body}</div>` : `<p id="ask-text">${esc(text)}</p>`}
       <div class="actions"><button class="btn plain" value="no" autofocus>Cancel</button><button class="btn ${tone}" value="yes">${esc(label)}</button></div></dialog>`;
     const dialog = slot.querySelector("dialog");
     // not in the close event: browsers send that one only with the next frame
-    const finish = (value) => {
+    const finish = (value, area = slot.querySelector("[data-area]")?.value) => {
+      const only = !!slot.querySelector("[data-only]")?.checked;
       dialog.close();
       slot.innerHTML = "";
-      if (value === "yes") act();
+      if (value === "yes") act({ area, only });
     };
     dialog.addEventListener("click", (e) => {
-      const value = e.target.closest("button")?.value;
-      if (value) finish(value);
+      const button = e.target.closest("button");
+      if (button?.dataset.pick !== undefined) finish("yes", button.value);
+      else if (button?.value) finish(button.value);
     });
     dialog.addEventListener("cancel", (e) => {
       e.preventDefault();
@@ -2221,6 +2505,17 @@ class GroupManagerPanel extends HTMLElement {
     }
     if (t.dataset?.filter) {
       this._search = t.value;
+      this._renderLive();
+      return;
+    }
+    if (["area-to", "area-bulk", "area-each"].includes(t.dataset?.action)) {
+      if (e.type !== "change") return;
+      if (t.dataset.action === "area-bulk") this._areas.bulk = t.value;
+      else if (t.dataset.action === "area-each") for (const x of t.value ? this._areaLists().setSuggested : []) this._areas.to.set(x.key, t.value);
+      else {
+        this._areas.to.set(t.dataset.id, t.value);
+        this._areas.picked.set(t.dataset.id, true);
+      }
       this._renderLive();
       return;
     }
@@ -2364,6 +2659,31 @@ class GroupManagerPanel extends HTMLElement {
       case "reload-use":
         this._loadUse(this._change.id);
         this._renderLive();
+        break;
+      case "area":
+        this._askArea(id, target.dataset.entity);
+        break;
+      case "set-area": {
+        const item = this._areaItem(id);
+        if (item) await this._setAreas([{ ...item, to: target.dataset.area }]);
+        break;
+      }
+      case "area-pick":
+        this._pickAreas([id], target.checked);
+        break;
+      case "area-all": {
+        const l = this._areaLists();
+        this._pickAreas(l[id].map((x) => x.key), !l[id].every(l.isPicked));
+        break;
+      }
+      case "area-more": {
+        const which = id === "have" ? "all" : "others";
+        this._areas[which] = !this._areas[which];
+        this._renderLive();
+        break;
+      }
+      case "area-save":
+        await this._saveAreas(id);
         break;
       case "group-lights":
         this._edit(null, { domain: "light", entities: id.split(",") });
@@ -2522,6 +2842,7 @@ class GroupManagerPanel extends HTMLElement {
   // open the page of an item; Back returns to the page before it
   _visit(kind, id) {
     if (this._change?.phase !== "saving") this._change = null; // look again
+    if (kind === "areas") this._areas = this._newAreas();
     this._go(() => {
       this._page = { kind, id };
       this._draft = null;
@@ -2911,6 +3232,18 @@ input[type="checkbox"] { flex: none; width: 20px; height: 20px; margin: 0; accen
 .check.use { align-items: flex-start; padding: ${sp(1)} 0 ${sp(1)} ${sp(2)}; }
 .h-row { display: flex; align-items: center; justify-content: space-between; gap: ${sp(3)}; }
 .h-row h3 { margin: 0; }
+.area-row { display: flex; flex-wrap: wrap; align-items: center; gap: ${sp(1)} ${sp(3)}; padding: ${sp(1)} 0; border-bottom: 1px solid var(--gm-line); }
+.area-row .check { flex: 1 1 260px; min-width: 0; min-height: 48px; }
+.area-row .line { display: block; }
+.area-row select, .area-bar select { flex: 0 1 260px; width: auto; }
+.narrow .area-row select, .narrow .area-bar select { flex: 1 1 100%; }
+.area-list { display: flex; flex-direction: column; gap: ${sp(1)}; }
+.area-bar { position: sticky; bottom: ${sp(4)}; z-index: 1; background: linear-gradient(var(--gm-soft), var(--gm-soft)), var(--gm-card); }
+.narrow .area-bar > div { flex: 1 1 100%; }
+.ask-body { display: flex; flex-direction: column; gap: ${sp(3)}; margin: ${sp(4)} 0; }
+.ask-body h3 { font-size: ${fs("m")}; }
+.ask-body .line { display: block; }
+.field select { display: block; margin-top: ${sp(2)}; font-weight: 400; }
 .place { display: flex; flex-direction: column; }
 .place-actions { display: flex; flex-wrap: wrap; gap: ${sp(2)}; }
 .diff { margin: ${sp(1)} 0 ${sp(2)}; padding: ${sp(2)} 0; max-height: 400px; overflow: auto; border-radius: ${br("sm")}; background: var(--gm-quiet); font: ${fs("s")}/1.5 var(--ha-font-family-code, monospace); }

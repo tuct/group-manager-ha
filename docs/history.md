@@ -23,6 +23,7 @@ The first version.
 - One suggestion in place of two when only some of the lights have a brightness.
 - After you create a group, a preview shows each place that uses its lights: automations, scripts, dashboard cards and IKEA BILRESA remotes. You select where the group is used, and you can change each place back later.
 - **Show changes** shows the lines before and after a change.
+- Remotes, automations and scripts show their area. **Set areas** suggests an area for each item that has none, from what is connected to it, and sets many areas together. You can change the area of one item on its page or on the start page.
 - A switch that is shown as a light has its own icon, and the connection of the switch.
 
 Tested with the automatic tests on Home Assistant 2026.10.4. Every module also imports on Home Assistant 2026.12.3. It runs on one real installation, with deCONZ and Matter. ZHA and Zigbee2MQTT are tested with simulated data only.

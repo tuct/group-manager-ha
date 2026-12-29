@@ -1182,3 +1182,119 @@ test("automations that can use a group: also for a part of what they switch, not
   assert.equal(p._separate(["light.a", "light.desk"]), null);
   assert.equal(p._separate(["light.a"]), null);
 });
+
+// ---- areas ----
+
+// a remote, its group, the lights in it, and an automation; only some of them have an area
+function areas() {
+  const group = helper("Lamps", ["light.a", "light.b"]);
+  const p = panel([group], { "light.a": ["on"], "light.b": ["on"], "light.lamps": ["on"], "light.sofa": ["on"], "light.floor": ["on"], "switch.p1": ["on"], "switch.p2": ["on"], "automation.evening": ["on"] });
+  Object.assign(p._hass, {
+    areas: { kitchen: { name: "Kitchen" }, office: { name: "Office" } },
+    entities: { ...p._hass.entities, "light.lamps": { platform: "group" }, "automation.evening": { platform: "automation" }, "switch.p2": { platform: "deconz", device_id: "switch.p1" } },
+    devices: Object.fromEntries(["light.a", "light.b", "light.sofa", "light.floor", "switch.p1", "wheel"].map((id) => [id, { area_id: null }])),
+  });
+  const remote = control("Wheel", ["light.lamps"], { id: "wheel", kind: "bilresa", entity_id: null, buttons: ["Button 1"], device_id: "wheel" });
+  p._data.controls = [remote, control("Evening", ["light.sofa", "light.floor"], { entity_id: "automation.evening" })];
+  p.sent = [];
+  p.toasts = [];
+  p._hass.connection = { sendMessagePromise: async (m) => { if (m.device_id === p.broken) throw { message: "No access" }; p.sent.push(m); } };
+  p._toast = (message, undo) => p.toasts.push({ message, undo });
+  p._renderLive = () => {};
+  return p;
+}
+const suggested = (p, key) => p._areaItem(key).suggested.map((s) => [s.area, s.sure, s.why]);
+
+test("areas: what is connected gives the suggestion", () => {
+  const p = areas();
+  assert.deepEqual(suggested(p, "device:wheel"), []);
+  p._hass.entities["light.lamps"].area_id = "kitchen";
+  assert.deepEqual(suggested(p, "device:wheel"), [["kitchen", true, "It controls Lamps"]]);
+  assert.match(suggested(p, "device:light.a")[0][2], /^It is in the group /);
+  p._hass.entities["light.lamps"].area_id = null;
+  p._hass.devices.wheel.area_id = "office";
+  assert.deepEqual(suggested(p, "entity:light.lamps"), [["office", true, "Wheel controls it"]]);
+  assert.deepEqual(suggested(p, "device:light.a"), [["office", true, "Wheel controls it"]]); // through the group
+});
+
+test("areas: a remote is where most of its lights are, also those in a group without an area", () => {
+  const p = areas();
+  p._data.controls[0].does = control("", ["light.lamps", "light.sofa", "light.floor"]).does;
+  p._hass.devices["light.a"].area_id = "kitchen";
+  p._hass.devices["light.sofa"].area_id = "office";
+  assert.deepEqual(suggested(p, "device:wheel").map(([a, sure]) => [a, sure]), [["kitchen", false], ["office", false]]);
+  p._hass.devices["light.floor"].area_id = "office";
+  assert.deepEqual(suggested(p, "device:wheel").map(([a, sure]) => [a, sure]), [["office", true], ["kitchen", false]]);
+});
+
+test("areas: an automation gets an area from its lights; its lights from it only as a guess", () => {
+  const p = areas();
+  p._hass.devices["light.sofa"].area_id = "office";
+  assert.equal(suggested(p, "entity:automation.evening")[0][1], true);
+  assert.deepEqual(suggested(p, "device:light.floor").map(([a, sure]) => [a, sure]), [["office", false]]);
+  p._data.controls[1].certain = false; // a template can select other lights
+  assert.equal(suggested(p, "entity:automation.evening")[0][1], false);
+  // the first list: an area has remotes and automations together, the remotes first
+  p._hass.entities["automation.evening"].area_id = "office";
+  p._hass.devices.wheel.area_id = "office";
+  assert.deepEqual(p._map().controls.map((n) => [n.section, n.name]), [["Office", "Wheel"], ["Office", "Evening"]]);
+});
+
+test("areas: the device has the area, but an entity with its own area keeps it there", () => {
+  const p = areas();
+  assert.equal(p._areaPlace("light.a").key, "device:light.a");
+  assert.equal(p._areaPlace("light.lamps").key, "entity:light.lamps");
+  assert.equal(p._areaPlace("switch.unknown"), null);
+  p._hass.entities["light.a"].area_id = "office";
+  assert.deepEqual([p._areaPlace("light.a").key, p._areaPlace("light.a").set], ["entity:light.a", "office"]);
+  // two switches of one device are one item
+  assert.deepEqual(p._areaItems().filter((x) => x.device_id === "switch.p1").map((x) => x.entities), [["switch.p1", "switch.p2"]]);
+  // a ZHA group is in the device of the coordinator: never move that one
+  p._data.groups[0].source = "zha";
+  p._hass.entities["light.lamps"].device_id = "wheel";
+  p._indexed = null;
+  assert.equal(p._areaPlace("light.lamps").key, "entity:light.lamps");
+});
+
+test("areas: set one, and undo", async () => {
+  const p = areas();
+  await p._setAreas([{ ...p._areaItem("device:wheel"), to: "kitchen" }]);
+  assert.deepEqual(p.sent, [{ type: "config/device_registry/update", device_id: "wheel", area_id: "kitchen" }]);
+  assert.equal(p.toasts[0].message, "Wheel moved to Kitchen");
+  await p.toasts[0].undo();
+  assert.equal(p.sent[1].area_id, null);
+  assert.equal(p.toasts[1].message, "Change undone");
+});
+
+test("areas: the page of an item suggests an area, or lets the user select one", () => {
+  const p = areas();
+  assert.match(p._lightHtml("light.a"), /This item has no area\.[\s\S]*Set area/);
+  p._hass.entities["light.lamps"].area_id = "kitchen";
+  assert.match(p._lightHtml("light.a"), /Is this in Kitchen\?[\s\S]*data-action="set-area" data-id="device:light.a"[^>]*data-area="kitchen">Set Kitchen</);
+  const wheel = p._controlNodes().find((n) => n.key === "wheel");
+  assert.match(p._remoteHtml(wheel), /Is this in Kitchen\?/);
+  p._hass.devices.wheel.area_id = "office";
+  assert.doesNotMatch(p._remoteHtml(wheel), /Is this in/);
+  assert.match(p._remoteHtml(wheel), /data-action="area" data-id="device:wheel"[^>]*aria-label="Change area, now Office">Office</);
+});
+
+test("areas: many at once; only sure suggestions are selected, and what fails stays", async () => {
+  const p = areas();
+  p._hass.entities["light.lamps"].area_id = "kitchen";
+  let l = p._areaLists();
+  assert.deepEqual(l.setSuggested.map((x) => x.name).sort(), ["Wheel", p._name("light.a"), p._name("light.b")].sort());
+  assert.deepEqual(l.free.map((x) => x.key).sort(), ["device:light.floor", "device:light.sofa", "entity:automation.evening"]);
+  assert.deepEqual(l.others.map((x) => x.key), ["device:switch.p1"]);
+  assert.match(p._areasHtml(), /Set areas of 3 items/);
+  p._areas.to.set("device:light.b", "office");
+  p.broken = "light.a";
+  await p._saveAreas("suggested");
+  assert.deepEqual(p.sent.map((m) => [m.device_id, m.area_id]).sort(), [["light.b", "office"], ["wheel", "kitchen"]]);
+  assert.match(p._areasHtml(), /Could not set the area of 1 item[\s\S]*No access/);
+  // the others: one area for lights and an automation together
+  p.sent = [];
+  p._pickAreas(["device:light.sofa", "entity:automation.evening", "device:switch.p1"], true);
+  p._areas.bulk = "office";
+  await p._saveAreas("bulk"); // the plug is not shown, so it does not change
+  assert.deepEqual(p.sent.map((m) => m.entity_id || m.device_id).sort(), ["automation.evening", "light.sofa"]);
+});

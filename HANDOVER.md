@@ -54,7 +54,7 @@ The structure is copied from `room-climate-ha`: a plain web component with no bu
 | `websocket.py` | `group_manager/groups` (a subscription: the full snapshot now and after each change); `group_manager/helper/create`, `update` and `delete`; `group_manager/suggestion/dismiss`; `group_manager/use_group/preview`, `start` and `remote`; `group_manager/show_as/preview`, `start`, `finish` and `remote`; `group_manager/zha/read_bindings` |
 | `config_flow.py` | One entry. The option is the Zigbee2MQTT base topic (default `zigbee2mqtt`) |
 | `panel.py` | Copied from room-climate-ha without the dashboard cards. URL `/group-manager`, static `/group_manager_static`, version and hash cache key, 60 s grace on reload |
-| `frontend/group-manager-panel.js` | The panel: the start page, one page for each item, the form, the dialogs. `_map` makes the items and the connections, `_path` finds what is connected to an item, `linePaths` makes the lines from the positions of the cards. Each step is an entry in the browser history (`_go`, `_popped`), so the back button of the mouse works. Back in the toolbar goes back `steps` entries. A remote is unavailable when all entities of its device are (`_isUnavailable`). `_walk` counts commands through nested groups, `_talks` finds the Zigbee network of an entity from `hass.entities` and `hass.devices`, `_advise` makes the hints. Toasts go through the `hass-notification` event |
+| `frontend/group-manager-panel.js` | The panel: the start page, one page for each item, the form, the dialogs. `_map` makes the items and the connections, `_path` finds what is connected to an item, `linePaths` makes the lines from the positions of the cards. Each step is an entry in the browser history (`_go`, `_popped`), so the back button of the mouse works. Back in the toolbar goes back `steps` entries. A remote is unavailable when all entities of its device are (`_isUnavailable`). `_walk` counts commands through nested groups, `_talks` finds the Zigbee network of an entity from `hass.entities` and `hass.devices`, `_advise` makes the hints. `_areaPlace` finds where Home Assistant keeps an area (the device, or the entity if it has its own), `_suggestAreas` finds areas from the connections, and `_writeAreas` saves them with the registry commands of core. A group uses its device only for deCONZ, because the device of a ZHA group is the coordinator. Toasts go through the `hass-notification` event |
 
 ## Differences from the plan
 
@@ -71,7 +71,7 @@ The structure is copied from `room-climate-ha`: a plain web component with no bu
 | What | Command | Result on 2026-12-29 |
 |---|---|---|
 | Backend | `pytest -q -p no:cacheprovider` | 235 passed, HA 2026.10.4 |
-| Panel | `node --test tests/frontend_panel.mjs` | 80 passed |
+| Panel | `node --test tests/frontend_panel.mjs` | 87 passed |
 | Lint | `ruff check .` and `ruff format --check .` | clean |
 
 **On Windows:** HA does not support Windows. Use a Python 3.14.8 venv from uv and a POSIX shim on `PYTHONPATH`. The memory note `ha-tests-on-windows` has the details. The session's copies (`gm-venv`, `gm-shim` in the scratchpad) can be gone; build them again:

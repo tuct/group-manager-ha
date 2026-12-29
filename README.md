@@ -60,7 +60,7 @@ Lines connect the items:
 - A thin line: Home Assistant sends the commands.
 - A thick line: the devices do it. This also works without Home Assistant.
 
-Groups that no remote, automation or script controls are at the end of their area, with the mark **No remote or automation**. A crossed-out icon shows a remote, light or switch that is not available. Remotes that are not available are below the other remotes. Lights and switches that are not available are at the end of the list.
+Groups that no remote, automation or script controls are at the end of their area, with the mark **No remote or automation**. A crossed-out icon shows a remote, light or switch that is not available. Remotes that are not available are below the other remotes and automations. Lights and switches that are not available are at the end of the list.
 
 The mark **Remote without a group** shows a light or switch that a remote controls directly, or through an automation. We recommend a group between a remote and its lights. To replace, add or remove a light later, you change only the group. The remote and the automations stay the same. To make the group, open the light and select **Create group**.
 
@@ -188,6 +188,37 @@ Group Manager ignores these actions:
 - Actions that find their entities with a template.
 - Actions for an area, a floor or a label.
 - Scenes.
+
+### Set areas
+
+Remotes, automations, scripts, groups, lights and switches can each have an area. The three lists of the start page show the items of each area together.
+
+Group Manager suggests an area for each item that has none. The suggestion comes from the items that are connected to it:
+
+- A remote or an automation: the lights and groups that it controls.
+- A light or a switch: its groups, and the remotes and automations that control it.
+- A group: its members, and what controls it.
+
+To set the area of one item:
+
+1. Select the item, and select **Set area** or **Change area**.
+2. Select a suggested area. As an alternative, select an area from the list, and select **Save**.
+
+If the device has more lights or switches, they move together. To move only one, select **Only** and its name first. The page of an item without an area also has a button for each suggestion.
+
+To set the areas of many items:
+
+1. Select **Set areas** on the start page.
+2. Check the suggestions. Clear suggestions are already selected.
+3. Change the area in a line if it is not correct. To use one area for all selected suggestions, select it adjacent to the button.
+4. Select **Set areas of … items**.
+5. For the other items, select them, select an area, and select **Set area**. To also move items that have an area, select **Show … items with an area** first.
+
+To go back, select **Undo** in the message.
+
+An action for a complete area also controls the lights and switches that you put in that area. Sensors and other parts of a device move with the device.
+
+Rules in deCONZ, and groups and automations without a unique ID, cannot have an area.
 
 ### Select where a group is used
 
