@@ -68,7 +68,7 @@ The mark **Automation without a group** shows a light or switch that an automati
 
 A small icon at the bottom right of a card shows that the item is on a dashboard or on a Tessera touch screen. Point to the icon to see the names. The page of the item also shows them.
 
-The blocks show only the lights and switches that are in a group or have a control. To see the others, select **Show … others** below the last block. The search field also finds them.
+The blocks show only the lights and switches that are in a group or have a control. To see the others, select **Show … others** at the end of an area. The search field also finds them.
 
 A small window and a phone show the blocks without lines.
 
@@ -251,8 +251,8 @@ A lamp on a smart plug is a switch in Home Assistant. A light group cannot conta
 
 Group Manager does this for you. It also uses the new light in the places that use the switch.
 
-1. Go to **Can be lights** below the lights and switches. Switches that are used together with lights are first.
-2. Select **Show as light** on a switch. A page opens and shows each place that uses the switch. Nothing changes yet. Select **Show changes** to see the lines before and after the change.
+1. Find a switch with the mark **Can be a light**. Select it, and select **Open details**.
+2. Select **Show as light**. A page opens and shows each place that uses the switch. Nothing changes yet. Select **Show changes** to see the lines before and after the change.
 3. If the switch is in a switch group, select if you want to convert the group. A light group with the same name then replaces it.
 4. Read the list **Change these yourself**. These places continue to use the hidden switch, which continues to work.
 5. Read the list **Will not control it any more**. These actions are for all switches in an area, a floor, a label or a device. They do not include the light.

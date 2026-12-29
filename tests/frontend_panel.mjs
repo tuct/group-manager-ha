@@ -35,7 +35,7 @@ const PLUGS = helper("Plugs", ["switch.p1", "switch.p2"], { domain: "switch", en
 function panel(groups = [COUNTER, KITCHEN, LIVING, MATTER, PLUGS], states = {}) {
   const p = Object.create(Panel.prototype);
   p._data = { groups, suggestions: [], controls: [], networks: {}, errors: [] };
-  Object.assign(p, { _search: "", _othersToo: false, _oldToo: false, _dismissedToo: false, _only: false, _listScroll: 0, _draft: null, _sel: null, _page: null, _entry: null, _form: null });
+  Object.assign(p, { _search: "", _othersToo: [], _oldToo: false, _dismissedToo: false, _only: false, _listScroll: 0, _draft: null, _sel: null, _page: null, _entry: null, _form: null });
   p._zha = { device: "", reading: false, result: null };
   p._dismissedToo = false;
   p._pending = null;
@@ -632,11 +632,11 @@ test("lights and switches that nothing uses are behind a button; a search finds 
   const shown = () => p._shown(p._map(), "light").map((n) => n.key);
   assert.deepEqual(shown().filter((k) => /lonely|schedule/.test(k)), []);
   assert.ok(shown().includes("light.a"));
-  assert.match(p._colsHtml(p._map()), /aria-expanded="false">Show \d+ others</);
+  assert.match(p._colsHtml(p._map()), /data-id="No area" aria-expanded="false"[^>]*>Show \d+ others</);
   assert.doesNotMatch(p._colsHtml(p._map()), /data-key="light.lonely"/);
-  p._othersToo = true;
+  p._othersToo = ["No area"];
   assert.match(p._colsHtml(p._map()), />Hide \d+ others<[\s\S]*data-key="light.lonely"/);
-  p._othersToo = false;
+  p._othersToo = [];
   p._search = "lonely";
   assert.deepEqual(shown(), ["light.lonely"]);
   assert.doesNotMatch(p._colsHtml(p._map()), /others-too/);
@@ -838,15 +838,13 @@ function changing(answers, api = {}) {
 }
 const settled = () => new Promise((done) => setTimeout(done));
 
-test("can be a light: the ones used with lights first, the others and the dismissed behind buttons", () => {
+test("can be a light: a mark on the card; the dismissed ones are behind a button", () => {
   const { p } = changing({});
-  let html = p._asLightsHtml();
-  assert.match(html, /Desk lamp<[\s\S]*Used together with lights[\s\S]*data-kind="as-light" data-id="switch\.p1"/);
-  assert.doesNotMatch(html, /Fan|Pump/);
-  assert.match(html, /Show 1 switch not used with lights<[\s\S]*Show dismissed switches \(1\)/);
-  p._lightsToo = p._noLightsToo = true;
-  html = p._asLightsHtml();
-  assert.match(html, /Fan[\s\S]*Pump/);
+  assert.match(p._notLightsHtml(), /Show dismissed switches \(1\)/);
+  assert.doesNotMatch(p._notLightsHtml(), /Pump/);
+  p._noLightsToo = true;
+  assert.match(p._notLightsHtml(), /Pump/);
+  assert.doesNotMatch(p._notLightsHtml(), /Desk lamp|Fan/); // they are in their area
   const map = p._map();
   assert.match(p._cardHtml(map.all.get("switch.p1"), null, null), /Can be a light/);
   assert.doesNotMatch(p._cardHtml(map.all.get("switch.p2"), null, null), /Can be a light/);
@@ -1324,4 +1322,18 @@ test("the lines: past the groups of the same area, not through another area", ()
   const [same, other] = linePaths([{ a: "auto", b: "lamp", state: "" }, { a: "auto", b: "far", state: "" }], boxes).map((l) => l.d);
   assert.match(same, / 500 64 H780/); // directly below g1, although g2 is nearer
   assert.match(other, / 500 396 H780/); // between the two areas
+});
+
+test("each area has its own button for the others, also an area with only others", () => {
+  const p = moving(panel([KITCHEN], { "light.a": ["on"], "light.lonely": ["on"], "light.shed": ["on"] }));
+  p._hass.areas.shed = { name: "Shed" };
+  p._hass.entities["light.shed"] = { platform: "x", area_id: "shed" };
+  let html = p._colsHtml(p._map());
+  assert.match(html, /<h2>Shed<[\s\S]*data-id="Shed" aria-expanded="false"[^>]*>Show 1 other<[\s\S]*<h2>No area<[\s\S]*data-id="No area"/);
+  p._go(() => (p._othersToo = ["Shed"]));
+  html = p._colsHtml(p._map());
+  assert.match(html, /Hide 1 other<[\s\S]*data-key="light.shed"/);
+  assert.doesNotMatch(html, /data-key="light.lonely"/);
+  p._show({ ...p._entry, others: true }); // an entry of an older version
+  assert.deepEqual(p._othersToo, []);
 });

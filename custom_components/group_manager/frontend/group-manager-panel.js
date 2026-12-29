@@ -303,11 +303,10 @@ class GroupManagerPanel extends HTMLElement {
     this._form = null; // how the open form was opened, {id} of a group or {start}
     this._onPop = (e) => this._popped(e.state?.[HISTORY]);
     this._oldToo = false; // also show the remotes that are gone
-    this._othersToo = false; // also show the lights and switches with no group and no control
+    this._othersToo = []; // the areas that also show the lights and switches with no group and no control
     this._zha = { device: "", reading: false, result: null }; // the remote to ask for its bindings
     this._dismissedToo = false; // also show the dismissed suggestions
     this._change = null; // the open page that shows a switch as a light, or back (refer to _loadChange)
-    this._lightsToo = false; // also show the switches that nothing uses together with lights
     this._noLightsToo = false; // also show the switches that the user does not want as lights
     this._created = null; // the id of the last group that was created here
     this._pending = null; // the id of a group just created, until it is in the data
@@ -1023,18 +1022,12 @@ class GroupManagerPanel extends HTMLElement {
     return others.length < map.lights.length ? others : [];
   }
 
-  _othersHtml(map, path) {
-    const others = this._others(map);
+  _othersHtml(area, others, path) {
     if (!others.length) return "";
-    return `<button class="btn plain" data-action="others-too" aria-expanded="${this._othersToo}">${this._othersToo ? "Hide" : "Show"} ${plural(others.length, "other")}</button><p class="muted none">Not in a group, and no control found.</p>${
-      this._othersToo ? this._sectionsHtml(others, (n) => this._cardHtml(n, path, null)) : ""
+    const open = this._othersToo.includes(area);
+    return `<button class="btn plain" data-action="others-too" data-id="${esc(area)}" aria-expanded="${open}" title="Not in a group, and no control found">${open ? "Hide" : "Show"} ${plural(others.length, "other")}</button>${
+      open ? `<p class="muted none">Not in a group, and no control found.</p><div class="items">${others.map((n) => this._cardHtml(n, path, null)).join("")}</div>` : ""
     }`;
-  }
-
-  _sectionsHtml(nodes, card) {
-    const sections = new Map();
-    for (const n of nodes) sections.set(n.section, [...(sections.get(n.section) || []), n]);
-    return [...sections].map(([name, list]) => `<h3 class="section">${esc(name)}</h3><div class="items">${list.map(card).join("")}</div>`).join("");
   }
 
   _shownEdges(map) {
@@ -1076,8 +1069,9 @@ class GroupManagerPanel extends HTMLElement {
   // The items that show now, by area; a suggested group is in the area of its members.
   _areaBlocks(map) {
     const blocks = new Map();
-    const at = (name) => blocks.get(name) || blocks.set(name, { control: [], group: [], light: [], ideas: [] }).get(name);
+    const at = (name) => blocks.get(name) || blocks.set(name, { control: [], group: [], light: [], ideas: [], others: [] }).get(name);
     for (const { col } of COLS) for (const n of this._shown(map, col)) at(n.section)[col].push(n);
+    for (const n of this._others(map)) at(n.section).others.push(n);
     if (!this._connectedOnly())
       for (const s of this._suggestions().filter((x) => !x.dismissed)) {
         const areas = new Set(s.members.map((m) => this._areaName(this._areaOf(m.entity_id))));
@@ -1097,7 +1091,8 @@ class GroupManagerPanel extends HTMLElement {
     const html = blocks.map(([name, b]) => {
       const lists = cols.map(({ col, title, n }) => {
         const cards = b[col].map(card).join("") + (col === "group" ? b.ideas.map((s) => this._ideaHtml(s)).join("") : "");
-        return `<div data-col="${n}">${cards ? `<h3 class="section">${title}</h3><div class="items">${cards}</div>` : ""}</div>`;
+        const others = col === "light" ? this._othersHtml(name, b.others, path) : "";
+        return `<div data-col="${n}">${cards || others ? `<h3 class="section">${title}</h3>` : ""}${cards ? `<div class="items">${cards}</div>` : ""}${others}</div>`;
       });
       // a phone leaves out the type of the selected item
       if (!lists.some((l) => l.includes("<h3"))) return "";
@@ -1106,7 +1101,7 @@ class GroupManagerPanel extends HTMLElement {
     const only = this._connectedOnly();
     const more = cols.map(({ col, title, empty, none }) => {
       const text = blocks.some(([, b]) => b[col].length || (col === "group" && b.ideas.length)) ? "" : only && !this._search.trim() ? none : this._search.trim() ? "No results found. Try changing the search." : empty;
-      const extra = only ? "" : col === "control" ? this._oldHtml(map) + this._zhaHtml() : col === "group" ? this._dismissedHtml() : this._othersHtml(map, path) + this._asLightsHtml();
+      const extra = only ? "" : col === "control" ? this._oldHtml(map) + this._zhaHtml() : col === "group" ? this._dismissedHtml() : this._notLightsHtml();
       return `<div>${text ? `<h3 class="section">${title}</h3><p class="muted none">${text}</p>` : ""}${extra}</div>`;
     });
     return `${html.join("")}<div class="area-more"><div class="area-cols">${more.join("")}</div></div>`;
@@ -1524,23 +1519,13 @@ class GroupManagerPanel extends HTMLElement {
     return (this._data?.show_as?.switches || []).filter((x) => x.dismissed === dismissed && this._state(x.entity_id));
   }
 
-  _asLightsHtml() {
-    const all = this._asLights();
+  // The switches that the user does not want as lights. The others have a mark on their card.
+  _notLightsHtml() {
     const no = this._asLights(true);
-    if (!all.length && !no.length) return "";
-    const card = (x) => `<div class="item idea"><span class="name">${esc(this._name(x.entity_id))}</span>
-      <span class="sub">${esc(x.with_lights ? "Used together with lights" : this._controlsOf(x.entity_id).names.length ? `Controlled by ${this._short(this._controlsOf(x.entity_id).names)}` : "Controlled through a group")}</span>
-      <div class="actions"><button class="btn plain" ${this._open("light", x.entity_id)}>Open details</button>${
-        x.dismissed ? "" : `<button class="btn outlined" ${this._open("as-light", x.entity_id)}>Show as light</button>`
-      }</div></div>`;
-    const cards = (list) => (list.length ? `<div class="items">${list.map(card).join("")}</div>` : "");
-    const more = (list, open, action, text) =>
-      list.length ? `<button class="btn plain" data-action="${action}" aria-expanded="${open}">${open ? "Hide" : "Show"} ${text}</button>${open ? cards(list) : ""}` : "";
-    const first = all.filter((x) => x.with_lights);
-    const rest = all.filter((x) => !x.with_lights);
-    return `${all.length ? '<h3 class="section">Can be lights</h3><p class="muted hint">Is a lamp connected to one of these switches? Show it as a light, and you can add it to light groups.</p>' : ""}${cards(first)}${
-      more(rest, this._lightsToo, "lights-too", `${plural(rest.length, "switch")} not used with lights`)
-    }${more(no, this._noLightsToo, "no-lights-too", `dismissed switches (${no.length})`)}`;
+    if (!no.length) return "";
+    const open = this._noLightsToo;
+    const card = (x) => `<div class="item idea"><span class="name">${esc(this._name(x.entity_id))}</span><div class="actions"><button class="btn plain" ${this._open("light", x.entity_id)}>Open details</button></div></div>`;
+    return `<button class="btn plain" data-action="no-lights-too" aria-expanded="${open}">${open ? "Hide" : "Show"} dismissed switches (${no.length})</button>${open ? `<div class="items">${no.map(card).join("")}</div>` : ""}`;
   }
 
   // On the page of a light or switch: what it can be, or what it is shown as.
@@ -2601,7 +2586,7 @@ class GroupManagerPanel extends HTMLElement {
         this._renderLive();
         break;
       case "others-too":
-        this._go(() => (this._othersToo = !this._othersToo));
+        this._go(() => (this._othersToo = this._othersToo.includes(id) ? this._othersToo.filter((x) => x !== id) : [...this._othersToo, id]));
         this._renderLive();
         break;
       case "read-bindings":
@@ -2625,10 +2610,6 @@ class GroupManagerPanel extends HTMLElement {
         if (x) await this._dismiss({ id: `show_as:${id}` }, !x.dismissed);
         break;
       }
-      case "lights-too":
-        this._lightsToo = !this._lightsToo;
-        this._renderLive();
-        break;
       case "no-lights-too":
         this._noLightsToo = !this._noLightsToo;
         this._renderLive();
@@ -2827,7 +2808,7 @@ class GroupManagerPanel extends HTMLElement {
 
   _show(entry) {
     this._entry = entry;
-    Object.assign(this, { _page: entry.page, _sel: entry.sel, _only: entry.only, _oldToo: entry.old, _othersToo: entry.others, _dismissedToo: entry.dismissed, _draft: null });
+    Object.assign(this, { _page: entry.page, _sel: entry.sel, _only: entry.only, _oldToo: entry.old, _othersToo: [entry.others || []].flat().filter((x) => typeof x === "string"), _dismissedToo: entry.dismissed, _draft: null });
     const group = entry.form?.id && this._groupById(entry.form.id);
     if (entry.form && (group || !entry.form.id)) this._openForm(group, entry.form.start);
   }
