@@ -448,6 +448,11 @@ class GroupManagerPanel extends HTMLElement {
     return entityId ? this._hass?.states?.[entityId] : undefined;
   }
 
+  // Home Assistant does not have it any more, for example a deleted light that is still in a group.
+  _isMissing(entityId) {
+    return !this._state(entityId) && !this._hass?.entities?.[entityId];
+  }
+
   _name(entityId) {
     return this._state(entityId)?.attributes?.friendly_name || this._member(entityId)?.name || entityId;
   }
@@ -673,7 +678,7 @@ class GroupManagerPanel extends HTMLElement {
         const facts = this._factsOf(g);
         return {
           col: "group", key: g.id, name: g.name, what: "Group", icon: "group", section: this._areaName(g.area_id || this._areaOf(g.entity_id)) || NO_AREA, kind: facts.kind, faster: !!facts.advice,
-          connections: [...new Set(facts.leaves.map((id) => this._connection(id)))].sort(), leaves: facts.leaves, members: g.members.map((m) => m.entity_id), byDevice: this._isNative(g),
+          connections: [...new Set(facts.leaves.filter((id) => !this._isMissing(id)).map((id) => this._connection(id)))].sort(), leaves: facts.leaves, missing: facts.leaves.filter((id) => this._isMissing(id)).length, members: g.members.map((m) => m.entity_id), byDevice: this._isNative(g),
           count: 0, words: SOURCES[g.source]?.label || g.source, screens: this._screensOf(g.entity_id),
         };
       })
@@ -1114,7 +1119,7 @@ class GroupManagerPanel extends HTMLElement {
       if (n.key === this._sel && !this._narrow) return true;
       if (n.old || (near && !near.has(n.key)) || others?.has(n)) return false;
       if (!q || (near && this._narrow)) return true;
-      const words = [n.name, n.key, n.section, n.what, KINDS[n.kind]?.label, n.words, n.faster && "can be faster", n.direct && "direct remote", n.automated && "direct automation", n.asLight && "can be a light", n.plug && AS_LIGHT, ...n.connections.map((c) => this._connectionOf(c).label), ...(n.screens || []).map((s) => `${SCREENS[s.screen.kind]} ${s.screen.name}`)];
+      const words = [n.name, n.key, n.section, n.what, KINDS[n.kind]?.label, n.words, n.faster && "can be faster", n.missing && "member not found", n.direct && "direct remote", n.automated && "direct automation", n.asLight && "can be a light", n.plug && AS_LIGHT, ...n.connections.map((c) => this._connectionOf(c).label), ...(n.screens || []).map((s) => `${SCREENS[s.screen.kind]} ${s.screen.name}`)];
       return words.filter(Boolean).join(" ").toLowerCase().includes(q);
     });
   }
@@ -1296,14 +1301,14 @@ class GroupManagerPanel extends HTMLElement {
     let body;
     let small = "";
     if (n.col === "light") {
-      // two lines, or only the first one: the name and the connection; the hints and the screens
+      // two lines, or only the first one: the name and the screens; the hints
       const direct = (shape, label, quiet = "") => `<span class="tip${quiet}" role="img" aria-label="${label}, without a group" title="${label}, without a group">${icon(shape)}<span>Direct</span></span>`;
       const hints = how
         ? ""
         : [n.gone && sub("Unavailable"), n.direct && direct(ICONS.remote, "Direct remote"), n.automated && direct(ICONS.robot, "Direct automation", " unused"), n.asLight && `<span class="tip">${icon(ICONS.light)}<span>Can be a light</span></span>`].filter(Boolean).join("");
       const screens = this._screensHtml(n.screens);
-      body = `<span class="text"><span class="row">${name}${conns}</span>${lines}${hints || screens ? `<span class="row"><span class="hints">${hints}</span>${screens}</span>` : ""}</span>`;
-      small = ` light${hints || screens || lines ? "" : " one"}`;
+      body = `<span class="text"><span class="row">${name}${screens}</span>${lines}${hints ? `<span class="row"><span class="hints">${hints}</span></span>` : ""}</span>`;
+      small = ` light${hints || lines ? "" : " one"}`;
     } else {
       let line = lines;
       if (!how && n.col === "group") line = sub(this._counted(n.leaves) + (n.count ? ` · ${plural(n.count, "control")}` : ""), n.kind ? `<span class="kind ${n.kind}">${KINDS[n.kind].label}</span>` : "");
@@ -1313,11 +1318,19 @@ class GroupManagerPanel extends HTMLElement {
         line = words && sub(words);
         if (!line) small = " one";
       }
-      const hints = how ? "" : (n.faster ? tip(icon(ICONS.info), "Can be faster") : "") + (n.col === "group" && !n.count ? tip(crossedOut(ICONS.remote), "No remote or automation", true) : "");
-      body = `<span class="text">${name}${line}${hints}</span><span class="side">${conns}${this._screensHtml(n.screens)}</span>`;
+      const hints = how ? "" : (n.missing ? tip(icon(ICONS.info), `${plural(n.missing, "member")} not found`) : "") + (n.faster ? tip(icon(ICONS.info), "Can be faster") : "") + (n.col === "group" && !n.count ? tip(crossedOut(ICONS.remote), "No remote or automation", true) : "");
+      body = `<span class="text">${name}${line}${hints}</span><span class="side">${this._screensHtml(n.screens)}</span>`;
     }
+    const shape = `<span class="what${n.gone ? " gone" : ""}" role="img" aria-label="${esc(what)}" title="${esc(what)}">${n.gone ? crossedOut(ICONS[n.icon]) : n.plug ? plugLight() : icon(ICONS[n.icon])}</span>`;
+    // groups and remotes: the connection is the icon; the others have it small beside their icon
+    const many = n.connections.length > 1 || (n.connections.length && this._connectionOf(n.connections[0]).icons.length > 1);
+    const mainIcon = !n.connections.length
+      ? shape
+      : !n.gone && (n.col === "group" || n.remote)
+        ? `<span class="types${many ? " many" : ""}" role="group" aria-label="${esc(what)}">${conns}</span>`
+        : `<span class="kinds">${shape}${conns}</span>`;
     return `<div class="item${mark}${small}" data-key="${esc(n.key)}"><button data-action="pick" data-id="${esc(n.key)}" aria-pressed="${n.key === this._sel}">
-      <span class="what${n.gone ? " gone" : ""}" role="img" aria-label="${esc(what)}" title="${esc(what)}">${n.gone ? crossedOut(ICONS[n.icon]) : n.plug ? plugLight() : icon(ICONS[n.icon])}</span>
+      ${mainIcon}
       ${body}</button></div>`;
   }
 
@@ -2259,9 +2272,9 @@ class GroupManagerPanel extends HTMLElement {
     const st = this._state(m.entity_id);
     const group = this._groupOf(m.entity_id);
     const names = { on: "On", off: "Off", unavailable: "Unavailable", unknown: "Unknown" };
-    const state = st ? this._hass.formatEntityState?.(st) || names[st.state] || st.state : "Unavailable";
+    const state = st ? this._hass.formatEntityState?.(st) || names[st.state] || st.state : this._isMissing(m.entity_id) ? "Not found" : "Unavailable";
     const what = group ? "Group" : capital(DOMAINS[m.entity_id.split(".")[0]]?.one || "entity");
-    const type = group ? KINDS[this._factsOf(group).kind].label : [this._protocolLabel(m.protocol), this._switchOf(m.entity_id) && m.protocol !== "switch_as_x" && AS_LIGHT].filter(Boolean).join(" · ");
+    const type = group ? KINDS[this._factsOf(group).kind].label : [!this._isMissing(m.entity_id) && this._protocolLabel(m.protocol), this._switchOf(m.entity_id) && m.protocol !== "switch_as_x" && AS_LIGHT].filter(Boolean).join(" · ");
     // a member opens on this page; one that is not there now, in Home Assistant's dialog
     const open = group ? this._open("group", group.id) : st ? this._open("light", m.entity_id) : `data-action="more-info" data-entity="${esc(m.entity_id)}"`;
     return `<button class="member" ${open}><span class="m-name">${this._which(what, this._name(m.entity_id))}</span>
@@ -3264,7 +3277,16 @@ h3.section, h4.section { margin: ${sp(4)} ${sp(1)} ${sp(2)}; font-size: ${fs("m"
 .item.light .hints > span > span { overflow: hidden; text-overflow: ellipsis; }
 /* the icons stand on the line of the text */
 .item.light .hints svg { position: relative; top: -2px; }
-.item.light .conns { flex-wrap: nowrap; max-width: none; }
+/* the connection: small, at the bottom right of the icon; the network of Matter is below Matter */
+.kinds { flex: none; display: flex; align-items: flex-end; gap: 2px; height: 24px; }
+.kinds .conns, .kinds .conn { display: flex; flex-direction: column; gap: 0; }
+.kinds .conn svg { width: 14px; height: 14px; }
+/* a group or a remote: its connections in place of an icon */
+.types { flex: none; width: 24px; }
+.types .conns, .types .conn { display: flex; flex-direction: column; align-items: center; gap: 2px; color: var(--gm-link); }
+.types .conn svg { width: 24px; height: 24px; }
+.types.many .conn svg { width: 18px; height: 18px; }
+.item.one .types.many { margin: calc(-1 * ${sp(1)}) 0; }
 .item > button:focus-visible { outline-offset: -3px; border-radius: ${br("lg")}; }
 .item.near { border-color: var(--primary-color); }
 .item.sel { border-color: var(--primary-color); box-shadow: 0 0 0 1px var(--primary-color); background: linear-gradient(var(--gm-soft), var(--gm-soft)), var(--gm-card); }

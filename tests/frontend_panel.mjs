@@ -158,10 +158,10 @@ test("a card: what it is, kind, counts, hint, connection; no toggle", () => {
   p._data.networks = { "light.desk": "thread" };
   p._data.controls = [control("Cook", ["light.kitchen"])];
   const html = p._colsHtml(p._map());
-  assert.match(html, /data-key="helper:Kitchen">[\s\S]*?aria-label="Group"[\s\S]*?>Software<\/span><span>4 lights · 1 control<[\s\S]*?Can be faster[\s\S]*?title="Matter over Thread"[\s\S]*?title="Zigbee"/);
+  assert.match(html, /data-key="helper:Kitchen">[\s\S]*?class="types many" role="group" aria-label="Group"[\s\S]*?title="Matter over Thread"[\s\S]*?title="Zigbee"[\s\S]*?>Software<\/span><span>4 lights · 1 control<[\s\S]*?Can be faster/);
   assert.match(html, /data-key="light.desk">[\s\S]*?<span>Unavailable</);
   assert.doesNotMatch(html, /Cook<\/span><span class="sub">|No groups|1 group · /); // the lines show what is connected
-  assert.match(html, /data-key="switch.p1">[\s\S]*?aria-label="Switch"[\s\S]*?class="name" title="p1">p1<\/span><span class="conns">[\s\S]*?<\/span><\/span><\/span><\/button>/);
+  assert.match(html, /data-key="switch.p1">[\s\S]*?class="kinds"><span class="what" role="img" aria-label="Switch"[\s\S]*?<\/span><span class="conns">[\s\S]*?class="name" title="p1">p1<\/span><\/span><\/span><\/button>/);
   assert.match(html, /<span>2 switches<\/span><\/span><span class="tip unused">[\s\S]*?No remote or automation</);
   assert.doesNotMatch(html, /role="switch"/);
   assert.match(p._toggle(LIVING), /disabled/);
@@ -812,6 +812,17 @@ test("a light that an automation controls without a group: a mark on the card, a
   assert.deepEqual(p._shownEdges(map).filter((e) => e.direct).map((e) => e.b).sort(), ["light.a", "light.a", "light.b", "light.b", "light.c", "light.c", "light.d"]);
   p._search = "direct automation";
   assert.deepEqual(p._shown(map, "light").map((n) => n.key).sort(), ["light.a", "light.d"]);
+});
+
+test("a member that Home Assistant does not have any more: named on the card, with no connection", () => {
+  const g = helper("Shelf", ["light.a", "light.deleted"]);
+  const p = panel([g], { "light.a": ["on"] });
+  const node = p._map().all.get(g.id);
+  assert.deepEqual([node.connections, node.missing], [["zigbee"], 1]);
+  assert.match(p._cardHtml(node, null, null), />1 member not found</);
+  const row = (id) => p._memberRow(g.members.find((m) => m.entity_id === id));
+  assert.match(row("light.deleted"), /Not found/);
+  assert.doesNotMatch(row("light.a"), /Not found/);
 });
 
 test("a light that is controlled without a group: a suggested group, that can be dismissed", () => {

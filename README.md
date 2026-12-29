@@ -7,7 +7,7 @@
 **All remotes, groups, lights and switches in Home Assistant on one page.**
 See what controls each light, and make slow groups faster.
 
-<img src="https://raw.githubusercontent.com/tuct/group-manager-ha/main/images/overview.png?v=0.1.0-5" width="720" alt="The start page with example data. It has one block for each area, with remotes and automations, groups, and lights and switches. Lines connect the items. A remote in the kitchen is selected. The groups and lights that it controls in the kitchen and in the living room are highlighted">
+<img src="https://raw.githubusercontent.com/tuct/group-manager-ha/main/images/overview.png?v=0.1.0-6" width="720" alt="The start page with example data. It has one block for each area, with remotes and automations, groups, and lights and switches. Lines connect the items. A remote in the kitchen is selected. The groups and lights that it controls in the kitchen and in the living room are highlighted">
 
 **Status: 0.1.0, the first version.** It shows what is connected, and it makes and changes Group helpers.
 It runs on one real Home Assistant installation, with deCONZ and Matter. ZHA and Zigbee2MQTT are tested with simulated data only.
@@ -53,7 +53,7 @@ The start page has one block for each area. The blocks are below each other. Are
 - **Groups**: each group, with its kind, the number of its lights and the number of its controls.
 - **Lights and switches**: each light and switch. The page of the item shows its groups and its controls.
 
-Icons at the right of an item show how it is connected, for example with Zigbee, or with Matter over Thread. Point to an icon to see its name.
+Icons at the left show how an item is connected, for example with Zigbee, or with Matter over Thread. For lights and switches, they are adjacent to the icon of the item. Remotes and groups show them in place of an icon. Point to an icon to see its name.
 
 The cards of remotes, automations, lights and switches show only the name, the icons and the hints. Lines connect the items, also between areas. For example, a remote in the kitchen can also control lights in the living room.
 
@@ -62,6 +62,8 @@ The cards of remotes, automations, lights and switches show only the name, the i
 - A red line: a direct connection, without a group. If a suggested group can replace the connection, the line goes through the card of that group. This card has a dashed border. If you dismiss the suggestion, the line is gray.
 
 Groups that no remote, automation or script controls are at the end of their area, with the mark **No remote or automation**. A crossed-out icon shows a remote, light or switch that is not available. Items that are not available are at the end of their list.
+
+The mark **1 member not found** shows a group with a light or switch that Home Assistant does not have any more. Open the group, select **Edit group**, and remove this member.
 
 The mark **Direct** with a remote icon shows a light or switch that a remote controls directly, or through an automation. We recommend a group between a remote and its lights. To replace, add or remove a light later, you change only the group. The remote and the automations stay the same. Group Manager suggests a group for each of these lights and switches. Refer to [Create a group from a suggestion](#create-a-group-from-a-suggestion).
 
@@ -285,7 +287,7 @@ To go back, select **Undo** in the message, or select **Show as switch** on the 
 
 If a switch does not control a lamp, select **Dismiss** on its page.
 
-On the start page, a light bulb with a plug is the icon of a switch that is shown as a light. The icon at the top right shows the connection of the switch, for example Zigbee, Matter or ESPHome.
+On the start page, a light bulb with a plug is the icon of a switch that is shown as a light. The small icon adjacent to it shows the connection of the switch, for example Zigbee, Matter or ESPHome.
 
 ### Find what controls a light
 
