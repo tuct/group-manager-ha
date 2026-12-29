@@ -159,7 +159,11 @@ class ShowAs:
                 i.id: {"before": i.before, "after": i.after} for i in items if i.before is not None
             }
             await self._async_save()
-            return {"record": key, "items": [asdict(i) for i in items]}
+            return {
+                "record": key,
+                "lights": dict(record["lights"]),
+                "items": [asdict(i) for i in items],
+            }
 
     async def async_finish(self, key: str) -> dict[str, Any]:
         """Delete the switch groups that nothing uses now. Returns what still uses the switches."""

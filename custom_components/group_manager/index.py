@@ -11,7 +11,8 @@ The snapshot also has the groups to suggest (suggestions.py). They follow the
 automations and scripts; the index keeps the ones the user dismissed. It has
 what controls each light and group (controls.py), the dashboards and Tessera
 screens they are on (screens.py), the network of each Matter device
-(networks.py), and the switches that can be lights (show_as.py).
+(networks.py), and the switches that can be lights (show_as.py). The index also
+runs the link that keeps hybrid groups together (link.py).
 """
 
 from __future__ import annotations
@@ -33,7 +34,9 @@ from homeassistant.helpers.storage import Store
 
 from .const import DOMAIN, GROUP_DOMAINS, REFRESH_DELAY
 from .controls import Reader
+from .follow import async_followers
 from .group_usage import GroupUsage
+from .link import GroupLinks
 from .model import Control, Group
 from .networks import matter_networks
 from .screens import KIND_TESSERA, Screen, ScreenReader
@@ -75,6 +78,9 @@ class GroupIndex:
             groups=lambda: self.groups()[0],
             controls=lambda: self.controls()[0],
             screens=self._tessera_screens,
+        )
+        self.links = GroupLinks(
+            hass, groups=lambda: self.groups()[0], controls=lambda: self.controls()[0]
         )
         self._dismissed: set[str] = set()
         self._store: Store[dict[str, list[str]]] = Store(
@@ -120,7 +126,8 @@ class GroupIndex:
         groups, errors = self.groups()
         suggestions: list[dict[str, Any]] = []
         try:
-            suggestions = async_suggestions(self.hass, groups, self._dismissed)
+            suggestions, known = async_followers(self.hass, groups, self._dismissed)
+            suggestions += async_suggestions(self.hass, groups, self._dismissed, known)
         except Exception as err:
             _LOGGER.exception("Could not look for groups to suggest")
             errors.append({"source": "suggestions", "error": str(err) or type(err).__name__})
@@ -142,6 +149,7 @@ class GroupIndex:
             errors.append({"source": "show_as", "error": str(err) or type(err).__name__})
         return {
             "groups": [g.as_dict() for g in groups],
+            "links": self.links.snapshot(groups, controls),
             "suggestions": suggestions,
             "dismissed": sorted(self._dismissed),
             "controls": [asdict(c) for c in controls],
@@ -185,6 +193,7 @@ class GroupIndex:
                 await load()
         await self.show_as.async_load()
         await self.group_usage.async_load()
+        await self.links.async_load()
         self._dismissed = set((await self._store.async_load() or {}).get("ids", []))
 
     async def async_dismiss(self, suggestion_id: str, dismissed: bool) -> None:
@@ -217,6 +226,8 @@ class GroupIndex:
         for reader in self.screen_readers:
             if reader.event:
                 self._unsubs.append(bus.async_listen(reader.event, self._on_layout(reader)))
+        self._unsubs.append(self.links.async_stop)
+        self.links.async_update()
 
     @callback
     def async_stop(self) -> None:
@@ -243,6 +254,7 @@ class GroupIndex:
 
     @callback
     def _notify(self) -> None:
+        self.links.async_update()
         for listener in list(self._listeners):
             listener()
 
@@ -263,11 +275,12 @@ class GroupIndex:
     @staticmethod
     @callback
     def _members_changed(data: EventStateChangedData) -> bool:
-        """A group got other members (its entity_id attribute), or an automation came or went."""
+        """A group got other members, or an automation came or went, or was turned on or off."""
         domain = data["entity_id"].split(".", 1)[0]
         old, new = data["old_state"], data["new_state"]
         if domain in _SUGGESTION_DOMAINS:
-            return old is None or new is None
+            on_off = data["entity_id"].startswith("automation.")
+            return old is None or new is None or (on_off and old.state != new.state)
         if domain not in GROUP_DOMAINS:
             return False
         old_members = old.attributes.get("entity_id") if old else None

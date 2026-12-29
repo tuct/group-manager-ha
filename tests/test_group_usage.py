@@ -313,3 +313,33 @@ async def test_errors(hass: HomeAssistant, house: Any) -> None:
     await async_delete(hass, house.entry_id)
     await hass.async_block_till_done()
     assert (await house.send("preview"))["error"]["code"] == "not_found"
+
+
+async def test_group_around_a_member(hass: HomeAssistant, house: Any) -> None:
+    """The group is new, or not there yet: use it where one member is used now."""
+    new = {"group": "", "part": "light.a", "name": "All of it"}
+    result = (await house.send("preview", **new, skip=["automation.on"]))["result"]
+    items = {i["name"]: i for i in result["items"]}
+    assert {n: ([c["selected"] for c in i["choices"]], i["left"]) for n, i in items.items()} == {
+        "Odd": ([True], []),
+        "Template": ([], ["template"]),
+        "Home": ([True], []),
+        "Wheel · CH 1": ([True], []),
+        "In YAML": ([], ["yaml"]),
+        "Dimmer": ([], ["device"]),
+        "Hall": ([], ["tessera"]),
+    }
+    assert items["Odd"]["after"]["actions"][0]["target"] == {"entity_id": "light.all_of_it"}
+    assert items["Odd"]["after"]["actions"][1] == act("light.turn_off", "light.b")
+
+    # now it is there: the same choices
+    selected = ["automation:odd#all"]
+    result = (await house.send("start", part="light.a", selected=selected))["result"]
+    [item] = [i for i in result["items"] if i["change"]]
+    assert item["after"]["actions"][0]["target"] == {"entity_id": GROUP}
+    assert item["choices"][0]["extra"] == ["light.b"]
+    house.save(item)
+    [back] = (await house.send("preview", part="light.a"))["result"]["back"]
+    assert (back["key"], back["ready"]) == ("odd", True)
+    error = (await house.send("start", group="", part="light.a", selected=[]))["error"]
+    assert error["code"] == "not_found"

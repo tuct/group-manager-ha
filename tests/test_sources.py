@@ -182,6 +182,7 @@ async def test_deconz_not_loaded(hass: HomeAssistant) -> None:
         "controls": [],
         "screens": [],
         "networks": {},
+        "links": {},
         "show_as": {"switches": [], "lights": []},
         "errors": [],
     }
@@ -210,6 +211,7 @@ async def test_zha_component_without_setup(hass: HomeAssistant) -> None:
         "controls": [],
         "screens": [],
         "networks": {},
+        "links": {},
         "show_as": {"switches": [], "lights": []},
         "errors": [],
     }

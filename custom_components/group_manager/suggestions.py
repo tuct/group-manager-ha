@@ -118,7 +118,7 @@ def _step(step: Any, resolver: Resolver, together: _Together) -> None:
     if any(key in step for key in CONDITIONS):  # a device condition has a device_id too
         together.end()
         return
-    if (command := _command(step, resolver)) is not None:
+    if (command := command_of(step, resolver)) is not None:
         together.add(*command)
         return
     if "action" in step or "service" in step or "device_id" in step:
@@ -146,7 +146,7 @@ def _branches(step: dict[str, Any], resolver: Resolver, together: _Together) -> 
         _sequence(step.get(key), resolver, together.found)
 
 
-def _command(
+def command_of(
     step: dict[str, Any], resolver: Resolver
 ) -> tuple[tuple[str, str], str | None, set[str]] | None:
     """An on, off or toggle action: its command with its data, brightness, and entities."""
@@ -293,13 +293,15 @@ def actions_of(config: dict[str, Any]) -> Any:
 
 @callback
 def async_suggestions(
-    hass: HomeAssistant, groups: list[Group], dismissed: set[str]
+    hass: HomeAssistant, groups: list[Group], dismissed: set[str], skip: Collection[str] = ()
 ) -> list[dict[str, Any]]:
-    """The groups to suggest, for the panel."""
+    """The groups to suggest, for the panel. skip: automations with a better suggestion."""
     resolver = make_resolver(hass)
     switched: dict[str, Found] = {}
     urls: dict[str, str | None] = {}
     for entity_id, config, edit_url in loaded_configurations(hass):
+        if entity_id in skip:
+            continue
         try:
             found = switched_together(actions_of(config), resolver)
         except Exception:

@@ -8,6 +8,7 @@
 * group_manager/show_as/preview | start | finish: show switches as lights, and use the
   lights in their place. With the record of an earlier change: the way back.
 * group_manager/show_as/remote: change a binding of a BILRESA remote (show_as.py).
+* group_manager/link/set: keep a hybrid group together, or stop it (link.py).
 * group_manager/zha/read_bindings: ask a ZHA remote what it controls (controls.py).
 """
 
@@ -31,6 +32,12 @@ if TYPE_CHECKING:
 
 ERR_NOT_LOADED = "not_loaded"
 
+# only the uses of one member of the group, without the automations that the group replaces
+_PART = {
+    probatio.Optional("part"): cv.entity_id,
+    probatio.Optional("skip", default=list): [cv.entity_id],
+}
+
 
 @callback
 def async_register(hass: HomeAssistant) -> None:
@@ -47,6 +54,7 @@ def async_register(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_show_as_start)
     websocket_api.async_register_command(hass, ws_show_as_finish)
     websocket_api.async_register_command(hass, ws_show_as_remote)
+    websocket_api.async_register_command(hass, ws_link_set)
     websocket_api.async_register_command(hass, ws_zha_read_bindings)
 
 
@@ -194,6 +202,32 @@ async def ws_suggestion_dismiss(
 @websocket_api.require_admin
 @websocket_api.websocket_command(
     {
+        probatio.Required("type"): "group_manager/link/set",
+        probatio.Required("group"): str,
+        probatio.Required("enabled"): bool,
+        probatio.Optional("leaders"): [cv.entity_id],
+    }
+)
+@websocket_api.async_response
+async def ws_link_set(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Keep a hybrid group together when a remote controls a part of it, or stop it."""
+    if (index := _index(hass)) is None:
+        connection.send_error(msg["id"], ERR_NOT_LOADED, "Group Manager is not set up")
+        return
+    try:
+        await index.links.async_set(msg["group"], msg["enabled"], msg.get("leaders"))
+    except helpers_flow.HelperError as err:
+        connection.send_error(msg["id"], err.code, str(err))
+        return
+    index.async_schedule()
+    connection.send_result(msg["id"])
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
         probatio.Required("type"): "group_manager/zha/read_bindings",
         probatio.Required("device_id"): str,
     }
@@ -221,8 +255,11 @@ async def ws_zha_read_bindings(
 @websocket_api.websocket_command(
     {
         probatio.Required("type"): "group_manager/use_group/preview",
+        # empty with a part and a name: the group does not exist yet
         probatio.Required("group"): str,
         probatio.Optional("selected"): [str],
+        probatio.Optional("name", default=""): str,
+        **_PART,
     }
 )
 @websocket_api.async_response
@@ -239,6 +276,7 @@ async def ws_use_group_preview(
         probatio.Required("type"): "group_manager/use_group/start",
         probatio.Required("group"): str,
         probatio.Required("selected"): [str],
+        **_PART,
     }
 )
 @websocket_api.async_response
@@ -275,9 +313,17 @@ async def _use_group(
     usage, result = index.group_usage, None
     try:
         if step == "preview":
-            result = await usage.async_preview(msg["group"], msg.get("selected"))
+            result = await usage.async_preview(
+                msg["group"],
+                msg.get("selected"),
+                part=msg.get("part"),
+                name=msg["name"],
+                skip=msg["skip"],
+            )
         elif step == "start":
-            result = await usage.async_start(msg["group"], msg["selected"])
+            result = await usage.async_start(
+                msg["group"], msg["selected"], part=msg.get("part"), skip=msg["skip"]
+            )
         else:
             await usage.async_remote(msg["group"], msg["subentry_id"], back=msg["back"])
             index.async_schedule()

@@ -17,6 +17,7 @@ async def async_get_config_entry_diagnostics(
     index = entry.runtime_data
     return {
         "snapshot": index.snapshot(),
+        "links": index.links.diagnostics(),
         "readers": {
             reader.name: diagnostics(hass)
             for reader in index.readers

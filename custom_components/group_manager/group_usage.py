@@ -20,11 +20,12 @@ from typing import Any
 
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.storage import Store
+from homeassistant.util import slugify
 
 from .cards import use_on_cards
-from .const import DOMAIN
+from .const import DOMAIN, MECHANISM_PER_MEMBER, SOURCE_HELPER
 from .helpers_flow import ERR_INVALID, ERR_NOT_FOUND, HelperError
-from .model import Control, Group, entity_name
+from .model import Control, Group, entity_name, make_member
 from .screens import Screen
 from .sources import WARNING_OTHER_MEMBERS
 from .suggestions import Resolver, actions_of, loaded_configurations, make_resolver
@@ -112,12 +113,27 @@ class GroupUsage:
         self._records = (await self._store.async_load() or {}).get("groups", {})
 
     async def async_preview(
-        self, group_id: str, selected: Collection[str] | None = None
+        self,
+        group_id: str,
+        selected: Collection[str] | None = None,
+        *,
+        part: str | None = None,
+        name: str = "",
+        skip: Collection[str] = (),
     ) -> dict[str, Any]:
-        """Each use of the members, with the group in the selected ones. It changes nothing."""
-        group = self._group(group_id)
+        """Each use of the members, with the group in the selected ones. It changes nothing.
+
+        part: only the uses of this member, for example of the native group in a hybrid group.
+        The user made the group for these, so all are selected from the start. With a name and
+        no group id, the group does not exist yet. skip: automations that the group replaces.
+        """
+        group = self._group(group_id) if group_id or not part else self._new_group(part, name)
         places = await self._async_places()
-        items = self._items(group, places, selected)
+        skipped = self._keys(skip)
+        if part and selected is None:
+            items = self._items(group, places, (), part, skipped)
+            selected = {choice["id"] for i in items for choice in i.choices}
+        items = self._items(group, places, selected, part, skipped)
         back = self._back(group, places)
         return {
             "items": [asdict(i) for i in items],
@@ -127,9 +143,17 @@ class GroupUsage:
             ),
         }
 
-    async def async_start(self, group_id: str, selected: Collection[str]) -> dict[str, Any]:
+    async def async_start(
+        self,
+        group_id: str,
+        selected: Collection[str],
+        *,
+        part: str | None = None,
+        skip: Collection[str] = (),
+    ) -> dict[str, Any]:
         """Remember the places as they are. Returns what the panel must save."""
-        result = await self.async_preview(group_id, selected)
+        self._group(group_id)
+        result = await self.async_preview(group_id, selected, part=part, skip=skip)
         self._forget()
         records = self._records.setdefault(group_id, {})
         members = [m.entity_id for m in self._group(group_id).members]
@@ -176,6 +200,29 @@ class GroupUsage:
         return group
 
     @callback
+    def _new_group(self, part: str, name: str) -> Group:
+        """The group that the user is about to make around this light or group."""
+        domain = part.split(".", 1)[0]
+        return Group(
+            id="",
+            source=SOURCE_HELPER,
+            name=name,
+            domain=domain,
+            mechanism=MECHANISM_PER_MEMBER,
+            entity_id=f"{domain}.{slugify(name) or 'group'}",
+            members=[make_member(self.hass, part)],
+        )
+
+    @callback
+    def _keys(self, entity_ids: Collection[str]) -> set[str]:
+        """The ids of the places of these automations."""
+        return {
+            f"{entity_id.split('.', 1)[0]}:{url.rsplit('/', 1)[1] if url else entity_id}"
+            for entity_id, _config, url in loaded_configurations(self.hass)
+            if entity_id in entity_ids
+        }
+
+    @callback
     def _forget(self) -> None:
         """Drop the records of Group helpers that do not exist any more."""
         known = {g.id for g in self._groups()}
@@ -210,13 +257,21 @@ class GroupUsage:
 
     @callback
     def _items(
-        self, group: Group, places: Mapping[str, _Place], selected: Collection[str] | None
+        self,
+        group: Group,
+        places: Mapping[str, _Place],
+        selected: Collection[str] | None,
+        part: str | None = None,
+        skip: Collection[str] = (),
     ) -> list[_Item]:
-        members = frozenset(m.entity_id for m in group.members)
+        everything = frozenset(m.entity_id for m in group.members)
+        members = everything if part is None else frozenset({part})
         resolver = make_resolver(self.hass)
         around = _around(self.hass, members)
         found: list[_Item] = []
         for place in places.values():
+            if place.id in skip:
+                continue
             try:
                 if place.kind in ("automation", "script"):
                     item = self._actions(
@@ -234,11 +289,17 @@ class GroupUsage:
             except Exception:
                 _LOGGER.exception("Could not read %s", place.id)
                 continue
+            if part is not None:
+                others = self._names(everything - members)
+                for choice in item.choices:
+                    choice["extra"] = others
             if item.choices or item.left:
                 found.append(item)
         for entity_id, config, url in loaded_configurations(self.hass):
             domain = entity_id.split(".", 1)[0]
             key = url.rsplit("/", 1)[1] if url else ""
+            if f"{domain}:{key or entity_id}" in skip:
+                continue
             if f"{domain}:{key}" not in places and controls(actions_of(config), members, resolver):
                 name = entity_name(self.hass, entity_id)
                 found.append(_Item(domain, entity_id, name, left=[LEFT_YAML]))
