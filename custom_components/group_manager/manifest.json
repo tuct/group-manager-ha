@@ -3,6 +3,7 @@
   "name": "Group Manager",
   "after_dependencies": [
     "automation",
+    "config",
     "deconz",
     "frontend",
     "group",
@@ -12,7 +13,9 @@
     "matter",
     "mqtt",
     "panel_custom",
+    "scene",
     "script",
+    "switch_as_x",
     "websocket_api",
     "zha"
   ],

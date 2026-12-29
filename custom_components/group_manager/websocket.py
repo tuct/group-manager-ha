@@ -5,6 +5,9 @@
 * group_manager/helper/create | update | delete: make, change and delete
   light and switch Group helpers (helpers_flow.py).
 * group_manager/suggestion/dismiss: dismiss a suggested group, or bring it back.
+* group_manager/show_as/preview | start | finish: show switches as lights, and use the
+  lights in their place. With the record of an earlier change: the way back.
+* group_manager/show_as/remote: change a binding of a BILRESA remote (show_as.py).
 * group_manager/zha/read_bindings: ask a ZHA remote what it controls (controls.py).
 """
 
@@ -37,6 +40,10 @@ def async_register(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_helper_update)
     websocket_api.async_register_command(hass, ws_helper_delete)
     websocket_api.async_register_command(hass, ws_suggestion_dismiss)
+    websocket_api.async_register_command(hass, ws_show_as_preview)
+    websocket_api.async_register_command(hass, ws_show_as_start)
+    websocket_api.async_register_command(hass, ws_show_as_finish)
+    websocket_api.async_register_command(hass, ws_show_as_remote)
     websocket_api.async_register_command(hass, ws_zha_read_bindings)
 
 
@@ -205,6 +212,118 @@ async def ws_zha_read_bindings(
         return
     index.async_schedule()
     connection.send_result(msg["id"], {"targets": count})
+
+
+def _show_as_command(step: str) -> dict[Any, Any]:
+    """The switches and groups, or the record of an earlier change for the way back."""
+    return {
+        probatio.Required("type"): f"group_manager/show_as/{step}",
+        probatio.Optional("switches", default=list): probatio.All(cv.ensure_list, [cv.entity_id]),
+        probatio.Optional("groups", default=list): [str],
+        probatio.Optional("record"): str,
+    }
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(_show_as_command("preview"))
+@websocket_api.async_response
+async def ws_show_as_preview(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """What showing switches as lights changes."""
+    await _show_as(hass, connection, msg, "preview")
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(_show_as_command("start"))
+@websocket_api.async_response
+async def ws_show_as_start(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Make the lights; the panel saves what comes back."""
+    await _show_as(hass, connection, msg, "start")
+
+
+async def _show_as(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any], step: str
+) -> None:
+    if (index := _index(hass)) is None:
+        connection.send_error(msg["id"], ERR_NOT_LOADED, "Group Manager is not set up")
+        return
+    show_as = index.show_as
+    record, switches, groups = msg.get("record"), msg["switches"], msg["groups"]
+    try:
+        if record is None and not (switches or groups):
+            raise helpers_flow.HelperError(helpers_flow.ERR_INVALID, "Select a switch")
+        if step == "preview":
+            result = await (
+                show_as.async_revert_preview(record)
+                if record
+                else show_as.async_preview(switches, groups)
+            )
+        else:
+            result = await (
+                show_as.async_revert(record) if record else show_as.async_start(switches, groups)
+            )
+    except helpers_flow.HelperError as err:
+        connection.send_error(msg["id"], err.code, str(err))
+        return
+    if step != "preview":
+        index.async_schedule()
+    connection.send_result(msg["id"], result)
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): "group_manager/show_as/finish",
+        probatio.Required("record"): str,
+        probatio.Optional("back", default=False): bool,
+    }
+)
+@websocket_api.async_response
+async def ws_show_as_finish(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """The panel saved everything: remove what nothing uses now."""
+    if (index := _index(hass)) is None:
+        connection.send_error(msg["id"], ERR_NOT_LOADED, "Group Manager is not set up")
+        return
+    show_as = index.show_as
+    finish = show_as.async_revert_finish if msg["back"] else show_as.async_finish
+    try:
+        result = await finish(msg["record"])
+    except helpers_flow.HelperError as err:
+        connection.send_error(msg["id"], err.code, str(err))
+        return
+    index.async_schedule()
+    connection.send_result(msg["id"], result)
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): "group_manager/show_as/remote",
+        probatio.Required("record"): str,
+        probatio.Required("subentry_id"): str,
+        probatio.Optional("back", default=False): bool,
+    }
+)
+@websocket_api.async_response
+async def ws_show_as_remote(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Change the binding of a BILRESA remote."""
+    if (index := _index(hass)) is None:
+        connection.send_error(msg["id"], ERR_NOT_LOADED, "Group Manager is not set up")
+        return
+    try:
+        await index.show_as.async_remote(msg["record"], msg["subentry_id"], back=msg["back"])
+    except helpers_flow.HelperError as err:
+        connection.send_error(msg["id"], err.code, str(err))
+        return
+    index.async_schedule()
+    connection.send_result(msg["id"])
 
 
 @callback

@@ -10,14 +10,15 @@ Group helpers that Group Manager writes itself.
 The snapshot also has the groups to suggest (suggestions.py). They follow the
 automations and scripts; the index keeps the ones the user dismissed. It has
 what controls each light and group (controls.py), the dashboards and Tessera
-screens they are on (screens.py), and the network of each Matter device
-(networks.py).
+screens they are on (screens.py), the network of each Matter device
+(networks.py), and the switches that can be lights (show_as.py).
 """
 
 from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable, Sequence
+import contextlib
 from dataclasses import asdict
 import logging
 from typing import Any
@@ -34,14 +35,17 @@ from .const import DOMAIN, GROUP_DOMAINS, REFRESH_DELAY
 from .controls import Reader
 from .model import Control, Group
 from .networks import matter_networks
-from .screens import Screen, ScreenReader
+from .screens import KIND_TESSERA, Screen, ScreenReader
+from .show_as import ShowAs
 from .sources import Source
 from .suggestions import async_suggestions
 
 _LOGGER = logging.getLogger(__name__)
 
 # config entries whose changes change groups, or what controls them
-_WATCHED_ENTRY_DOMAINS = frozenset({"group", "deconz", "zha", "mqtt", "matter", "ikea_bilresa"})
+_WATCHED_ENTRY_DOMAINS = frozenset(
+    {"group", "deconz", "zha", "mqtt", "matter", "ikea_bilresa", "switch_as_x"}
+)
 # what the suggestions come from; a script has no event for a reload, but its state
 # goes and comes back
 _SUGGESTION_DOMAINS = frozenset({"automation", "script"})
@@ -64,6 +68,7 @@ class GroupIndex:
         self.sources = sources
         self.readers = readers
         self.screen_readers = screen_readers
+        self.show_as = ShowAs(hass, self._tessera_screens)
         self._dismissed: set[str] = set()
         self._store: Store[dict[str, list[str]]] = Store(
             hass, _STORAGE_VERSION, f"{DOMAIN}.dismissed"
@@ -108,14 +113,30 @@ class GroupIndex:
                 # the reader logged it
                 errors.append({"source": screen_reader.name, "error": str(err)})
         screens.sort(key=lambda s: (s.name.casefold(), s.id))
+        show_as: dict[str, Any] = {"switches": [], "lights": []}
+        try:
+            show_as = self.show_as.snapshot(controls, groups, self._dismissed)
+        except Exception as err:
+            _LOGGER.exception("Could not look for switches that can be lights")
+            errors.append({"source": "show_as", "error": str(err) or type(err).__name__})
         return {
             "groups": [g.as_dict() for g in groups],
             "suggestions": suggestions,
             "controls": [asdict(c) for c in controls],
             "screens": [asdict(s) for s in screens],
             "networks": matter_networks(self.hass),
+            "show_as": show_as,
             "errors": errors,
         }
+
+    @callback
+    def _tessera_screens(self) -> list[Screen]:
+        """What is known about the Tessera screens; none if the app does not answer."""
+        found: list[Screen] = []
+        for reader in self.screen_readers:
+            with contextlib.suppress(Exception):  # the snapshot tells about it
+                found += [s for s in reader.screens(self.hass) if s.kind == KIND_TESSERA]
+        return found
 
     async def async_refresh(self, user_id: str | None = None) -> None:
         """Ask what nothing tells about changes; the panels follow if there are any.
@@ -140,6 +161,7 @@ class GroupIndex:
         for reader in self.readers:
             if load := getattr(reader, "async_load", None):
                 await load()
+        await self.show_as.async_load()
         self._dismissed = set((await self._store.async_load() or {}).get("ids", []))
 
     async def async_dismiss(self, suggestion_id: str, dismissed: bool) -> None:

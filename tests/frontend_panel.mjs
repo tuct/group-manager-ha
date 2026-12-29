@@ -779,3 +779,168 @@ test("a light that a remote controls without a group: a mark on the card, and ad
   p._search = "without a group";
   assert.deepEqual(names(p._shown(map, "light")).sort(), ["a", "b"]);
 });
+
+// ---- a switch as a light ----
+
+const SWITCHES = { "switch.p1": ["on", { friendly_name: "Desk lamp" }], "switch.p2": ["off", { friendly_name: "Pump" }], "switch.q1": ["off", { friendly_name: "Fan" }] };
+const candidate = (entity_id, with_lights, dismissed = false) => ({ entity_id, with_lights, dismissed });
+const item = (kind, key, extra = {}) => ({ kind, key, name: key, url: kind === "automation" ? `/config/automation/edit/${key}` : null, manual: false, change: false, notes: [], ...extra });
+const EVENING = item("automation", "evening", { change: true });
+const review = (items, groups = [], switches = [{ entity_id: "switch.p1", name: "Desk lamp" }]) => ({ switches, groups, items });
+// answers: what each command returns, or a function of its message
+function changing(answers, api = {}) {
+  const p = panel([PLUGS], SWITCHES);
+  p._data.show_as = { switches: [candidate("switch.p1", true), candidate("switch.q1", false), candidate("switch.p2", false, true)], lights: [] };
+  moving(p);
+  const sent = [];
+  const toasts = [];
+  p._toast = (message, undo) => toasts.push({ message, undo });
+  p._hass.connection = {
+    sendMessagePromise: async (m) => {
+      sent.push(m);
+      const answer = answers[m.type.replace("group_manager/show_as/", "")];
+      return structuredClone(typeof answer === "function" ? answer(m) : answer);
+    },
+  };
+  p._hass.callApi = async (method, path, body) => {
+    sent.push([method, path, body]);
+    if (method === "GET") return structuredClone(api[path]);
+    if (api.fail === path) throw { body: { message: "Message malformed" } };
+  };
+  return { p, sent, toasts };
+}
+const settled = () => new Promise((done) => setTimeout(done));
+
+test("can be a light: the ones used with lights first, the others and the dismissed behind buttons", () => {
+  const { p } = changing({});
+  let html = p._asLightsHtml();
+  assert.match(html, /Desk lamp<[\s\S]*Used together with lights[\s\S]*data-kind="as-light" data-id="switch\.p1"/);
+  assert.doesNotMatch(html, /Fan|Pump/);
+  assert.match(html, /Show 1 switch not used with lights<[\s\S]*Show dismissed switches \(1\)/);
+  p._lightsToo = p._noLightsToo = true;
+  html = p._asLightsHtml();
+  assert.match(html, /Fan[\s\S]*Pump/);
+  const map = p._map();
+  assert.match(p._cardHtml(map.all.get("switch.p1"), null, null), /Can be a light/);
+  assert.doesNotMatch(p._cardHtml(map.all.get("switch.p2"), null, null), /Can be a light/);
+  p._search = "can be a light";
+  assert.deepEqual(names(p._shown(map, "light")).sort(), ["Desk lamp", "Fan"]);
+});
+
+test("the page of a switch: suggested, dismissed, and shown as a light with and without a record", () => {
+  const { p } = changing({});
+  assert.match(p._lightHtml("switch.p1"), /Is a lamp connected[\s\S]*data-kind="as-light"[\s\S]*data-action="dismiss-light"/);
+  assert.match(p._lightHtml("switch.p2"), /Suggest as a light again/);
+  p._data.show_as = { switches: [], lights: [{ switch: "switch.p1", entity_id: "light.a", record: "r1" }] };
+  p._hass.states["light.a"] = { entity_id: "light.a", state: "on", attributes: {} };
+  assert.match(p._lightHtml("switch.p1"), /This switch is shown as a light/);
+  assert.match(p._lightHtml("light.a"), /data-kind="as-switch" data-id="r1"/);
+  p._data.show_as.lights[0].record = null;
+  assert.match(p._lightHtml("light.a"), /data-kind="as-light" data-id="switch\.p1">Find uses/);
+});
+
+test("the review: a whole group is selected, and each place is in its section", async () => {
+  const group = { entry_id: "g1", name: "Plugs", members: ["Desk lamp", "Pump"], nested: false };
+  const items = [
+    { ...EVENING, notes: ["template"] },
+    item("automation", "area", { notes: ["indirect"] }),
+    item("automation", "all", { notes: ["reached"] }),
+    item("automation", "blue", { notes: ["blueprint"] }),
+    item("tessera", "Hall", { manual: true }),
+  ];
+  const { p, sent } = changing({ preview: review(items, [group, { ...group, entry_id: "g2", name: "House", nested: true }]) });
+  p._visit("as-light", "switch.p1");
+  assert.match(p._pageHtml(), /Looking for each use/);
+  await settled();
+  assert.deepEqual(sent.map((m) => m.groups), [[], ["g1"]]);
+  const html = p._pageHtml();
+  assert.match(html, /data-as-group="g1" checked/);
+  assert.match(html, /data-as-group="g2"\s+disabled[\s\S]*Not possible: it contains another group/);
+  assert.match(html, /Will use the light<[\s\S]*evening[\s\S]*Check this: it has a template[\s\S]*Change these yourself<[\s\S]*blue[\s\S]*blueprint[\s\S]*Hall[\s\S]*Will not control it any more<[\s\S]*area[\s\S]*Will also control it<[\s\S]*all/);
+  assert.deepEqual(p._title(), ["Show as light", "Desk lamp"]);
+  await p._selectGroup("g1", false);
+  assert.deepEqual(sent.at(-1).groups, []);
+});
+
+const OLD = { id: "evening", actions: [{ action: "switch.turn_on" }] };
+const NEW = { id: "evening", actions: [{ action: "light.turn_on" }] };
+const PATH = "config/automation/config/evening";
+const BOARD = item("dashboard", "", { change: true, before: { views: [1] }, after: { views: [2] } });
+const WHEEL_ITEM = item("bilresa", "sub1", { change: true });
+const START = { record: "r1", items: [{ ...EVENING, before: OLD, after: NEW }, BOARD, WHEEL_ITEM] };
+const ANSWERS = {
+  preview: review([EVENING, item("dashboard", "", { change: true }), WHEEL_ITEM]),
+  start: START, finish: { left: [], kept_groups: [] }, remote: null, "lovelace/config": { views: [1] }, "lovelace/config/save": null,
+};
+
+test("each place is read again and saved through the editor, then Undo goes back", async () => {
+  // the order of the keys does not matter
+  const { p, sent, toasts } = changing({ ...ANSWERS }, { [PATH]: { actions: OLD.actions, id: OLD.id } });
+  p._visit("as-light", "switch.p1");
+  p._pageHtml();
+  await settled();
+  sent.length = 0;
+  await p._runChange(true);
+  assert.deepEqual(sent.map((m) => (Array.isArray(m) ? m.slice(0, 2).join(" ") : m.type)), [
+    "group_manager/show_as/preview", "group_manager/show_as/start", `GET ${PATH}`, `POST ${PATH}`,
+    "lovelace/config", "lovelace/config/save", "group_manager/show_as/remote", "group_manager/show_as/finish",
+  ]);
+  assert.deepEqual(sent[3][2], NEW);
+  assert.deepEqual([sent[5].url_path, sent[5].config], [null, { views: [2] }]);
+  assert.match(p._pageHtml(), /Desk lamp is now a light[\s\S]*Changed/);
+  assert.equal(toasts[0].message, "Desk lamp is now a light");
+  sent.length = 0;
+  await toasts[0].undo();
+  assert.equal(p._page.kind, "as-switch");
+  assert.deepEqual([sent[0].type, sent[0].record], ["group_manager/show_as/start", "r1"]);
+  assert.deepEqual([sent.at(-1).record, sent.at(-1).back], ["r1", true]);
+  assert.equal(sent.find((m) => m.type?.endsWith("remote")).back, true);
+  assert.equal(toasts[1].message, "Desk lamp is a switch again");
+});
+
+test("a place that changed or is refused is not saved, the others are, and it can try again", async () => {
+  const { p, sent, toasts } = changing({ ...ANSWERS }, { [PATH]: { ...OLD, alias: "New name" } });
+  p._visit("as-light", "switch.p1");
+  p._pageHtml();
+  await settled();
+  await p._runChange(true);
+  assert.equal(sent.some((m) => m[0] === "POST"), false);
+  assert.equal(sent.some((m) => m.type === "lovelace/config/save"), true);
+  assert.match(p._pageHtml(), /1 place did not change<[\s\S]*It changed a moment ago[\s\S]*Not changed[\s\S]*data-action="retry-change"/);
+  assert.equal(toasts.length, 0);
+
+  const refused = changing({ ...ANSWERS }, { [PATH]: OLD, fail: PATH });
+  refused.p._visit("as-light", "switch.p1");
+  refused.p._pageHtml();
+  await settled();
+  await refused.p._runChange(true);
+  assert.match(refused.p._pageHtml(), /Message malformed/);
+});
+
+test("a review that is out of date changes nothing", async () => {
+  const { p, sent } = changing({ ...ANSWERS });
+  p._visit("as-light", "switch.p1");
+  p._pageHtml();
+  await settled();
+  p._change.review.items.pop();
+  await p._runChange(true);
+  assert.equal(sent.some((m) => m.type?.endsWith("start")), false);
+  assert.match(p._pageHtml(), /Something changed since you opened this page/);
+});
+
+test("back: the light stays while something uses it, and the page names it", async () => {
+  const left = item("group", "g9", { name: "Evening lights", manual: true });
+  const { p } = changing({ preview: review([left]), start: { record: "r1", items: [left] }, finish: { left: [left], kept_groups: [] } });
+  p._visit("as-switch", "r1");
+  p._pageHtml();
+  await settled();
+  assert.match(p._pageHtml(), /Do this first[\s\S]*Evening lights[\s\S]*Remove the light from this group/);
+  await p._runChange(true);
+  assert.match(p._pageHtml(), /The light is still in use[\s\S]*retry-change/);
+});
+
+test("a suggestion with lights and switches offers to show the switches as lights", () => {
+  const p = suggesting([OUTDOOR]);
+  p._data.controls = ["on", "off"].map((x) => ({ id: x, entity_id: `automation.${x}`, kind: "automation", name: x, certain: true, does: { "light.a": [], "switch.p1": [] } }));
+  assert.match(p._suggestionHtml(OUTDOOR.id), /data-kind="as-light" data-id="switch\.p1,switch\.p2"/);
+});

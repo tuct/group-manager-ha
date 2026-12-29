@@ -182,13 +182,42 @@ Group Manager suggests a group only in these conditions:
 - The actions have the same command and the same data, for example the same brightness.
 - The members are all lights or all switches. A Group helper cannot contain the two types.
 
-A group contains only lights or only switches. If the same automations also control the other type, the suggestion tells you. To put a switch in a light group, set **Show as** to **Light** in the settings of the switch.
+A group contains only lights or only switches. If the same automations also control the other type, the suggestion tells you. To put a switch in a light group, refer to [Show a switch as a light](#show-a-switch-as-a-light).
 
 Group Manager ignores these actions:
 
 - Actions that find their entities with a template.
 - Actions for an area, a floor or a label.
 - Scenes.
+
+### Show a switch as a light
+
+A lamp on a smart plug is a switch in Home Assistant. A light group cannot contain a switch. Home Assistant can show the switch as a light. It then makes a new light entity and hides the switch.
+
+Group Manager does this for you. It also uses the new light in the places that use the switch.
+
+1. Go to **Can be lights** below the lights and switches. Switches that are used together with lights are first.
+2. Select **Show as light** on a switch. A page opens and shows each place that uses the switch. Nothing changes yet.
+3. If the switch is in a switch group, select if you want to convert the group. A light group with the same name then replaces it.
+4. Read the list **Change these yourself**. These places continue to use the hidden switch, which continues to work.
+5. Read the list **Will not control it any more**. These actions are for all switches in an area, a floor, a label or a device. They do not include the light.
+6. Select **Show as light**, and confirm.
+
+Do not close the page before the change is complete. If you close it, select **Find uses of the switch** or **Show as switch** on the page of the light.
+
+Group Manager can change these places:
+
+- Automations, scripts and scenes that you can edit in Home Assistant.
+- Dashboards that are not in YAML.
+- Bindings of the IKEA BILRESA integration.
+
+It does not change automations from blueprints, YAML files, Tessera screens or the settings of other integrations. It also does not change an action if a template selects the entity.
+
+Home Assistant removes comments from `automations.yaml`, `scripts.yaml` and `scenes.yaml` when it saves a change. This is the same as in its editor.
+
+To go back, select **Undo** in the message, or select **Show as switch** on the page of the light. The light stays until nothing uses it.
+
+If a switch does not control a lamp, select **Dismiss** on its page.
 
 ### Find what controls a light
 
