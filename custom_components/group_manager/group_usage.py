@@ -13,7 +13,7 @@ are about one light.
 from __future__ import annotations
 
 from collections.abc import Callable, Collection, Iterable, Mapping
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 import logging
 import re
 from typing import Any
@@ -24,6 +24,7 @@ from homeassistant.util import slugify
 
 from .cards import use_on_cards
 from .const import DOMAIN, MECHANISM_PER_MEMBER, SOURCE_HELPER
+from .follow import async_replaced
 from .helpers_flow import ERR_INVALID, ERR_NOT_FOUND, HelperError
 from .model import Control, Group, entity_name, make_member
 from .screens import Screen
@@ -38,7 +39,7 @@ from .usages import (
     registry_names,
     targets,
 )
-from .use_group import ALL, SOME, Used, controls, use_group
+from .use_group import ALL, SOME, TEMPLATE, Used, controls, use_group, use_in_templates
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -46,7 +47,7 @@ _STORAGE_VERSION = 1
 
 # why the user must change a place
 LEFT_APART = "apart"  # its actions differ, or something is between them
-LEFT_TEMPLATE = "template"  # a template selects the lights when it runs
+LEFT_TEMPLATE = "template"  # a template selects the lights in a way that is not certain
 LEFT_BLUEPRINT = "blueprint"
 LEFT_YAML = "yaml"  # the editor of Home Assistant cannot save it
 LEFT_CARD = "card"  # a card selects its entity with a template
@@ -120,24 +121,37 @@ class GroupUsage:
         part: str | None = None,
         name: str = "",
         skip: Collection[str] = (),
+        to: str | None = None,
     ) -> dict[str, Any]:
         """Each use of the members, with the group in the selected ones. It changes nothing.
 
         part: only the uses of this member, for example of the native group in a hybrid group.
         The user made the group for these, so all are selected from the start. With a name and
         no group id, the group does not exist yet. skip: automations that the group replaces.
+
+        to: the other way, before the user deletes the group: each use of the group, with this
+        member in its place. Then "off" has the automations that did the work of the group before.
         """
         group = self._group(group_id) if group_id or not part else self._new_group(part, name)
+        off: list[str] = []
+        if to:
+            others = {m.entity_id for m in group.members} - {to}
+            if len(others) == len(group.members):
+                raise HelperError(ERR_INVALID, f"{to} is not in {group.name}")
+            off = async_replaced(self.hass, to, others)
+            part = group.entity_id or ""
+            group = replace(group, entity_id=to, members=[make_member(self.hass, part)])
         places = await self._async_places()
         skipped = self._keys(skip)
         if part and selected is None:
             items = self._items(group, places, (), part, skipped)
             selected = {choice["id"] for i in items for choice in i.choices}
         items = self._items(group, places, selected, part, skipped)
-        back = self._back(group, places)
+        back = [] if to else self._back(group, places)
         return {
             "items": [asdict(i) for i in items],
             "back": back,
+            "off": off,
             "names": registry_names(
                 self.hass, [[i.before, i.after] for i in items] + [[b["before"]] for b in back]
             ),
@@ -150,10 +164,11 @@ class GroupUsage:
         *,
         part: str | None = None,
         skip: Collection[str] = (),
+        to: str | None = None,
     ) -> dict[str, Any]:
         """Remember the places as they are. Returns what the panel must save."""
         self._group(group_id)
-        result = await self.async_preview(group_id, selected, part=part, skip=skip)
+        result = await self.async_preview(group_id, selected, part=part, skip=skip, to=to)
         self._forget()
         records = self._records.setdefault(group_id, {})
         members = [m.entity_id for m in self._group(group_id).members]
@@ -344,23 +359,22 @@ class GroupUsage:
             item.left = [LEFT_BLUEPRINT]
             return item
 
+        name = group.entity_id or ""
+
         def use(*modes: str) -> Used:
-            return use_group(
-                place.config,
-                group.entity_id or "",
-                members,
-                resolver,
-                around=around,
-                modes=modes,
-            )
+            return use_group(place.config, name, members, resolver, around=around, modes=modes)
 
         chosen = []
-        for mode in (ALL, SOME):
-            used = use(mode)
+        for mode in (ALL, SOME, TEMPLATE):
+            if mode == TEMPLATE:
+                used = use_in_templates(place.config, name, members, resolver)
+            else:
+                used = use(mode)
             if not used.places:
                 continue
             choice = f"{place.id}#{mode}"
-            is_selected = mode == ALL if selected is None else choice in selected
+            alone = mode == ALL or (mode == TEMPLATE and not used.extra)
+            is_selected = alone if selected is None else choice in selected
             if is_selected:
                 chosen.append(mode)
             level = next(iter(used.levels)) if len(used.levels) == 1 else ""
@@ -377,11 +391,14 @@ class GroupUsage:
                     "extra": self._names(used.extra),
                 }
             )
-        rest = actions_of(use(ALL, SOME).config)
+        rest = actions_of(use_in_templates(use(ALL, SOME).config, name, members, resolver).config)
         if controls(rest, members, resolver):
             template = controls(rest, members, resolver, templates_only=True)
             item.left = [LEFT_TEMPLATE if template else LEFT_APART]
-        return _changed(item, place.config, use(*chosen).config)
+        config = use(*chosen).config
+        if TEMPLATE in chosen:
+            config = use_in_templates(config, name, members, resolver).config
+        return _changed(item, place.config, config)
 
     def _dashboard(
         self,

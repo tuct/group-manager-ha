@@ -10,7 +10,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.group_manager.model import make_member
 from custom_components.group_manager.suggestions import Resolver
-from custom_components.group_manager.use_group import controls, use_group
+from custom_components.group_manager.use_group import controls, use_group, use_in_templates
 from homeassistant.core import HomeAssistant
 
 from .conftest import add_device, add_entity
@@ -191,6 +191,86 @@ def test_controls_in_template() -> None:
         assert controls(actions, {"light.a"}, resolver) is expected
         assert controls(actions, {"light.a"}, resolver, templates_only=True) is expected
     assert not controls([A], {"light.a"}, RESOLVER, templates_only=True)
+
+
+LAMP, SPOT, BOTH = "a" * 32, "b" * 32, "c" * 32
+DEVICES = {LAMP: ["light.a", "button.a"], SPOT: ["light.z"], BOTH: ["light.y", "light.z"]}
+WITH_DEVICES = Resolver(
+    entity=lambda e: None if len(e) == 32 else e, device=lambda d: DEVICES.get(d, [])
+)
+
+
+def pick(first: str, second: str) -> str:
+    """A template that selects one of two targets, as for the buttons of a display."""
+    return f"{{% if x=='one' %}}{first}{{% endif %}} {{% if x=='two' %}}{second}{{% endif %}}"
+
+
+def by_device(text: str) -> dict[str, Any]:
+    """An action for the device that a template selects."""
+    return {"action": "light.toggle", "target": {"device_id": text}}
+
+
+@pytest.mark.parametrize(
+    ("actions", "expected"),
+    [
+        pytest.param([on(pick("light.a", "light.z"))], [on(pick(GROUP, "light.z"))], id="entity"),
+        pytest.param(
+            [by_device(pick(LAMP, SPOT))],
+            [{"action": "light.toggle", "target": {"entity_id": pick(GROUP, "light.z")}}],
+            id="device",
+        ),
+        pytest.param(
+            [{"if": [], "then": [NOTIFY, by_device(pick(LAMP, SPOT))]}],
+            [
+                {
+                    "if": [],
+                    "then": [
+                        NOTIFY,
+                        {"action": "light.toggle", "target": {"entity_id": pick(GROUP, "light.z")}},
+                    ],
+                }
+            ],
+            id="in a branch",
+        ),
+        pytest.param(
+            [on("{{ {'one': 'light.a', 'two': 'light.a_2'}[x] }}")],
+            [on(f"{{{{ {{'one': '{GROUP}', 'two': 'light.a_2'}}[x] }}}}")],
+            id="a table",
+        ),
+        pytest.param([by_device(pick(LAMP, SPOT)), NOTIFY], None, id="an action after a device"),
+        pytest.param([by_device(pick(LAMP, BOTH))], None, id="a device with two lights"),
+        pytest.param([by_device(pick(LAMP, "d" * 32))], None, id="a device that is gone"),
+        pytest.param([on(pick("light.a", "light.b"))], None, id="two members"),
+        pytest.param([on("{{ 'light.a' if is_state('light.a', 'on') }}")], None, id="a state"),
+        pytest.param([on("{{ 'light.a' if x == 'light.a' }}")], None, id="compared"),
+        pytest.param([on("{{ {'light.a': 'light.z'}[x] }}")], None, id="a key"),
+        pytest.param([on("{{ x }}", "light.a")], None, id="a list"),
+        pytest.param([{**on(pick("light.a", "x")), "enabled": False}], None, id="disabled"),
+        pytest.param([act("switch.turn_on", pick("light.a", "x"))], None, id="another domain"),
+        pytest.param([A], None, id="no template"),
+    ],
+)
+def test_templates(actions: Any, expected: Any) -> None:
+    """Only a template where each id is a target gets the group."""
+    before = copy.deepcopy(actions)
+    # the editor writes one template as a text, not as a list
+    for step in actions:
+        ids = step.get("target", {}).get("entity_id")
+        if isinstance(ids, list) and len(ids) == 1:
+            step["target"]["entity_id"] = ids[0]
+    config = {"actions": actions}
+    used = use_in_templates(config, GROUP, {"light.a", "light.b"}, WITH_DEVICES)
+    if expected is None:
+        assert used.config is config
+        assert not used.places
+        return
+    for step in expected:
+        ids = step.get("target", {}).get("entity_id")
+        if isinstance(ids, list):
+            step["target"]["entity_id"] = ids[0]
+    assert used.config == {"actions": expected}
+    assert used.extra == {"light.b"}
+    assert before is not actions
 
 
 def test_group_of_one() -> None:

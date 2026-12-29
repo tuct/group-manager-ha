@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from custom_components.group_manager.follow import follow_of
+from custom_components.group_manager.follow import async_replaced, follow_of
 from custom_components.group_manager.suggestions import Resolver
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
@@ -149,6 +149,22 @@ async def test_suggestion(hass: HomeAssistant) -> None:
             "automation", "turn_off", {"entity_id": entity_id}, blocking=True
         )
     assert index.snapshot()["suggestions"] == []
+
+
+async def test_replaced(hass: HomeAssistant) -> None:
+    """The automations that are off, and did the work of a group before."""
+    for entity_id in sorted(KNOWN):
+        add_entity(hass, "demo", entity_id)
+    config = [
+        _automation("on", "on", act("switch.turn_on", "switch.plug")),
+        _automation("off", "off", act("switch.turn_off", "switch.plug")),
+        _automation("lamp", "off", act("switch.turn_off", "switch.lamp")),
+    ]
+    assert await async_setup_component(hass, "automation", {"automation": config})
+    assert async_replaced(hass, SOFA, {"switch.plug"}) == []
+    await hass.services.async_call("automation", "turn_off", {"entity_id": "all"}, blocking=True)
+    assert async_replaced(hass, SOFA, {"switch.plug"}) == ["automation.off", "automation.on"]
+    assert async_replaced(hass, "light.other", {"switch.plug"}) == []
 
 
 @pytest.mark.parametrize(

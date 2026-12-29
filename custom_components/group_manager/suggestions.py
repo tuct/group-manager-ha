@@ -22,6 +22,7 @@ import json
 import logging
 from typing import Any
 
+from homeassistant.const import STATE_OFF
 from homeassistant.core import HomeAssistant, callback, valid_entity_id
 from homeassistant.helpers import area_registry as ar, entity_registry as er
 from homeassistant.helpers.target import TargetSelection, async_extract_referenced_entity_ids
@@ -300,7 +301,9 @@ def async_suggestions(
     switched: dict[str, Found] = {}
     urls: dict[str, str | None] = {}
     for entity_id, config, edit_url in loaded_configurations(hass):
-        if entity_id in skip:
+        # an automation that is off switches nothing
+        off = entity_id.startswith("automation.") and hass.states.is_state(entity_id, STATE_OFF)
+        if off or entity_id in skip:
             continue
         try:
             found = switched_together(actions_of(config), resolver)

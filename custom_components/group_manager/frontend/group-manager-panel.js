@@ -156,7 +156,7 @@ const LEFT = {
 const APART = {
   blueprint: "It uses a blueprint. Select the group in its settings, if the blueprint accepts it.",
   yaml: "It is in a YAML file. Change it there.",
-  template: "It selects its lights with a template. Put the group in the template: use its entity ID, because a group has no device ID.",
+  template: "It selects its lights with a template that Group Manager cannot change. Put the group in the template: use its entity ID, because a group has no device ID.",
   apart: "Some of its actions are different, or another action is between them. Check if the group can replace them.",
   card: "A card selects its entity with a template. Check the card.",
   device: "The remote controls it without Home Assistant. Change it where the remote is set up.",
@@ -362,6 +362,7 @@ class GroupManagerPanel extends HTMLElement {
     this._form = null; // how the open form was opened, {id} of a group or {start}
     this._onPop = (e) => this._popped(e.state?.[HISTORY]);
     this._oldToo = false; // also show the remotes that are gone
+    this._offToo = false; // also show the automations that are off
     this._othersToo = []; // the areas that also show the lights and switches with no group and no control
     this._zha = { device: "", reading: false, result: null }; // the remote to ask for its bindings
     this._dismissedToo = false; // also show the dismissed suggestions
@@ -514,9 +515,19 @@ class GroupManagerPanel extends HTMLElement {
     visit(entityId);
     const direct = this._controls.get(entityId) || [];
     // who controls it now, once each, the remotes first; not the remotes that are gone
-    const all = [...direct, ...through.flatMap((t) => t.controls)].filter((c) => !c.warning);
+    const all = [...direct, ...through.flatMap((t) => t.controls)].filter((c) => this._controlsNow(c));
     const names = [...new Set([...all.filter(isRemote), ...all.filter((c) => !isRemote(c))].map((c) => c.name))];
     return { direct, through, names };
+  }
+
+  // An automation that is off controls nothing until the user turns it on.
+  _isOff(entityId) {
+    return !!entityId?.startsWith("automation.") && this._state(entityId)?.state === "off";
+  }
+
+  // Not a remote that is gone, and not an automation that is off.
+  _controlsNow(c) {
+    return !c.warning && !this._isOff(c.entity_id);
   }
 
   // A Tessera screen that Home Assistant cannot reach; a dashboard is always there.
@@ -589,7 +600,7 @@ class GroupManagerPanel extends HTMLElement {
     const directs = new Map();
     for (const x of this._remotes()) {
       if (x.warning) continue;
-      const targets = x.uses.flatMap((u) => (u.target ? [u.target] : !this._hasButtons(u.control) ? Object.keys(u.control.does) : []));
+      const targets = x.uses.flatMap((u) => (u.target ? [u.target] : !this._hasButtons(u.control) && !this._isOff(u.control.entity_id) ? Object.keys(u.control.does) : []));
       for (const id of new Set(targets)) if (!this._groupOf(id)) directs.set(id, [...(directs.get(id) || []), x.name]);
     }
     return directs;
@@ -650,7 +661,7 @@ class GroupManagerPanel extends HTMLElement {
       const area = this._areaName(this._hass?.devices?.[x.device_id]?.area_id);
       return {
         col: "control", key: x.id, name: x.name, what: "Remote", icon: "remote", section: area || NO_AREA, old: !!x.warning, gone, connections: connection ? [connection] : [],
-        targets: x.uses.filter((u) => u.target).map((u) => u.target), starts: x.uses.filter((u) => u.control).map((u) => u.control.entity_id), byDevice: CONTROLS[x.kind]?.byDevice, remote: x,
+        targets: x.uses.filter((u) => u.target).map((u) => u.target), starts: x.uses.filter((u) => u.control && !this._isOff(u.control.entity_id)).map((u) => u.control.entity_id), byDevice: CONTROLS[x.kind]?.byDevice, remote: x,
       };
     });
     const others = new Map();
@@ -661,7 +672,7 @@ class GroupManagerPanel extends HTMLElement {
       if (!others.has(key))
         others.set(key, {
           col: "control", key, name: c.name, what: rule ? "deCONZ rule" : CONTROLS[c.kind].label, icon: rule ? "robot" : CONTROLS[c.kind].icon, section: this._areaName(this._areaOf(c.entity_id)) || NO_AREA,
-          old: !!c.warning, connections: rule ? ["zigbee"] : [], targets: [], starts: [], byDevice: rule, controls: [],
+          old: !!c.warning, off: this._isOff(c.entity_id), connections: rule ? ["zigbee"] : [], targets: [], starts: [], byDevice: rule, controls: [],
         });
       const node = others.get(key);
       node.controls.push(c);
@@ -694,7 +705,7 @@ class GroupManagerPanel extends HTMLElement {
         plug: !!this._switchOf(l.entity_id), connections: [this._connection(l.entity_id)], count: 0, groups: l.controls.through.length, gone: l.gone, screens: this._screensOf(l.entity_id), direct: directs.has(l.entity_id), automated: !directs.has(l.entity_id) && automated.has(l.entity_id), asLight: asLights.has(l.entity_id),
       }))
       .sort(byArea);
-    const all = new Map([...controls, ...groups, ...lights].map((n) => [n.key, n]));
+    const all = new Map([...controls.filter((n) => !n.off), ...groups, ...lights].map((n) => [n.key, n]));
     const edges = [];
     const known = new Set();
     const connect = (from, to, dev, link) => {
@@ -705,7 +716,7 @@ class GroupManagerPanel extends HTMLElement {
     };
     const keyOf = (entityId) => this._groupOf(entityId)?.id || entityId;
     for (const n of controls) {
-      if (n.old) continue;
+      if (n.old || n.off) continue;
       for (const id of n.targets) connect(n, keyOf(id), n.byDevice);
       for (const id of n.starts) connect(n, id);
     }
@@ -716,7 +727,7 @@ class GroupManagerPanel extends HTMLElement {
       for (const leader of link?.enabled ? link.leaders : []) for (const id of n.members) if (id !== leader) connect({ key: keyOf(leader) }, keyOf(id), false, true);
     }
     // each control counts for everything that it reaches, as in the lines
-    for (const n of controls) {
+    for (const n of controls.filter((x) => !x.off)) {
       const seen = new Set([n.key]);
       for (const x of seen) for (const e of edges) if (e.a === x) seen.add(e.b);
       for (const key of seen) if (all.get(key).col !== "control") all.get(key).count++;
@@ -913,7 +924,7 @@ class GroupManagerPanel extends HTMLElement {
     const sets = new Map();
     for (const id of [...new Set([...directs.keys(), ...automated.keys()])].sort()) {
       if (covered.has(id) || !shown.has(id) || this._state(id).state === "unavailable") continue;
-      const controls = (this._controls.get(id) || []).filter((c) => !c.warning);
+      const controls = (this._controls.get(id) || []).filter((c) => this._controlsNow(c));
       const same = controls.length && controls.every((c) => this._hasButtons(c));
       const key = same ? JSON.stringify([id.split(".")[0], this._areaOf(id), controls.map((c) => [c.id, c.does[id]])]) : id;
       sets.set(key, [...(sets.get(key) || []), id]);
@@ -932,8 +943,8 @@ class GroupManagerPanel extends HTMLElement {
   _directAdvice({ remote, by, domain, members }) {
     const { one, many } = DOMAINS[domain];
     this._index();
-    const selects = [...new Set((this._controls.get(members[0].entity_id || members[0]) || []).filter((c) => !c.warning && !c.certain).map((c) => c.name))];
-    const yourself = selects.length ? ` ${listed(selects)} ${selects.length === 1 ? "selects" : "select"} the ${one} with a template. Group Manager cannot change it, so put the group in the template yourself.` : "";
+    const selects = [...new Set((this._controls.get(members[0].entity_id || members[0]) || []).filter((c) => this._controlsNow(c) && !c.certain).map((c) => c.name))];
+    const yourself = selects.length ? ` ${listed(selects)} ${selects.length === 1 ? "selects" : "select"} the ${one} with a template. The preview shows if Group Manager can change ${selects.length === 1 ? "this template" : "these templates"}.` : "";
     return [
       `${listed(by)} ${by.length === 1 ? "controls" : "control"} ${members.length === 1 ? `this ${one}` : `these ${many}`} without a group`,
       remote
@@ -1080,6 +1091,7 @@ class GroupManagerPanel extends HTMLElement {
     if (kind === "areas") return ["Set areas"];
     if (kind === "as-light" || kind === "as-switch") return [kind === "as-light" ? "Show as light" : "Show as switch", this._changeName()].filter(Boolean);
     if (kind === "use-group") return ["Group", this._groupById(id)?.name, "Where it is used"].filter(Boolean);
+    if (kind === "delete-group") return ["Group", this._groupById(id)?.name, "Delete"].filter(Boolean);
     if (kind === "add-to") return ["Group", id.split("|")[0] && this._name(id.split("|")[0]), id.split("|")[0] ? "Add lights" : "Add to a group"].filter(Boolean);
     if (kind === "suggestion") {
       const s = this._suggestion(id);
@@ -1126,7 +1138,7 @@ class GroupManagerPanel extends HTMLElement {
     const others = col === "light" ? new Set(this._others(map)) : null;
     return map[`${col}s`].filter((n) => {
       if (n.key === this._sel && !this._narrow) return true;
-      if (n.old || (near && !near.has(n.key)) || others?.has(n)) return false;
+      if (n.old || n.off || (near && !near.has(n.key)) || others?.has(n)) return false;
       if (!q || (near && this._narrow)) return true;
       const words = [n.name, n.key, n.section, n.what, KINDS[n.kind]?.label, n.words, n.faster && "can be faster", n.missing && "member not found", n.direct && "direct remote", n.automated && "direct automation", n.asLight && "can be a light", n.plug && AS_LIGHT, ...n.connections.map((c) => this._connectionOf(c).label), ...(n.screens || []).map((s) => `${SCREENS[s.screen.kind]} ${s.screen.name}`)];
       return words.filter(Boolean).join(" ").toLowerCase().includes(q);
@@ -1160,7 +1172,6 @@ class GroupManagerPanel extends HTMLElement {
     // red, but not if the user wants no group there
     const direct = (e) => {
       if (map.all.get(e.a).col !== "control" || map.all.get(e.b).col !== "light") return false;
-      if (e.a.startsWith("automation.") && this._state(e.a)?.state === "off") return false;
       const own = ideas.filter((s) => this._takes(s, e));
       return !own.length || own.some((s) => !s.dismissed);
     };
@@ -1242,7 +1253,7 @@ class GroupManagerPanel extends HTMLElement {
     const only = this._connectedOnly();
     const more = cols.map(({ col, title, empty, none }) => {
       const text = blocks.some(([, b]) => b[col].length || (col === "group" && b.ideas.length)) ? "" : only && !this._search.trim() ? none : this._search.trim() ? "No results found. Try changing the search." : empty;
-      const extra = only ? "" : col === "control" ? this._oldHtml(map) + this._zhaHtml() : col === "group" ? this._dismissedHtml() : this._notLightsHtml();
+      const extra = only ? "" : col === "control" ? this._offHtml(map) + this._oldHtml(map) + this._zhaHtml() : col === "group" ? this._dismissedHtml() : this._notLightsHtml();
       return `<div>${text ? `<h3 class="section">${title}</h3><p class="muted none">${text}</p>` : ""}${extra}</div>`;
     });
     return `${html.join("")}<div class="area-more"><div class="area-cols">${more.join("")}</div></div>`;
@@ -1355,6 +1366,18 @@ class GroupManagerPanel extends HTMLElement {
     return listed(names.length > 3 ? [...names.slice(0, 2), `${names.length - 2} more`] : names);
   }
 
+  _offButton(count) {
+    return `<button class="btn plain" data-action="off-too" aria-expanded="${!!this._offToo}">${this._offToo ? "Hide" : "Show"} ${plural(count, "automation")} that ${count === 1 ? "is" : "are"} off</button>`;
+  }
+
+  // the automations that are off, on request
+  _offHtml(map) {
+    const off = map.controls.filter((n) => n.off);
+    if (!off.length) return "";
+    const card = (n) => `<div class="item"><button data-action="open" data-kind="control" data-id="${esc(n.key)}"><span class="what">${icon(ICONS.robot)}</span><span class="text"><span class="name">${esc(n.name)}</span><span class="sub">Off</span></span></button></div>`;
+    return `<div>${this._offButton(off.length)}${this._offToo ? `<div class="items">${off.map(card).join("")}</div>` : ""}</div>`;
+  }
+
   // the remotes that are gone, on request
   _oldHtml(map) {
     const old = map.controls.filter((n) => n.old);
@@ -1448,6 +1471,7 @@ class GroupManagerPanel extends HTMLElement {
     if (kind === "suggestion") return this._suggestionHtml(id);
     if (kind === "as-light" || kind === "as-switch") return this._changeHtml(kind, id);
     if (kind === "use-group") return this._useGroupHtml(id);
+    if (kind === "delete-group") return this._deleteHtml(id);
     if (kind === "add-to") return this._addHtml(id);
     if (kind === "areas") return this._areasHtml();
     const node = this._controlNodes().find((n) => n.key === id);
@@ -1538,6 +1562,7 @@ class GroupManagerPanel extends HTMLElement {
     const place = this._placeOf(node);
     return `${this._head(c.name, [node.what], c.entity_id, "", this._areaLink(place))}
       ${this._areaBox(place)}
+      ${node.off ? alertBox("info", "This automation is off", "It controls nothing until you turn it on.") : ""}
       ${node.controls.some((x) => !x.certain) ? alertBox("info", "", "Can also control other lights. The targets are selected when it runs.") : ""}
       <div class="two">${started.length ? `<div><h3>Started by</h3>${started.join("")}</div>` : ""}
       <div><h3>What it does</h3>${does.join("")}</div>${this._reaches(node.targets)}</div>
@@ -1569,15 +1594,20 @@ class GroupManagerPanel extends HTMLElement {
 
   // What controls a light or a group: by itself, then through each group it is in.
   _controlsHtml(entityId, what, { direct, through } = this._controlsOf(entityId)) {
-    const now = (controls) => controls.filter((c) => !c.warning);
+    const now = (controls) => controls.filter((c) => this._controlsNow(c));
     const rows = (controls, id) => controls.map((c) => this._controlRow(c, id)).join("");
     const outer = through.filter((t) => now(t.controls).length);
-    const old = [{ id: entityId, controls: direct }, ...through.map((t) => ({ id: t.group.entity_id, controls: t.controls }))]
-      .map((t) => ({ ...t, controls: t.controls.filter((c) => c.warning) }))
-      .filter((t) => t.controls.length);
-    const count = new Set(old.flatMap((t) => t.controls.map((c) => c.id))).size;
+    const only = (which) =>
+      [{ id: entityId, controls: direct }, ...through.map((t) => ({ id: t.group.entity_id, controls: t.controls }))]
+        .map((t) => ({ ...t, controls: t.controls.filter(which) }))
+        .filter((t) => t.controls.length);
+    const number = (list) => new Set(list.flatMap((t) => t.controls.map((c) => c.id))).size;
+    const old = only((c) => c.warning);
+    const count = number(old);
+    const off = only((c) => !c.warning && this._isOff(c.entity_id));
     return `<div><h3>Controlled by</h3>
       ${now(direct).length ? rows(now(direct), entityId) : `<p class="muted">${outer.length ? `Nothing controls only this ${what}.` : `No remote or automation found for this ${what}.`}</p>`}
+      ${off.length ? `<div>${this._offButton(number(off))}${this._offToo ? `<p class="muted">These automations control nothing until you turn them on.</p>${off.map((t) => rows(t.controls, t.id)).join("")}` : ""}</div>` : ""}
       ${
         count
           ? `<button class="btn plain" data-action="old-too" aria-expanded="${!!this._oldToo}">${this._oldToo ? "Hide" : "Show"} ${plural(count, "old remote")}</button>${
@@ -2125,6 +2155,13 @@ class GroupManagerPanel extends HTMLElement {
     }
     if (item.kind === "bilresa") return [`${TARGETS[x.target]}: ${lights}`, follow];
     const level = x.brightness ? `${x.brightness} brightness` : "the brightness that only some of the lights have now";
+    if (x.mode === "template")
+      return [
+        `Where its template selects ${lights}`,
+        x.notes.includes("ids") ? "The template then selects the group. Its device IDs become entity IDs, because a group has no device ID." : "The template then selects the group.",
+        follow,
+        x.notes.includes("toggle") && `The group toggles all ${many} to the same state.`,
+      ];
     return [
       x.mode === "all" ? `Where it controls all ${many} of the group` : `Where it controls only ${lights}`,
       `${plural(x.places, "action")} for the group ${x.places === 1 ? "replaces" : "replace"} ${plural(x.actions, "action")}.`,
@@ -2192,6 +2229,130 @@ class GroupManagerPanel extends HTMLElement {
       <div class="actions">${actions}</div>`;
   }
 
+  // ---- delete a hybrid group: its native group can take its place again ----
+
+  // the one native group in a group of more members
+  _nativePart(g) {
+    const native = g.members.map((m) => m.entity_id).filter((id) => this._isNative(this._groupOf(id)));
+    return g.editable && g.members.length > 1 && native.length === 1 ? native[0] : null;
+  }
+
+  // on: the automations to turn on, which did the work before the group
+  async _loadDelete(id) {
+    const g = this._groupById(id);
+    const c = { kind: "delete-group", id, to: this._nativePart(g), phase: "loading", review: null, selected: new Set(), on: new Set(), open: new Set(), progress: {}, error: "", notice: "", asked: 0 };
+    this._change = c;
+    try {
+      c.review = await this._useSend("preview", { group: id, to: c.to });
+      c.selected = new Set(c.review.items.flatMap((i) => i.choices).filter((x) => x.selected).map((x) => x.id));
+      if (this._linkOf(g)?.enabled) c.on = new Set(c.review.off);
+    } catch (err) {
+      c.error = reason(err);
+    }
+    c.phase = "review";
+    if (this._change === c) this._renderLive();
+  }
+
+  async _refreshDelete() {
+    const c = this._change;
+    const asked = ++c.asked;
+    c.waiting = true;
+    this._renderLive();
+    try {
+      const review = await this._useSend("preview", { group: c.id, to: c.to, selected: [...c.selected] });
+      if (asked !== c.asked) return;
+      Object.assign(c, { review, error: "" });
+    } catch (err) {
+      if (asked !== c.asked) return;
+      c.error = reason(err);
+    }
+    c.waiting = false;
+    if (this._change === c) this._renderLive();
+  }
+
+  _askDelete(c) {
+    const g = this._groupById(c.id);
+    if (!g || c.phase !== "review" || c.waiting) return;
+    const count = (c.review?.items || []).filter((i) => i.change).length;
+    const text = [
+      `${g.name} will be permanently deleted from Home Assistant. Its members are not deleted.`,
+      count ? `${plural(count, "place")} will use ${this._name(c.to)}.` : "",
+      c.on.size ? `${plural(c.on.size, "automation")} will be turned on.` : "",
+    ];
+    this._ask({ title: "Delete group?", text: text.filter(Boolean).join(" "), label: "Delete" }, () => this._runDelete(c));
+  }
+
+  // First the places, then the automations, and the group last. If something fails, the group stays.
+  async _runDelete(c) {
+    if (this._change !== c || c.phase !== "review" || c.waiting) return;
+    Object.assign(c, { phase: "saving", progress: {}, error: "", notice: "" });
+    this._renderLive();
+    const g = this._groupById(c.id);
+    const message = { group: c.id, to: c.to, selected: [...c.selected] };
+    try {
+      const review = await this._useSend("preview", message);
+      if (!same(review, c.review)) {
+        Object.assign(c, { review, phase: "review", notice: "Something changed since you opened this page. Check the list again." });
+        this._renderLive();
+        return;
+      }
+      if (review.items.some((i) => i.change)) {
+        const { items } = await this._useSend("start", message);
+        await this._saveAdd(c, "use", items, { kind: "use-group", id: c.id, undone: false });
+        const failed = this._failed(c).length;
+        if (failed) {
+          c.review = await this._useSend("preview", message);
+          throw new Error(`${plural(failed, "place")} did not change, so the group stays. Check the list, then try again.`);
+        }
+      }
+      if (c.on.size) await this._hass.callService("automation", "turn_on", { entity_id: [...c.on] });
+      await this._hass.connection.sendMessagePromise({ type: "group_manager/helper/delete", entry_id: g.entry_id });
+    } catch (err) {
+      Object.assign(c, { error: reason(err), phase: "review" });
+      this._renderLive();
+      if (this._page?.id !== c.id) this._toast(`Could not delete ${g.name}. Open its page and try again.`);
+      return;
+    }
+    if (this._page?.kind === "delete-group" && this._page.id === c.id) this._back();
+    this._toast("Successfully deleted");
+  }
+
+  _deleteHtml(id) {
+    const g = this._groupById(id);
+    if (!g) return GONE;
+    if (this._change?.kind !== "delete-group" || this._change.id !== id) this._loadDelete(id);
+    const c = this._change;
+    if (!c.review && !c.error) return '<p class="muted" role="status">Looking for each use…</p>';
+    const to = this._name(c.to);
+    const items = c.review?.items || [];
+    const saving = c.phase === "saving";
+    const check = (action, x, on, label, lines) =>
+      `<label class="check use"><input type="checkbox" data-action="${action}" data-id="${esc(x)}" ${on ? "checked" : ""} ${saving ? "disabled" : ""}><span>${esc(label)}${lines.map((l) => `<span class="line sub">${esc(l)}</span>`).join("")}</span></label>`;
+    const choice = (x, i) => {
+      const automation = i.kind === "automation" || i.kind === "script";
+      const ids = x.notes?.includes("ids") ? ["Its device IDs become entity IDs."] : [];
+      return check("delete-use", x.id, c.selected.has(x.id), automation ? `Where it controls ${g.name}` : this._choiceText(x, i, g)[0], ids);
+    };
+    const row = (i) => {
+      const p = c.progress[`use:${i.kind}:${i.key}`];
+      const states = { saving: "Saving…", saved: "Changed", failed: "Not changed" };
+      return `<div class="place">${this._itemRow(i, [p?.text].filter(Boolean), p ? `<span class="m-state${p.state === "failed" ? " bad" : ""}">${states[p.state]}</span>` : "")}${i.choices.map((x) => choice(x, i)).join("")}${i.change ? this._diffHtml(i, c.review.names) : ""}</div>`;
+    };
+    const part = (title, text, html) => (html ? `<div><h3>${esc(title)}</h3>${text ? `<p class="muted">${esc(text)}</p>` : ""}${html}</div>` : "");
+    const uses = items.filter((i) => i.choices.length).map(row).join("");
+    const left = items.filter((i) => i.left.length).map((i) => this._itemRow(i, Object.keys(APART).filter((n) => i.left.includes(n)).map((n) => APART[n]))).join("");
+    const on = (c.review?.off || []).map((x) => check("delete-on", x, c.on.has(x), `Turn on ${this._name(x)}`, ["It is off now."])).join("");
+    const rest = g.members.map((m) => m.entity_id).filter((x) => x !== c.to).map((x) => this._name(x));
+    const head = (c.notice ? alertBox("warning", "", c.notice) : "") + (c.error ? alertBox("error", "", c.error) : "");
+    return `<div class="d-head"><div class="d-title"><h2>Delete ${esc(g.name)}</h2></div></div>
+      <div aria-live="polite">${head}</div>
+      <p>${esc(to)} stays, and can take the place of ${esc(g.name)}. ${esc(listed(rest))} then ${rest.length === 1 ? "does" : "do"} not follow it any more${on ? ", unless an automation does this" : ""}.</p>
+      <div class="two"><div class="stack">${part(`Will use ${to}`, `They use ${g.name} now. What you clear stops working.`, uses) || `<div><p class="muted">Nothing that Group Manager can change uses ${esc(g.name)}.</p></div>`}</div>
+      <div class="stack">${part("Automations from before", `They make the other lights follow ${to}.`, on)}
+      ${part("Change these yourself", "They still use the group, and stop working when it is deleted.", left)}</div></div>
+      <div class="actions"><button class="btn plain" data-action="back">Cancel</button><button class="btn plain danger-text" data-action="run-delete" ${c.phase !== "review" || c.waiting || !c.review ? "disabled" : ""}>${saving ? "Deleting…" : "Delete group"}</button></div>`;
+  }
+
   // ---- add lights to a group that exists ----
 
   // The hybrid group that a light or native group leads already; else the light or group itself.
@@ -2214,7 +2375,7 @@ class GroupManagerPanel extends HTMLElement {
     const inside = usable.filter((g) => ids.includes(g.entity_id));
     if (inside.length > 1) return null; // which one is the user's choice
     const buttons = (id) => {
-      const controls = (this._controls.get(id) || []).filter((c) => !c.warning);
+      const controls = (this._controls.get(id) || []).filter((c) => this._controlsNow(c));
       return controls.length && controls.every((c) => this._hasButtons(c)) ? JSON.stringify(controls.map((c) => [c.id, c.does[id]])) : "";
     };
     let found = inside;
@@ -2533,7 +2694,7 @@ class GroupManagerPanel extends HTMLElement {
 
   _addChoice(c, x, item, g) {
     let [label, ...lines] = this._choiceText(x, item, g).filter(Boolean);
-    if (item.kind === "automation" || item.kind === "script") label = `Where it controls ${listed(x.lights)}`;
+    if ((item.kind === "automation" || item.kind === "script") && x.mode !== "template") label = `Where it controls ${listed(x.lights)}`;
     return `<label class="check use"><input type="checkbox" data-action="add-use" data-id="${esc(x.id)}" ${c.selected.has(x.id) ? "checked" : ""}><span>${esc(label)}${lines.map((l) => `<span class="line sub">${esc(l)}</span>`).join("")}</span></label>`;
   }
 
@@ -3200,6 +3361,10 @@ class GroupManagerPanel extends HTMLElement {
       case "back":
         this._guard(() => this._back());
         break;
+      case "off-too":
+        this._go(() => (this._offToo = !this._offToo));
+        this._renderLive();
+        break;
       case "old-too":
         this._go(() => (this._oldToo = !this._oldToo));
         this._renderLive();
@@ -3276,6 +3441,17 @@ class GroupManagerPanel extends HTMLElement {
         this._change.keep = target.checked;
         this._change.off = new Set(target.checked ? this._change.replaces : []);
         this._renderLive();
+        break;
+      case "delete-use":
+        this._change.selected[target.checked ? "add" : "delete"](id);
+        await this._refreshDelete();
+        break;
+      case "delete-on":
+        this._change.on[target.checked ? "add" : "delete"](id);
+        this._renderLive();
+        break;
+      case "run-delete":
+        this._askDelete(this._change);
         break;
       case "add-off":
         this._change.off[target.checked && (this._change.keep || this._change.linked) ? "add" : "delete"](id);
@@ -3364,7 +3540,8 @@ class GroupManagerPanel extends HTMLElement {
         if (group) await this._swap(group);
         break;
       case "delete":
-        if (group) this._ask({ title: "Delete group?", text: this._deleteText(group), label: "Delete" }, () => this._delete(group));
+        if (group && this._nativePart(group)) this._guard(() => this._visit("delete-group", group.id));
+        else if (group) this._ask({ title: "Delete group?", text: this._deleteText(group), label: "Delete" }, () => this._delete(group));
         break;
       case "domain":
         if (this._draft && this._draft.domain !== target.dataset.domain) {
@@ -3399,7 +3576,7 @@ class GroupManagerPanel extends HTMLElement {
 
   // what an entry must know to show the same again
   _view() {
-    return { page: this._page, sel: this._sel, only: this._only, old: this._oldToo, others: this._othersToo, dismissed: this._dismissedToo, form: this._draft ? this._form : null };
+    return { page: this._page, sel: this._sel, only: this._only, old: this._oldToo, off: this._offToo, others: this._othersToo, dismissed: this._dismissedToo, form: this._draft ? this._form : null };
   }
 
   // the page, form or selection of an entry: Back in the toolbar goes out of it in one go
@@ -3472,13 +3649,13 @@ class GroupManagerPanel extends HTMLElement {
   // a page of something that was deleted since then
   _isGone(page) {
     if (!page || !this._data) return false;
-    if (page.kind === "group" || page.kind === "use-group") return page.id !== this._pending && !this._groupById(page.id);
+    if (["group", "use-group", "delete-group"].includes(page.kind)) return page.id !== this._pending && !this._groupById(page.id);
     return page.kind === "suggestion" && !this._suggestion(page.id);
   }
 
   _show(entry) {
     this._entry = entry;
-    Object.assign(this, { _page: entry.page, _sel: entry.sel, _only: entry.only, _oldToo: entry.old, _othersToo: [entry.others || []].flat().filter((x) => typeof x === "string"), _dismissedToo: entry.dismissed, _draft: null });
+    Object.assign(this, { _page: entry.page, _sel: entry.sel, _only: entry.only, _oldToo: entry.old, _offToo: entry.off, _othersToo: [entry.others || []].flat().filter((x) => typeof x === "string"), _dismissedToo: entry.dismissed, _draft: null });
     const group = entry.form?.id && this._groupById(entry.form.id);
     if (entry.form && (group || !entry.form.id)) this._openForm(group, entry.form.start);
   }

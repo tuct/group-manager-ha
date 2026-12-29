@@ -124,6 +124,24 @@ def _missing(step: dict[str, Any], resolver: Resolver) -> set[str]:
 
 
 @callback
+def async_replaced(hass: HomeAssistant, leader: str, lights: set[str]) -> list[str]:
+    """The automations that are off, and make these lights follow the leader when they are on."""
+    resolver = make_resolver(hass)
+    found = []
+    for entity_id, config, _url in loaded_configurations(hass):
+        if entity_id[:11] != "automation." or not hass.states.is_state(entity_id, "off"):
+            continue
+        try:
+            follow = follow_of(config, resolver)
+        except Exception:
+            _LOGGER.exception("Could not read what starts %s", entity_id)
+            continue
+        if follow and follow.leader == leader and follow.lights & lights:
+            found.append(entity_id)
+    return sorted(found)
+
+
+@callback
 def async_followers(
     hass: HomeAssistant, groups: list[Group], dismissed: set[str]
 ) -> tuple[list[dict[str, Any]], set[str]]:

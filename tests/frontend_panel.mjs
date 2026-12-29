@@ -450,6 +450,34 @@ test("remotes that are gone: not counted, folded away, shown on request", () => 
   assert.match(p._detailHtml(KITCHEN.id), /Hide 1 old remote<[\s\S]*Lost/);
 });
 
+test("automations that are off: no card, line, or count, folded away, shown on request", () => {
+  const p = controlled([control("Cook", ["light.kitchen", "light.desk"]), control("Clean", ["light.kitchen"])]);
+  const lines = () => p._map().edges.filter((e) => e.a === "automation.cook").length;
+  assert.equal(lines(), 2);
+  p._hass.states["automation.cook"] = { entity_id: "automation.cook", state: "off", attributes: {} };
+  assert.equal(lines(), 0);
+  assert.equal(p._map().groups.find((n) => n.key === KITCHEN.id).count, 1);
+  assert.deepEqual(p._controlsOf("light.kitchen").names, ["Clean"]);
+  assert.match(p._colsHtml(p._map()), />Clean<[\s\S]*Show 1 automation that is off</);
+  assert.doesNotMatch(p._colsHtml(p._map()) + p._detailHtml(KITCHEN.id), />Cook</);
+  assert.match(p._detailHtml(KITCHEN.id), /Show 1 automation that is off</);
+  p._offToo = true;
+  assert.match(p._colsHtml(p._map()), /Hide 1 automation that is off<[\s\S]*data-id="automation.cook"[\s\S]*Off</);
+  assert.match(p._detailHtml(KITCHEN.id), /control nothing until you turn them on[\s\S]*Cook/);
+  assert.match(p._automationHtml(p._controlNodes().find((n) => n.key === "automation.cook")), /This automation is off/);
+});
+
+test("a use in a template says what changes", () => {
+  const p = panel();
+  const x = { mode: "template", lights: ["Tree"], extra: ["Door"], notes: ["ids", "toggle"], places: 1, actions: 1 };
+  assert.deepEqual(p._choiceText(x, { kind: "automation" }, KITCHEN), [
+    "Where its template selects Tree",
+    "The template then selects the group. Its device IDs become entity IDs, because a group has no device ID.",
+    "Then it also controls Door.",
+    "The group toggles all lights to the same state.",
+  ]);
+});
+
 test("many names: two, and the number of the others", () => {
   const p = panel();
   assert.equal(p._short(["A", "B", "C"]), "A, B, and C");
@@ -1481,6 +1509,51 @@ async function added(id, options) {
 const WHOLE = "light.counter|switch.p1,switch.p2";
 const types = (sent) => sent.map((m) => (Array.isArray(m) ? m.slice(0, 3).join(" ") : m.type.replace("group_manager/", "")));
 
+test("delete a hybrid group: its native group takes its place first, and the automations from before", async () => {
+  const mix = helper("Mix", ["light.counter", "light.desk"]);
+  const start = async (options = {}) => {
+    const answer = (m) => ({ items: [{ ...PART_USE, change: !m.selected || m.selected.length > 0 }, LEFT_USE], back: [], off: ["automation.evening"], names: {} });
+    const x = adding({
+      groups: [COUNTER, mix],
+      links: { [mix.id]: { enabled: true, leaders: ["light.counter"], chosen: false } },
+      ...options,
+    });
+    x.p._useSend = async (step, m) => (x.sent.push({ type: `group_manager/use_group/${step}`, ...m }), answer(m));
+    x.p._page = { kind: "group", id: mix.id };
+    await x.p._onClick({ target: { closest: () => ({ dataset: { action: "delete", id: mix.id } }) }, preventDefault() {} });
+    assert.deepEqual(x.p._page, { kind: "delete-group", id: mix.id });
+    x.p._pageHtml();
+    await settled();
+    return x;
+  };
+  const { p, sent } = await start();
+  assert.equal(sent.find((m) => m.type?.endsWith("use_group/preview")).to, "light.counter");
+  const html = p._pageHtml();
+  assert.match(html, /Delete Mix<[\s\S]*Will use Counter<[\s\S]*data-action="delete-use" data-id="automation:cook#all" checked[\s\S]*Where it controls Mix[\s\S]*data-action="delete-on" data-id="automation.evening" checked[\s\S]*Change these yourself<[\s\S]*Dimmer/);
+  sent.length = 0;
+  p._askDelete(p._change);
+  assert.equal(p.asked.title, "Delete group?");
+  assert.match(p.asked.text, /1 place will use Counter\. 1 automation will be turned on\./);
+  await p.act();
+  const done = types(sent);
+  const at = (what) => done.findIndex((t) => t.includes(what));
+  assert.ok(at("use_group/start") >= 0 && at("use_group/start") < at("turn_on") && at("turn_on") < at("helper/delete"), done.join());
+
+  // a place that fails: the group stays
+  const bad = await start();
+  bad.p._saveItem = async () => {
+    throw { message: "No connection" };
+  };
+  bad.p._askDelete(bad.p._change);
+  await bad.p.act();
+  assert.equal(types(bad.sent).some((t) => t.includes("helper/delete") || t.includes("turn_on")), false);
+  assert.match(bad.p._pageHtml(), /1 place did not change, so the group stays[\s\S]*Delete group</);
+
+  // no native group in it: only the question
+  const { p: plain } = adding({ groups: [KITCHEN] });
+  assert.equal(plain._nativePart(KITCHEN), null);
+});
+
 test("lights that follow a group: the suggestion is to add them to it", () => {
   const { p } = adding();
   const card = p._ideaHtml(FOLLOW);
@@ -1688,7 +1761,7 @@ test("an automation that is off is not direct control", () => {
   const p = panel([], { "light.a": ON, "automation.cook": ["off"] });
   p._data.controls = [control("Cook", ["light.a"])];
   assert.equal(p._automated().size, 0);
-  assert.deepEqual(p._shownEdges(p._map()).map((e) => e.direct), [false]);
+  assert.deepEqual(p._shownEdges(p._map()), []);
 });
 
 test("the form uses a native group in place of its lights, if the user does not want them separate", () => {

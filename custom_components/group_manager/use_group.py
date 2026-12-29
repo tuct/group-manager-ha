@@ -7,6 +7,9 @@ does the rest. It is stricter than suggestions.py. It has two modes:
   group, with nothing between them that can have an effect on the members.
 * SOME also replaces the ones that name only a part of the members. The other
   members then follow too, so only the user can select this.
+
+use_in_templates() does this for a template that selects the target of an action.
+It changes only templates where it is certain what each id is for.
 """
 
 from __future__ import annotations
@@ -22,9 +25,11 @@ from .suggestions import Resolver, as_list, split_brightness
 
 ALL = "all"
 SOME = "some"
+TEMPLATE = "template"
 
 NOTE_BRIGHTNESS = "brightness"  # some lights had no brightness, and get the one of the others
 NOTE_TOGGLE = "toggle"  # a group toggles all members to the same state
+NOTE_IDS = "ids"  # the template has entity ids now, because a group has no device
 
 _VERBS = frozenset({"turn_on", "turn_off", "toggle"})
 _COMMON_KEYS = frozenset({"alias", "enabled", "continue_on_error", "metadata", "note"})
@@ -39,6 +44,16 @@ _NO_EFFECT = frozenset({"notify", "persistent_notification", "logbook", "system_
 
 
 _ID = re.compile(r"\b[0-9a-f]{32}\b")  # of a device, or of an entity in the registry
+_ANY_ID = re.compile(rf"(?<![\w.])(?:{'|'.join(GROUP_DOMAINS)})\.[a-z0-9_]+(?!\w)|{_ID.pattern}")
+_TARGETS = frozenset({"entity_id", "device_id", "area_id", "floor_id", "label_id"})
+# a template that reads something: an id in it is possibly not a target
+_READS = re.compile(
+    r"\b(?:states|is_state\w*|state_\w+|expand|has_value|closest|distance|is_device_attr"
+    r"|config_entry\w*|(?:device|area|floor|label|integration)_\w+)\b"
+)
+# an id that the template compares, or gives to a function
+_BEFORE = re.compile(r"(?:==|!=|\bin|\()[\s\[(]*['\"]?$")
+_AFTER = re.compile(r"^['\"]?[\s\])]*(?:==|!=|:|\bin\b|\bis\b|\bnot\b)")
 
 
 @dataclass(slots=True)
@@ -90,6 +105,25 @@ def use_group(
             modes = set(modes) - {SOME}
     worker = _Worker(group, frozenset(members), resolver, all_around, frozenset(modes))
     worker.used.config = {**config, key: worker.steps(config[key])}
+    return worker.used
+
+
+def use_in_templates(
+    config: dict[str, Any], group: str, members: Collection[str], resolver: Resolver
+) -> Used:
+    """The configuration with the group in the templates that select one of the members.
+
+    Not if they select different members: these are then different commands.
+    """
+    key = next((k for k in ("actions", "action", "sequence") if k in config), None)
+    if key is None:
+        return Used(config)
+    worker = _Templates(group, frozenset(members), resolver, frozenset(), frozenset())
+    steps = worker.steps(config[key])
+    if len(worker.named) != 1:
+        return Used(config)
+    worker.used.config = {**config, key: steps}
+    worker.used.extra = set(members) - worker.named
     return worker.used
 
 
@@ -282,6 +316,84 @@ class _Worker:
         if "continue_on_error" in commands[0].step:
             step["continue_on_error"] = commands[0].step["continue_on_error"]
         return step
+
+
+class _Templates(_Worker):
+    """Changes the ids in the templates that select a target."""
+
+    named: set[str]
+    _last = True  # nothing comes after this step
+
+    def steps(self, value: Any) -> Any:
+        self.named = getattr(self, "named", set())
+        steps, outer = as_list(value), self._last
+        result = []
+        for index, step in enumerate(steps):
+            repeats = isinstance(step, dict) and "repeat" in step
+            self._last = outer and index == len(steps) - 1 and not repeats
+            result.append(self._target(self._inside(step)))
+        self._last = outer
+        return value if result == steps else result
+
+    def _target(self, step: Any) -> Any:
+        if not isinstance(step, dict) or step.get("enabled", True) is not True:
+            return step
+        domain, _, verb = str(step.get("action") or step.get("service")).partition(".")
+        if (
+            domain != self.group.split(".", 1)[0]
+            or verb not in _VERBS
+            or not step.keys() <= _ACTION_KEYS
+        ):
+            return step
+        places = {"": step, "target": step.get("target"), "data": step.get("data")}
+        found = [
+            (name, key, place[key])
+            for name, place in places.items()
+            if isinstance(place, dict)
+            for key in place.keys() & _TARGETS
+        ]
+        if len(found) != 1:
+            return step
+        name, key, value = found[0]
+        texts = as_list(value)
+        if len(texts) != 1 or not isinstance(texts[0], str) or "{" not in texts[0]:
+            return step
+        if (text := self._text(texts[0], key, domain)) is None:
+            return step
+        self.used.actions += 1
+        self.used.places += 1
+        if verb == "toggle":
+            self.used.notes.add(NOTE_TOGGLE)
+        if key == "device_id":
+            self.used.notes.add(NOTE_IDS)
+        place = {k: v for k, v in places[name].items() if k != key} | {"entity_id": text}
+        return {**step, name: place} if name else place
+
+    def _text(self, text: str, key: str, domain: str) -> str | None:
+        """The template with the group, or None if it is not certain what an id is for."""
+        if key not in ("entity_id", "device_id") or _READS.search(text):
+            return None
+        new: dict[str, str] = {}
+        named = set()
+        for match in _ANY_ID.finditer(text):
+            if _BEFORE.search(text[: match.start()]) or _AFTER.search(text[match.end() :]):
+                return None
+            entity = self.resolver.entity(match[0])
+            if key == "device_id":
+                # each device must be one light. No device is not an error, but no entity is
+                # one: only if no other action comes after it
+                own = [e for e in self.resolver.device(match[0]) if e.startswith(f"{domain}.")]
+                if entity is not None or len(own) != 1 or not self._last:
+                    return None
+                [entity] = own
+                new[match[0]] = entity
+            if entity in self.members:
+                named.add(entity)
+                new[match[0]] = self.group
+        if not named:
+            return None
+        self.named |= named
+        return _ANY_ID.sub(lambda m: new.get(m[0], m[0]), text)
 
 
 def _split(value: Any) -> list[str]:

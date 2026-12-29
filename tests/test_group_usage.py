@@ -144,6 +144,7 @@ async def house(hass: HomeAssistant, hass_ws_client, group_setup: None, tmp_path
         {"id": "one", "alias": "One", **base, "actions": [{**step, "entity_id": registry_id}]},
         {"id": "odd", "alias": "Odd", **base, "actions": [A, act("light.turn_off", "light.b")]},
         {"id": "tpl", "alias": "Template", **base, "actions": [on("{{ 'light.a' }}")]},
+        {"id": "state", "alias": "State", **base, "actions": [on("{{ states('light.a') }}")]},
         {"id": "none", "alias": "None", **base, "actions": [on("light.x")]},
     ]
     in_yaml = {"id": "y", "alias": "In YAML", **base, "actions": [A, B]}
@@ -212,7 +213,8 @@ async def test_choices(hass: HomeAssistant, house: Any) -> None:
         "On": ([True], []),
         "One": ([False], []),
         "Odd": ([], ["apart"]),
-        "Template": ([], ["template"]),
+        "State": ([], ["template"]),
+        "Template": ([False], []),
         "Home": ([False, False], []),
         "Wheel · CH 1": ([False], []),
         "In YAML": ([], ["yaml"]),
@@ -315,6 +317,39 @@ async def test_errors(hass: HomeAssistant, house: Any) -> None:
     assert (await house.send("preview"))["error"]["code"] == "not_found"
 
 
+async def test_a_member_in_place_of_the_group(hass: HomeAssistant, house: Any) -> None:
+    """Before the user deletes the group: each use of it gets one of its members."""
+    wheel = next(iter(house.remote.subentries))
+    selected = [
+        "automation:tpl#template",
+        f"bilresa:{wheel}#target",
+        "dashboard:home#views/0/cards/0",
+    ]
+    items = (await house.send("start", part="light.a", selected=selected))["result"]["items"]
+    for item in items:
+        if item["change"] and item["kind"] != "bilresa":
+            house.save(item)
+    assert (await house.send("remote", subentry_id=wheel))["success"]
+    assert house.remote.subentries[wheel].data["target"] == GROUP
+
+    result = (await house.send("preview", to="light.a"))["result"]
+    changed = {i["name"]: i for i in result["items"] if i["change"]}
+    assert changed.keys() == {"Template", "Home", "Wheel · CH 1"}
+    assert all(c["selected"] for i in changed.values() for c in i["choices"])
+    assert (result["back"], result["off"]) == ([], [])
+    everything = [c["id"] for i in changed.values() for c in i["choices"]]
+    items = (await house.send("start", to="light.a", selected=everything))["result"]["items"]
+    for item in items:
+        if item["change"] and item["kind"] != "bilresa":
+            house.save(item)
+    assert (await house.send("remote", subentry_id=wheel))["success"]
+    assert house.remote.subentries[wheel].data["target"] == "light.a"
+    assert house.dashboard.content == board(TILE_A, TILE_B)
+    result = (await house.send("preview", to="light.a"))["result"]
+    assert not any(i["change"] for i in result["items"])
+    assert (await house.send("preview", to="light.z"))["error"]["code"] == "invalid"
+
+
 async def test_group_around_a_member(hass: HomeAssistant, house: Any) -> None:
     """The group is new, or not there yet: use it where one member is used now."""
     new = {"group": "", "part": "light.a", "name": "All of it"}
@@ -322,7 +357,8 @@ async def test_group_around_a_member(hass: HomeAssistant, house: Any) -> None:
     items = {i["name"]: i for i in result["items"]}
     assert {n: ([c["selected"] for c in i["choices"]], i["left"]) for n, i in items.items()} == {
         "Odd": ([True], []),
-        "Template": ([], ["template"]),
+        "State": ([], ["template"]),
+        "Template": ([True], []),
         "Home": ([True], []),
         "Wheel · CH 1": ([True], []),
         "In YAML": ([], ["yaml"]),
@@ -330,6 +366,9 @@ async def test_group_around_a_member(hass: HomeAssistant, house: Any) -> None:
         "Hall": ([], ["tessera"]),
     }
     assert items["Odd"]["after"]["actions"][0]["target"] == {"entity_id": "light.all_of_it"}
+    assert items["Template"]["after"]["actions"] == [
+        {"action": "light.turn_on", "target": {"entity_id": "{{ 'light.all_of_it' }}"}}
+    ]
     assert items["Odd"]["after"]["actions"][1] == act("light.turn_off", "light.b")
 
     # now it is there: the same choices

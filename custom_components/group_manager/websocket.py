@@ -37,6 +37,8 @@ ERR_NOT_LOADED = "not_loaded"
 _PART = {
     probatio.Optional("part"): cv.entity_id,
     probatio.Optional("skip", default=list): [cv.entity_id],
+    # the other way: this member in place of the group
+    probatio.Optional("to"): cv.entity_id,
 }
 
 
@@ -326,10 +328,15 @@ async def _use_group(
                 part=msg.get("part"),
                 name=msg["name"],
                 skip=msg["skip"],
+                to=msg.get("to"),
             )
         elif step == "start":
             result = await usage.async_start(
-                msg["group"], msg["selected"], part=msg.get("part"), skip=msg["skip"]
+                msg["group"],
+                msg["selected"],
+                part=msg.get("part"),
+                skip=msg["skip"],
+                to=msg.get("to"),
             )
         else:
             await usage.async_remote(msg["group"], msg["subentry_id"], back=msg["back"])

@@ -70,7 +70,7 @@ The mark **Direct** with a remote icon shows a light or switch that a remote con
 
 The mark **Direct** with a robot icon shows a light or switch that an automation controls directly. A group is optional here, but it can make later changes easier. The mark does not show for scripts, and for automations that are off or not available.
 
-Some automations select their lights with a template. Group Manager cannot change a template. After you create the group, put its entity ID in the template. The preview shows these automations below **Change these yourself**.
+Some automations select their lights with a template. Group Manager can put the group in a template that only selects a light. The preview shows this change, and you can clear it. Group Manager does not change a template that also reads states or compares lights. Put the entity ID of the group in these templates yourself. They are below **Change these yourself**.
 
 The mark **Can be a light** shows a switch that you can show as a light.
 
@@ -150,6 +150,14 @@ Group Manager makes a normal Group helper. It is the same helper as the one from
 3. Select **Edit group** or **Delete**. These buttons are on Group helpers only.
 
 For a native group, select **Edit in …**. This opens the page where you change that group.
+
+If you delete a hybrid group with one native group in it, a preview opens first:
+
+1. Select the automations, dashboards and remotes that use the native group again.
+2. Optional: select the automations to turn on again. These are automations that are off, and that make the other lights follow the native group.
+3. Select **Delete group**, and confirm.
+
+Group Manager changes the selected items first, and then deletes the group. If a change fails, the group stays.
 
 ### Make a group faster
 
@@ -327,7 +335,7 @@ Group Manager can change these places:
 - Dashboards that are not in YAML.
 - Bindings of the IKEA BILRESA integration.
 
-It does not change automations from blueprints, YAML files, Tessera screens or the settings of other integrations. It also does not change an action if a template selects the entity.
+It does not change automations from blueprints, YAML files, Tessera screens or the settings of other integrations. If a template selects the entity, it changes only templates where the use of each ID is clear.
 
 Home Assistant removes comments from `automations.yaml`, `scripts.yaml` and `scenes.yaml` when it saves a change. This is the same as in its editor.
 
@@ -387,6 +395,7 @@ Group Manager only shows the controls. It does not change them.
 These texts can show with a control:
 
 - **Can also control other lights**: the automation selects its targets when it runs. Group Manager shows all lights and switches that the template names.
+- **Show 1 automation that is off**: an automation that is off controls nothing. It has no card and no line, and it does not count as a control. Turn it on to see it again.
 - **Show 1 old remote**: these are remotes that you removed, but their settings are still there. You can delete the settings in the IKEA BILRESA integration or in deCONZ.
 - **Works without Home Assistant**: the remote sends its commands directly to the lights, or the deCONZ gateway sends them.
 - **Needs Home Assistant**: Home Assistant receives each press and sends the commands.

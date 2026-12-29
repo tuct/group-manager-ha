@@ -289,6 +289,20 @@ async def test_follows_automations(hass: HomeAssistant, hass_ws_client) -> None:
     assert (await _next(hass, client))["suggestions"] == []
 
 
+async def test_automations_that_are_off(hass: HomeAssistant, hass_ws_client) -> None:
+    """An automation that is off gives no suggestion, until it is on again."""
+    await _outdoor(hass)
+    await setup_group_manager(hass)
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id({"type": "group_manager/groups"})
+    await client.receive_json()
+    before = (await client.receive_json())["event"]["suggestions"]
+    assert before
+    for service, expected in (("turn_off", []), ("turn_on", before)):
+        await hass.services.async_call("automation", service, {"entity_id": "all"}, blocking=True)
+        assert (await _next(hass, client))["suggestions"] == expected
+
+
 async def test_follows_scripts(hass: HomeAssistant, hass_ws_client) -> None:
     """A script counts, with its own link, and a reload refreshes the page."""
     for entity_id in ("light.a", "light.b"):
