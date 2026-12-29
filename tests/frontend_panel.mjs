@@ -1442,6 +1442,45 @@ test("each area has its own button for the others, also an area with only others
   assert.deepEqual(p._othersToo, []);
 });
 
+test("the others are sorted: lights, switches, what belongs to a remote, and what is unavailable", () => {
+  const p = panel([KITCHEN], { "light.a": ["on"], "light.lonely": ["on"], "switch.pump": ["off"], "switch.wheel_1": ["on"], "switch.wheel_2": ["unavailable"], "light.dead": ["unavailable"] });
+  for (const id of ["switch.wheel_1", "switch.wheel_2"]) p._hass.entities[id] = { platform: "x", device_id: "wheel" };
+  p._data.controls = [control("Wheel", ["light.a"], { id: "r1", kind: "bilresa", entity_id: null, device_id: "wheel", buttons: ["Press"] })];
+  assert.deepEqual(p._sorted(p._others(p._map())).map(([title, nodes]) => [title, nodes.map((n) => n.key)]), [
+    ["Lights", ["light.lonely"]],
+    ["Switches", ["switch.pump"]],
+    ["From remotes", ["switch.wheel_1"]],
+    ["Unavailable", ["light.dead", "switch.wheel_2"]],
+  ]);
+  p._othersToo = ["No area"];
+  const html = p._colsHtml(p._map());
+  assert.match(html, /Lights \(1\)<[\s\S]*Switches \(1\)<[\s\S]*From remotes \(1\)<[\s\S]*Unavailable \(2\)</);
+  p._hass.states["switch.pump"].state = "unavailable"; // no empty list
+  assert.doesNotMatch(p._colsHtml(p._map()), /Switches \(/);
+});
+
+test("a selected light or switch: once on the page, with a button that adds it to a group", () => {
+  const p = moving(panel([KITCHEN], { "light.a": ["on"], "light.lonely": ["on"], "switch.pump": ["off"] }));
+  const times = (id) => p._colsHtml(p._map()).split(`data-key="${id}"`).length - 1;
+  p._othersToo = ["No area"];
+  p._sel = "switch.pump";
+  assert.equal(times("switch.pump"), 1);
+  assert.match(p._barHtml(p._map()), /Not connected to anything\. If you add a switch to a light group, Group Manager shows it as a light\.[\s\S]*data-kind="add-to" data-id="\|switch\.pump">Add to group</);
+  p._othersToo = []; // hidden again: the selected one stays on the page
+  assert.equal(times("switch.pump"), 1);
+  p._only = true;
+  assert.equal(times("switch.pump"), 1);
+  p._sel = "light.a";
+  assert.match(p._barHtml(p._map()), />Add to group</);
+  assert.doesNotMatch(p._barHtml(p._map()), /If you add a switch/);
+  p._sel = KITCHEN.id;
+  assert.doesNotMatch(p._barHtml(p._map()), />Add to group</);
+  p._visit("add-to", "|switch.pump");
+  assert.match(p._pageHtml(), /If you add a switch to a light group/);
+  p._visit("add-to", "|light.a");
+  assert.doesNotMatch(p._pageHtml(), /If you add a switch/);
+});
+
 test("areas with connections between them are near each other; the ones without are last, then No area", () => {
   const many = (a, b, n) => Array.from({ length: n }, () => [a, b]);
   const areas = ["No area", "Attic", "Bath", "Hall", "Kitchen", "Living", "Zoo"];

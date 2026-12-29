@@ -255,6 +255,7 @@ export const groupId = (domain, name) => {
   return `${domain}.${slug === "group" || slug.startsWith("group_") ? slug : ["group", slug].filter(Boolean).join("_")}`;
 };
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : word === "switch" ? "es" : "s"}`;
+const TO_LIGHT = "If you add a switch to a light group, Group Manager shows it as a light.";
 const goneText = (ids) => `${listed(ids)} ${ids.length === 1 ? "does" : "do"} not exist any more. The change removes ${ids.length === 1 ? "it" : "them"} from the group.`;
 const listed = (names) => {
   if (names.length < 3) return names.join(" and ");
@@ -1192,7 +1193,8 @@ class GroupManagerPanel extends HTMLElement {
     const near = this._connectedOnly() ? this._path(map.edges, this._sel).near : null;
     const others = col === "light" ? new Set(this._others(map)) : null;
     return map[`${col}s`].filter((n) => {
-      if (n.key === this._sel && !this._narrow) return true;
+      // the selected item always shows, but only once: not here if the others of its area are open
+      if (n.key === this._sel && !this._narrow) return !(others?.has(n) && this._othersToo.includes(n.section));
       if (n.old || n.off || (near && !near.has(n.key)) || others?.has(n)) return false;
       if (!q || (near && this._narrow)) return true;
       const words = [n.name, n.key, n.section, n.what, KINDS[n.kind]?.label, n.words, n.faster && "can be faster", n.missing && "member not found", n.direct && "direct remote", n.automated && "direct automation", n.asLight && "can be a light", n.plug && AS_LIGHT, ...n.connections.map((c) => this._connectionOf(c).label), ...(n.screens || []).map((s) => `${SCREENS[s.screen.kind]} ${s.screen.name}`)];
@@ -1212,8 +1214,16 @@ class GroupManagerPanel extends HTMLElement {
     if (!others.length) return "";
     const open = this._othersToo.includes(area);
     return `<button class="btn plain" data-action="others-too" data-id="${esc(area)}" aria-expanded="${open}" title="Not in a group, and no control found">${open ? "Hide" : "Show"} ${plural(others.length, "other")}</button>${
-      open ? `<p class="muted none">Not in a group, and no control found.</p><div class="items">${others.map((n) => this._cardHtml(n, path, null)).join("")}</div>` : ""
+      open ? `<p class="muted none">Not in a group, and no control found.</p>${this._sorted(others).map(([title, nodes]) => `<h4 class="section">${title} (${nodes.length})</h4><div class="items">${nodes.map((n) => this._cardHtml(n, path, null)).join("")}</div>`).join("")}` : ""
     }`;
+  }
+
+  // The others by type: [title, nodes]. A remote can have switches and lights of its own,
+  // for example for its indicators; they control no lamp.
+  _sorted(others) {
+    const remotes = new Set(this._remotes().map((x) => x.device_id).filter(Boolean));
+    const type = (n) => (n.gone ? "Unavailable" : remotes.has(this._hass?.entities?.[n.key]?.device_id) ? "From remotes" : n.key.startsWith("light.") ? "Lights" : "Switches");
+    return ["Lights", "Switches", "From remotes", "Unavailable"].map((title) => [title, others.filter((n) => type(n) === title)]).filter(([, nodes]) => nodes.length);
   }
 
   // The suggested group can replace this connection. If automations switch the members
@@ -1251,9 +1261,10 @@ class GroupManagerPanel extends HTMLElement {
       count("light") && this._counted(near.filter((x) => x.col === "light").map((x) => x.key)),
     ].filter(Boolean);
     const choice = (only, text) => `<button class="${this._only === only ? "on" : ""}" data-action="only" data-value="${only}" aria-pressed="${this._only === only}">${text}</button>`;
-    return `<div class="bar on"><div><strong>${esc(n.name)}</strong><div>${parts.length ? `Connected to ${esc(listed(parts.flatMap((p) => p.split(" and "))))}.` : "Not connected to anything."}</div></div>
+    return `<div class="bar on"><div><strong>${esc(n.name)}</strong><div>${parts.length ? `Connected to ${esc(listed(parts.flatMap((p) => p.split(" and "))))}.` : "Not connected to anything."}${n.key.startsWith("switch.") && n.col === "light" ? ` ${TO_LIGHT}` : ""}</div></div>
       ${this._narrow ? "" : `<div class="seg" role="group" aria-label="When you select an item">${choice(false, "Highlight")}${choice(true, "Only connected")}</div>`}
       ${place ? `<button class="btn outlined" data-action="area" data-id="${esc(place.key)}" data-entity="${n.col === "light" ? esc(n.key) : ""}">${place.set || place.behind ? "Change area" : "Set area"}</button>` : ""}
+      ${n.col === "light" ? `<button class="btn outlined" ${this._openAdd({ ids: [n.key] })}>Add to group</button>` : ""}
       <button class="btn accent" data-action="open" data-kind="${n.col}" data-id="${esc(n.key)}">Open details</button>
       ${this._narrow ? "" : '<button class="btn outlined" data-action="clear">Clear selection</button>'}</div>`;
   }
@@ -2772,7 +2783,7 @@ class GroupManagerPanel extends HTMLElement {
         .filter(found)
         .sort(near);
       const row = (x) => `<button class="member" data-action="add-pick" data-id="${esc(x.entity_id)}"><span class="m-name"><span class="name">${esc(x.name)}</span><span class="line sub">${esc([this._areaName(x.area), this._counted(x.g.members.map((m) => m.entity_id))].filter(Boolean).join(" · "))}</span></span><span class="m-state sub">${KINDS[this._factsOf(x.g).kind].label}</span>${icon(ICONS.next)}</button>`;
-      return `<div class="d-head"><div class="d-title"><h2>Add ${esc(listed(c.ids.map((x) => this._name(x))))} to a group</h2></div></div><p>Select a group. You see a preview first.</p>${search}
+      return `<div class="d-head"><div class="d-title"><h2>Add ${esc(listed(c.ids.map((x) => this._name(x))))} to a group</h2></div></div><p>Select a group. You see a preview first.</p>${switches ? alertBox("info", "", TO_LIGHT) : ""}${search}
         <div>${groups.map(row).join("") || `<p class="muted">${q ? "No results found. Try changing the search." : "No groups yet."}</p>`}</div>
         <div class="actions"><button class="btn plain" data-action="back">Cancel</button><button class="btn outlined" data-action="create-for" data-id="${esc(c.ids.join(","))}">Create new group</button></div>`;
     }

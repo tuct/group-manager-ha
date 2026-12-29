@@ -76,7 +76,7 @@ The mark **Can be a light** shows a switch that you can show as a light.
 
 A dashboard icon or a screen icon on a card shows that the item is on a dashboard or on a Tessera touch screen. Point to the icon to see the names. The page of the item also shows them.
 
-The blocks show only the lights and switches that are in a group or have a control. To see the others, select **Show … others** at the end of an area. The search field also finds them.
+The blocks show only the lights and switches that are in a group or have a control. To see the others, select **Show … others** at the end of an area. They show in these lists: **Lights**, **Switches**, **From remotes** and **Unavailable**. **From remotes** has the switches and lights that are a part of a remote. The search field also finds the others.
 
 A small window and a phone show the blocks without lines.
 
@@ -191,7 +191,7 @@ A native group can contain only lights of its own Zigbee network. For other ligh
 
 The hybrid group is a normal light in Home Assistant. You can use it on dashboards, in automations, in scenes and with voice assistants.
 
-1. Open the page of a native group and select **Add lights**. Or open the page of a light and select **Add to group**.
+1. Open the page of a native group and select **Add lights**. Or select a light or a switch on the start page, and select **Add to group** at the top. This button is also on the page of the light.
 2. Select the lights or the group.
 3. Read the preview. It shows each automation, dashboard and remote that changes.
 4. Optional: change the name of the new group, and clear the uses that must stay as they are.

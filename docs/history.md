@@ -32,6 +32,7 @@ The first version.
 - The entity ID of a new group starts with `light.group_` or `switch.group_`.
 - Before you delete a hybrid group, its native group can take its place again.
 - A group can replace a light in a simple template that selects the target of an action.
+- Lights and switches with no group and no control are behind a button in each area. They are sorted by type: lights, switches, from remotes, and unavailable.
 - Automations that are off are behind a button. They have no line and give no suggestion.
 - A suggestion that fits a group offers **Add to …**.
 - The form uses a native group in place of its lights.
