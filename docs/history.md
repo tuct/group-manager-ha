@@ -16,8 +16,8 @@ The first version.
 - The page follows the Home Assistant design guidelines, in light and dark, on a desktop and on a phone.
 - Each group, light and switch shows what controls it: automations, scripts, IKEA BILRESA bindings, deCONZ rules, and Zigbee bindings from Zigbee2MQTT and ZHA. For a remote, it shows what each button does.
 - Icons on a card show that the item is on a dashboard or on a Tessera touch screen. The page of the item shows the names, below **Also on**.
-- The mark **Remote without a group** shows lights and switches that a remote controls directly. The page of the item recommends a group.
-- The mark **Automation without a group** shows lights and switches that an automation controls directly.
+- The mark **Direct** with a remote icon shows lights and switches that a remote controls directly. The page of the item recommends a group.
+- The mark **Direct** with a robot icon shows lights and switches that an automation controls directly.
 - A suggestion tells you if the same automations also control lights or switches that the group cannot contain.
 - **Can be lights**: Group Manager can show a switch as a light and use the light in automations, scripts, scenes, dashboards and IKEA BILRESA bindings. It can convert a full switch group, and it can go back.
 - One suggestion in place of two when only some of the lights have a brightness.

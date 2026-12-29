@@ -7,7 +7,7 @@
 **All remotes, groups, lights and switches in Home Assistant on one page.**
 See what controls each light, and make slow groups faster.
 
-<img src="https://raw.githubusercontent.com/tuct/group-manager-ha/main/images/overview.png?v=0.1.0-4" width="720" alt="The start page with example data. It has one block for each area, with remotes and automations, groups, and lights and switches. Lines connect the items. A remote in the kitchen is selected. The groups and lights that it controls in the kitchen and in the living room are highlighted">
+<img src="https://raw.githubusercontent.com/tuct/group-manager-ha/main/images/overview.png?v=0.1.0-5" width="720" alt="The start page with example data. It has one block for each area, with remotes and automations, groups, and lights and switches. Lines connect the items. A remote in the kitchen is selected. The groups and lights that it controls in the kitchen and in the living room are highlighted">
 
 **Status: 0.1.0, the first version.** It shows what is connected, and it makes and changes Group helpers.
 It runs on one real Home Assistant installation, with deCONZ and Matter. ZHA and Zigbee2MQTT are tested with simulated data only.
@@ -51,22 +51,24 @@ The start page has one block for each area. The blocks are below each other. Are
 
 - **Remotes and automations**: the remotes, automations and scripts that control lights and switches.
 - **Groups**: each group, with its kind, the number of its lights and the number of its controls.
-- **Lights and switches**: each light and switch, with the number of its groups and the number of its controls.
+- **Lights and switches**: each light and switch. The page of the item shows its groups and its controls.
 
 Icons at the right of an item show how it is connected, for example with Zigbee, or with Matter over Thread. Point to an icon to see its name.
 
-Lines connect the items, also between areas. For example, a remote in the kitchen can also control lights in the living room.
+The cards of remotes, automations, lights and switches show only the name, the icons and the hints. Lines connect the items, also between areas. For example, a remote in the kitchen can also control lights in the living room.
 
 - A thin line: Home Assistant sends the commands.
 - A thick line: the devices do it. This also works without Home Assistant.
 
 Groups that no remote, automation or script controls are at the end of their area, with the mark **No remote or automation**. A crossed-out icon shows a remote, light or switch that is not available. Items that are not available are at the end of their list.
 
-The mark **Remote without a group** shows a light or switch that a remote controls directly, or through an automation. We recommend a group between a remote and its lights. To replace, add or remove a light later, you change only the group. The remote and the automations stay the same. To make the group, open the light and select **Create group**.
+The mark **Direct** with a remote icon shows a light or switch that a remote controls directly, or through an automation. We recommend a group between a remote and its lights. To replace, add or remove a light later, you change only the group. The remote and the automations stay the same. To make the group, open the light and select **Create group**.
 
-The mark **Automation without a group** shows a light or switch that an automation controls directly. A group is optional here, but it can make later changes easier. The mark does not show for scripts, for automations that are not available, and for automations that select their targets when they run.
+A light icon in the second line of a switch shows that the switch can be a light.
 
-A small icon at the bottom right of a card shows that the item is on a dashboard or on a Tessera touch screen. Point to the icon to see the names. The page of the item also shows them.
+The mark **Direct** with a robot icon shows a light or switch that an automation controls directly. A group is optional here, but it can make later changes easier. The mark does not show for scripts, for automations that are not available, and for automations that select their targets when they run.
+
+A dashboard icon or a screen icon on a card shows that the item is on a dashboard or on a Tessera touch screen. Point to the icon to see the names. The page of the item also shows them.
 
 The blocks show only the lights and switches that are in a group or have a control. To see the others, select **Show … others** at the end of an area. The search field also finds them.
 
@@ -251,12 +253,13 @@ A lamp on a smart plug is a switch in Home Assistant. A light group cannot conta
 
 Group Manager does this for you. It also uses the new light in the places that use the switch.
 
-1. Find a switch with the mark **Can be a light**. Select it, and select **Open details**.
-2. Select **Show as light**. A page opens and shows each place that uses the switch. Nothing changes yet. Select **Show changes** to see the lines before and after the change.
-3. If the switch is in a switch group, select if you want to convert the group. A light group with the same name then replaces it.
-4. Read the list **Change these yourself**. These places continue to use the hidden switch, which continues to work.
-5. Read the list **Will not control it any more**. These actions are for all switches in an area, a floor, a label or a device. They do not include the light.
-6. Select **Show as light**, and confirm.
+1. Type "can be a light" in the search field to find these switches. They have a light icon in the second line.
+2. Select a switch, and select **Open details**.
+3. Select **Show as light**. A page opens and shows each place that uses the switch. Nothing changes yet. Select **Show changes** to see the lines before and after the change.
+4. If the switch is in a switch group, select if you want to convert the group. A light group with the same name then replaces it.
+5. Read the list **Change these yourself**. These places continue to use the hidden switch, which continues to work.
+6. Read the list **Will not control it any more**. These actions are for all switches in an area, a floor, a label or a device. They do not include the light.
+7. Select **Show as light**, and confirm.
 
 Do not close the page before the change is complete. If you close it, select **Find uses of the switch** or **Show as switch** on the page of the light.
 

@@ -159,8 +159,9 @@ test("a card: what it is, kind, counts, hint, connection; no toggle", () => {
   p._data.controls = [control("Cook", ["light.kitchen"])];
   const html = p._colsHtml(p._map());
   assert.match(html, /data-key="helper:Kitchen">[\s\S]*?aria-label="Group"[\s\S]*?>Software<\/span><span>4 lights · 1 control<[\s\S]*?Can be faster[\s\S]*?title="Matter over Thread"[\s\S]*?title="Zigbee"/);
-  assert.match(html, /data-key="light.desk">[\s\S]*?<span>Unavailable · 3 groups · 1 control</);
-  assert.match(html, /data-key="switch.p1">[\s\S]*?aria-label="Switch"[\s\S]*?<span>Switch · 1 group · No controls</);
+  assert.match(html, /data-key="light.desk">[\s\S]*?<span>Unavailable</);
+  assert.doesNotMatch(html, /Cook<\/span><span class="sub">|No groups|1 group · /); // the lines show what is connected
+  assert.match(html, /data-key="switch.p1">[\s\S]*?aria-label="Switch"[\s\S]*?class="name" title="p1">p1<\/span><span class="conns">[\s\S]*?<\/span><\/span><\/span><\/button>/);
   assert.match(html, /<span>2 switches<\/span><\/span><span class="tip unused">[\s\S]*?No remote or automation</);
   assert.doesNotMatch(html, /role="switch"/);
   assert.match(p._toggle(LIVING), /disabled/);
@@ -515,9 +516,9 @@ test("a selected item: what leads to it and what comes from it, the rest is only
   const { near } = p._path(map.edges, p._sel);
   assert.deepEqual([...near].sort(), ["automation.leave", "helper:House", "light.a", "light.desk", "r1"]);
   const html = p._colsHtml(map);
-  assert.match(html, /item sel" data-key="helper:Kitchen"/);
-  assert.match(html, /item near" data-key="light.desk"/);
-  assert.match(html, /item dim" data-key="deconz:Counter"/);
+  assert.match(html, /item sel[^"]*" data-key="helper:Kitchen"/);
+  assert.match(html, /item near[^"]*" data-key="light.desk"/);
+  assert.match(html, /item dim[^"]*" data-key="deconz:Counter"/);
   assert.deepEqual(p._shownEdges(map).map((e) => e.state).sort(), ["dim", "dim", "dim", "lit", "lit", "lit", "lit", "lit"]);
   assert.match(p._barHtml(map), /Connected to 2 controls, 1 group, and 2 lights\./);
 });
@@ -705,7 +706,7 @@ test("a remote that is out of reach is last, with a crossed-out icon and a warni
   };
   set("unavailable", "40");
   assert.deepEqual(p._controlNodes().map((n) => [n.name, n.gone]), [["B", false], ["A", true]]);
-  assert.match(p._colsHtml(p._map()), /data-key="A"[\s\S]*?class="what gone" role="img" aria-label="Remote, unavailable"[\s\S]*?Unavailable · /);
+  assert.match(p._colsHtml(p._map()), /data-key="A"[\s\S]*?class="what gone" role="img" aria-label="Remote, unavailable"[\s\S]*?<span>Unavailable</);
   assert.match(p._remoteHtml(p._controlNodes()[1]), /This remote is unavailable/);
   set("30", "40"); // one entity is there: the remote is there
   assert.deepEqual(p._controlNodes().map((n) => [n.name, n.gone]), [["A", false], ["B", false]]);
@@ -773,11 +774,11 @@ test("a light that a remote controls without a group: a mark on the card, and ad
   assert.deepEqual([...p._directs()], [["light.b", ["Dial"]], ["light.a", ["Wheel"]]]);
   const map = p._map();
   const card = (key) => p._cardHtml(map.all.get(key), null, null);
-  assert.match(card("light.a"), /Remote without a group/);
-  assert.doesNotMatch(card("light.c") + card(COUNTER.id), /Remote without a group/);
+  assert.match(card("light.a"), /Direct remote/);
+  assert.doesNotMatch(card("light.c") + card(COUNTER.id), /Direct remote/);
   assert.match(p._lightHtml("light.a"), /Wheel controls this light without a group<[\s\S]*data-action="create-for" data-id="light\.a"/);
   assert.doesNotMatch(p._lightHtml("light.c"), /We recommend a group/);
-  p._search = "remote without a group";
+  p._search = "direct remote";
   assert.deepEqual(names(p._shown(map, "light")).sort(), ["a", "b"]);
 });
 
@@ -796,14 +797,14 @@ test("a light that an automation controls without a group: a mark on the card, a
   assert.deepEqual([...p._automated()], [["light.a", ["Sunset", "Sunrise"]], ["light.b", ["Other"]]]);
   const map = p._map();
   const card = (key) => p._cardHtml(map.all.get(key), null, null);
-  assert.match(card("light.a"), /Automation without a group/);
-  assert.doesNotMatch(card("light.c") + card(COUNTER.id), /without a group/);
+  assert.match(card("light.a"), /Direct automation/);
+  assert.doesNotMatch(card("light.c") + card(COUNTER.id), /Direct /);
   // a remote too: only the mark of the remote
-  assert.match(card("light.b"), /Remote without a group/);
-  assert.doesNotMatch(card("light.b"), /Automation without a group/);
+  assert.match(card("light.b"), /Direct remote/);
+  assert.doesNotMatch(card("light.b"), /Direct automation/);
   assert.match(p._lightHtml("light.a"), /Sunset and Sunrise control this light without a group<[\s\S]*not each automation[\s\S]*data-action="create-for" data-id="light\.a"/);
   assert.match(p._lightHtml("light.b"), /Wheel controls this light without a group<[\s\S]*We recommend a group/);
-  p._search = "automation without a group";
+  p._search = "direct automation";
   assert.deepEqual(names(p._shown(map, "light")), ["a"]);
 });
 

@@ -1053,7 +1053,7 @@ class GroupManagerPanel extends HTMLElement {
       if (n.key === this._sel && !this._narrow) return true;
       if (n.old || (near && !near.has(n.key)) || others?.has(n)) return false;
       if (!q || (near && this._narrow)) return true;
-      const words = [n.name, n.key, n.section, n.what, KINDS[n.kind]?.label, n.words, n.faster && "can be faster", n.direct && "remote without a group", n.automated && "automation without a group", n.asLight && "can be a light", n.plug && AS_LIGHT, ...n.connections.map((c) => this._connectionOf(c).label), ...(n.screens || []).map((s) => `${SCREENS[s.screen.kind]} ${s.screen.name}`)];
+      const words = [n.name, n.key, n.section, n.what, KINDS[n.kind]?.label, n.words, n.faster && "can be faster", n.direct && "direct remote", n.automated && "direct automation", n.asLight && "can be a light", n.plug && AS_LIGHT, ...n.connections.map((c) => this._connectionOf(c).label), ...(n.screens || []).map((s) => `${SCREENS[s.screen.kind]} ${s.screen.name}`)];
       return words.filter(Boolean).join(" ").toLowerCase().includes(q);
     });
   }
@@ -1214,22 +1214,37 @@ class GroupManagerPanel extends HTMLElement {
     const mark = !path ? "" : n.key === this._sel ? " sel" : path.near.has(n.key) ? " near" : " dim";
     const type = n.plug ? AS_LIGHT : n.what;
     const what = n.gone ? `${type}, unavailable` : type;
-    const controls = n.count ? plural(n.count, "control") : "No controls";
-    let line;
-    if (how) line = how.map((text) => `<span class="sub">${esc(text)}</span>`).join("");
-    else {
-      const words =
-        n.col === "control"
-          ? [n.gone && "Unavailable", this._usedFor(n)].filter(Boolean).join(" · ")
-          : n.col === "group"
-            ? this._counted(n.leaves) + (n.count ? ` · ${controls}` : "")
-            : [n.what === "Switch" && "Switch", n.gone && "Unavailable", n.groups ? plural(n.groups, "group") : "No groups", controls].filter(Boolean).join(" · ");
-      line = `<span class="sub">${n.kind ? `<span class="kind ${n.kind}">${KINDS[n.kind].label}</span>` : ""}<span>${esc(words)}</span></span>`;
+    const sub = (text, kind = "") => `<span class="sub">${kind}<span>${esc(text)}</span></span>`;
+    const tip = (shape, text, quiet = "") => `<span class="tip${quiet && " unused"}">${shape}<span>${text}</span></span>`;
+    const name = `<span class="name" title="${esc(n.name)}">${esc(n.name)}</span>`;
+    const conns = `<span class="conns">${n.connections.map((c) => this._connectionHtml(c)).join("")}</span>`;
+    const lines = how ? how.map((text) => sub(text)).join("") : "";
+    let body;
+    let small = "";
+    if (n.col === "light") {
+      // two lines, or only the first one: the name and the connection; the hints and the screens
+      const direct = (shape, label, quiet = "") => `<span class="tip${quiet}" role="img" aria-label="${label}, without a group" title="${label}, without a group">${icon(shape)}<span>Direct</span></span>`;
+      const hints = how
+        ? ""
+        : [n.gone && sub("Unavailable"), n.direct && direct(ICONS.remote, "Direct remote"), n.automated && direct(ICONS.robot, "Direct automation", " unused"), n.asLight && `<span class="tip" role="img" aria-label="Can be a light" title="Can be a light">${icon(ICONS.light)}</span>`].filter(Boolean).join("");
+      const screens = this._screensHtml(n.screens);
+      body = `<span class="text"><span class="row">${name}${conns}</span>${lines}${hints || screens ? `<span class="row"><span class="hints">${hints}</span>${screens}</span>` : ""}</span>`;
+      small = ` light${hints || screens || lines ? "" : " one"}`;
+    } else {
+      let line = lines;
+      if (!how && n.col === "group") line = sub(this._counted(n.leaves) + (n.count ? ` · ${plural(n.count, "control")}` : ""), n.kind ? `<span class="kind ${n.kind}">${KINDS[n.kind].label}</span>` : "");
+      else if (!how) {
+        // the lines and the page of the item show what it controls
+        const words = [n.gone && "Unavailable", !n.targets.length && !n.starts.length && "No use found"].filter(Boolean).join(" · ");
+        line = words && sub(words);
+        if (!line) small = " one";
+      }
+      const hints = how ? "" : (n.faster ? tip(icon(ICONS.info), "Can be faster") : "") + (n.col === "group" && !n.count ? tip(crossedOut(ICONS.remote), "No remote or automation", true) : "");
+      body = `<span class="text">${name}${line}${hints}</span><span class="side">${conns}${this._screensHtml(n.screens)}</span>`;
     }
-    return `<div class="item${mark}" data-key="${esc(n.key)}"><button data-action="pick" data-id="${esc(n.key)}" aria-pressed="${n.key === this._sel}">
+    return `<div class="item${mark}${small}" data-key="${esc(n.key)}"><button data-action="pick" data-id="${esc(n.key)}" aria-pressed="${n.key === this._sel}">
       <span class="what${n.gone ? " gone" : ""}" role="img" aria-label="${esc(what)}" title="${esc(what)}">${n.gone ? crossedOut(ICONS[n.icon]) : n.plug ? plugLight() : icon(ICONS[n.icon])}</span>
-      <span class="text"><span class="name">${esc(n.name)}</span>${line}${n.faster && !how ? `<span class="tip">${icon(ICONS.info)}Can be faster</span>` : ""}${n.col === "group" && !n.count && !how ? `<span class="tip unused">${crossedOut(ICONS.remote)}No remote or automation</span>` : ""}${n.direct && !how ? `<span class="tip">${icon(ICONS.remote)}Remote without a group</span>` : ""}${n.automated && !how ? `<span class="tip unused">${icon(ICONS.robot)}Automation without a group</span>` : ""}${n.asLight && !how ? `<span class="tip">${icon(ICONS.light)}Can be a light</span>` : ""}</span>
-      <span class="side"><span class="conns">${n.connections.map((c) => this._connectionHtml(c)).join("")}</span>${this._screensHtml(n.screens)}</span></button></div>`;
+      ${body}</button></div>`;
   }
 
   _usedFor(n) {
@@ -3136,7 +3151,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .area-more { padding: 0 ${sp(5)}; }
 .narrow .area-block { padding: ${sp(3)}; }
 .narrow .area-more { padding: 0 ${sp(3)}; }
-.area-cols { display: grid; grid-template-columns: repeat(3, 280px); justify-content: space-between; align-items: start; }
+.area-cols { display: grid; grid-template-columns: 280px 280px minmax(280px, 380px); column-gap: ${sp(16)}; justify-content: space-between; align-items: start; }
 @container (max-width: 1049px) { .area-cols { grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); column-gap: ${sp(6)}; } .area-cols > :empty { display: none; } }
 .narrow .area-cols { grid-template-columns: minmax(0, 1fr); }
 .area-cols > div { min-width: 0; }
@@ -3149,7 +3164,16 @@ h3.section, h4.section { margin: ${sp(4)} ${sp(1)} ${sp(2)}; font-size: ${fs("m"
 .items { display: flex; flex-direction: column; gap: ${sp(2)}; }
 .item { position: relative; z-index: 1; overflow: hidden; background: var(--gm-card); border: 1px solid var(--ha-card-border-color, var(--gm-line)); border-radius: ${br("lg")}; }
 .item:hover { border-color: var(--gm-edge); }
-.item > button { display: flex; align-items: flex-start; gap: ${sp(3)}; width: 100%; min-height: 56px; padding: ${sp(2)} ${sp(3)}; border: none; background: none; text-align: start; }
+.item > button { display: flex; align-items: flex-start; gap: ${sp(3)}; width: 100%; min-height: 48px; padding: ${sp(2)} ${sp(3)}; border: none; background: none; text-align: start; }
+.item.one > button { align-items: center; }
+.item.one .side { align-self: center; }
+.item .row { display: flex; align-items: center; justify-content: space-between; gap: ${sp(2)}; min-height: 20px; }
+.item .row + .row { margin-top: 2px; }
+.item.light .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.item.light .hints { display: flex; gap: ${sp(3)}; min-width: 0; }
+.item.light .hints > span { margin: 0; min-width: 0; flex-wrap: nowrap; white-space: nowrap; }
+.item.light .hints > span > span { overflow: hidden; text-overflow: ellipsis; }
+.item.light .conns { flex-wrap: nowrap; max-width: none; }
 .item > button:focus-visible { outline-offset: -3px; border-radius: ${br("lg")}; }
 .item.near { border-color: var(--primary-color); }
 .item.sel { border-color: var(--primary-color); box-shadow: 0 0 0 1px var(--primary-color); background: linear-gradient(var(--gm-soft), var(--gm-soft)), var(--gm-card); }
