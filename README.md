@@ -7,7 +7,7 @@
 **All remotes, groups, lights and switches in Home Assistant on one page.**
 See what controls each light, and make slow groups faster.
 
-<img src="https://raw.githubusercontent.com/tuct/group-manager-ha/main/images/overview.png?v=0.1.0-2" width="720" alt="The start page with example data. It has three lists: remotes and automations, groups, and lights and switches. Lines connect the items. The Kitchen group is selected, and the five controls and four lights that are connected to it are highlighted">
+<img src="https://raw.githubusercontent.com/tuct/group-manager-ha/main/images/overview.png?v=0.1.0-3" width="720" alt="The start page with example data. It has one block for each area, with remotes and automations, groups, and lights and switches. Lines connect the items. A remote in the kitchen is selected. The groups and lights that it controls in the kitchen and in the living room are highlighted">
 
 **Status: 0.1.0, the first version.** It shows what is connected, and it makes and changes Group helpers.
 It runs on one real Home Assistant installation, with deCONZ and Matter. ZHA and Zigbee2MQTT are tested with simulated data only.
@@ -47,7 +47,7 @@ Group Manager shows all groups together, with the kind and the number of command
 | Zigbee2MQTT | The topic `zigbee2mqtt/bridge/groups` | In the Zigbee2MQTT frontend |
 | Matter | The group entities of the [Matter Binding Helper](https://github.com/cedricziel/ha-matter-binding-helper) | In the Matter Binding Helper |
 
-The start page has three lists:
+The start page has one block for each area. The blocks are below each other, and items without an area are in the last one. Each block has three lists:
 
 - **Remotes and automations**: the remotes, automations and scripts that control lights and switches.
 - **Groups**: each group, with its kind, the number of its lights and the number of its controls.
@@ -55,12 +55,12 @@ The start page has three lists:
 
 Icons at the right of an item show how it is connected, for example with Zigbee, or with Matter over Thread. Point to an icon to see its name.
 
-Lines connect the items:
+Lines connect the items, also between areas. For example, a remote in the kitchen can also control lights in the living room.
 
 - A thin line: Home Assistant sends the commands.
 - A thick line: the devices do it. This also works without Home Assistant.
 
-Groups that no remote, automation or script controls are at the end of their area, with the mark **No remote or automation**. A crossed-out icon shows a remote, light or switch that is not available. Remotes that are not available are below the other remotes and automations. Lights and switches that are not available are at the end of the list.
+Groups that no remote, automation or script controls are at the end of their area, with the mark **No remote or automation**. A crossed-out icon shows a remote, light or switch that is not available. Items that are not available are at the end of their list.
 
 The mark **Remote without a group** shows a light or switch that a remote controls directly, or through an automation. We recommend a group between a remote and its lights. To replace, add or remove a light later, you change only the group. The remote and the automations stay the same. To make the group, open the light and select **Create group**.
 
@@ -68,9 +68,9 @@ The mark **Automation without a group** shows a light or switch that an automati
 
 A small icon at the bottom right of a card shows that the item is on a dashboard or on a Tessera touch screen. Point to the icon to see the names. The page of the item also shows them.
 
-The last list shows only the lights and switches that are in a group or have a control. To see the others, select **Show … others** at the end of the list. The search field also finds them.
+The blocks show only the lights and switches that are in a group or have a control. To see the others, select **Show … others** below the last block. The search field also finds them.
 
-A small window shows the lists without lines. A phone shows one list at a time.
+A small window and a phone show the blocks without lines.
 
 Each item has a page with its details. The page of a group shows:
 
@@ -191,7 +191,7 @@ Group Manager ignores these actions:
 
 ### Set areas
 
-Remotes, automations, scripts, groups, lights and switches can each have an area. The three lists of the start page show the items of each area together.
+Remotes, automations, scripts, groups, lights and switches can each have an area. The start page shows the items of each area together.
 
 Group Manager suggests an area for each item that has none. The suggestion comes from the items that are connected to it:
 

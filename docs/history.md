@@ -10,7 +10,7 @@ The first version.
 - **Can be faster**: Group Manager finds groups that can need fewer commands. If a native group already contains some of the members, one button puts it in their place. **Undo** puts the members back.
 - **Suggested**: Group Manager finds lights or switches that automations and scripts switch together, and suggests a group. It does not change the automations.
 - Create, change and delete light and switch Group helpers. Group Manager uses the flows of the `group` integration.
-- The start page has three lists: remotes and automations, groups, and lights and switches. Lines show what is connected. Select an item to highlight everything that is connected to it, or to show only that.
+- The start page has one block for each area, with remotes and automations, groups, and lights and switches. Lines show what is connected, also between areas. Select an item to highlight everything that is connected to it, or to show only that.
 - Each item has its own page. Icons show the connection: Zigbee, Matter over Thread or Wi-Fi, WLED, ESPHome and others.
 - The search field finds names, areas, kinds, sources and connections.
 - The page follows the Home Assistant design guidelines, in light and dark, on a desktop and on a phone.

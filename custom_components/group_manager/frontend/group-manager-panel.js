@@ -113,16 +113,16 @@ const isRemote = (control) => CONTROLS[control.kind]?.icon === "remote";
 
 const REMOTE_SOURCES = { bilresa: "IKEA BILRESA", deconz: "deCONZ", z2m: "Zigbee2MQTT", zha: "ZHA" };
 
-// the lists of the start page; none: the text on a phone when the selected item has none of these
+// the types in each area of the start page; none: the text on a phone when the selected item has none of these
 const COLS = [
-  { col: "control", tab: "Controls", title: "Remotes and automations", empty: "No remote or automation found.", none: "No remote or automation found." },
-  { col: "group", tab: "Groups", title: "Groups", empty: "No groups yet. Create a group to switch several lights or switches together.", none: "No groups." },
-  { col: "light", tab: "Lights and switches", title: "Lights and switches", empty: "No lights or switches yet. Add one to Home Assistant.", none: "No lights or switches." },
+  { col: "control", title: "Remotes and automations", empty: "No remote or automation found.", none: "No remote or automation found." },
+  { col: "group", title: "Groups", empty: "No groups yet. Create a group to switch several lights or switches together.", none: "No groups." },
+  { col: "light", title: "Lights and switches", empty: "No lights or switches yet. Add one to Home Assistant.", none: "No lights or switches." },
 ];
 const NO_AREA = "No area";
-const DECONZ_RULES = "deCONZ rules"; // they cannot have an area
-const UNAVAILABLE = "Unavailable"; // the last section of the remotes, and of the lights and switches
-const byArea = (a, b) => (a.section === UNAVAILABLE) - (b.section === UNAVAILABLE) || (a.section === NO_AREA) - (b.section === NO_AREA) || a.section.localeCompare(b.section) || a.name.localeCompare(b.name);
+// "No area" is the last one; in an area, what is not available is last
+const areaOrder = (a, b) => (a === NO_AREA) - (b === NO_AREA) || a.localeCompare(b);
+const byArea = (a, b) => areaOrder(a.section, b.section) || !!a.gone - !!b.gone || a.name.localeCompare(b.name);
 // an icon with a line through it; the wide line below makes a gap
 const crossedOut = (path) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"></path><path class="gap" d="M3 3L21 21"></path><path class="slash" d="M3 3L21 21"></path></svg>`;
 // a bulb with a small plug: a switch that is shown as a light
@@ -257,22 +257,22 @@ const alertBox = (type, title, text, action = "") =>
   `<div class="alert ${type}"${type === "error" ? ' role="alert"' : ""}>${icon(ICONS[type])}<div>${title ? `<div class="alert-title">${esc(title)}</div>` : ""}<div>${esc(text)}</div>${action}</div></div>`;
 
 // The line for each connection. boxes: where the cards are, {col, x, y, w, h} by key.
-function linePaths(links, boxes) {
+export function linePaths(links, boxes) {
   const mid = (b) => b.y + b.h / 2;
   const curve = (x1, y1, x2, y2) => ` C${(x1 + x2) / 2} ${y1} ${(x1 + x2) / 2} ${y2} ${x2} ${y2}`;
   const seen = links.filter((l) => boxes.has(l.a) && boxes.has(l.b));
   const from = new Map(); // the lines of one card start below each other
   for (const l of seen) from.set(l.a, [...(from.get(l.a) || []), l]);
   for (const list of from.values()) list.sort((p, q) => mid(boxes.get(p.b)) - mid(boxes.get(q.b)));
-  const groups = [...boxes.values()].filter((b) => b.col === 1);
   return seen.map((l) => {
     const [a, b, list] = [boxes.get(l.a), boxes.get(l.b), from.get(l.a)];
     const x = a.x + a.w;
     const y = mid(a) + (list.indexOf(l) - (list.length - 1) / 2) * Math.min(6, (a.h - 16) / list.length);
     let d = `M${x} ${y}`;
+    const groups = [...boxes.values()].filter((g) => g.col === 1 && (g.area === a.area || g.area === b.area));
     if (a.col === b.col) d += ` C${x + 56} ${y} ${x + 56} ${mid(b)} ${x} ${mid(b)}`; // a group in a group
     else if (b.col - a.col === 2 && groups.length) {
-      // past the groups: between two cards, not behind them
+      // past the groups of these areas: between two cards, not behind them
       const want = (y + mid(b)) / 2;
       const way = groups.flatMap((g) => [g.y - 4, g.y + g.h + 4]).reduce((p, q) => (Math.abs(q - want) < Math.abs(p - want) ? q : p));
       const { x: left, w } = groups[0];
@@ -291,7 +291,6 @@ class GroupManagerPanel extends HTMLElement {
     this._unsub = null;
     this._subscribing = false;
     this._search = "";
-    this._tab = "group"; // the list that a phone shows
     this._sel = null; // the key of the selected item on the start page
     this._only = false; // a selection hides what is not connected to it
     try {
@@ -587,7 +586,7 @@ class GroupManagerPanel extends HTMLElement {
       const gone = !x.warning && this._isUnavailable(x.device_id);
       const area = this._areaName(this._hass?.devices?.[x.device_id]?.area_id);
       return {
-        col: "control", key: x.id, name: x.name, what: "Remote", icon: "remote", section: gone ? UNAVAILABLE : area || NO_AREA, words: area, old: !!x.warning, gone, connections: connection ? [connection] : [],
+        col: "control", key: x.id, name: x.name, what: "Remote", icon: "remote", section: area || NO_AREA, old: !!x.warning, gone, connections: connection ? [connection] : [],
         targets: x.uses.filter((u) => u.target).map((u) => u.target), starts: x.uses.filter((u) => u.control).map((u) => u.control.entity_id), byDevice: CONTROLS[x.kind]?.byDevice, remote: x,
       };
     });
@@ -598,7 +597,7 @@ class GroupManagerPanel extends HTMLElement {
       const rule = isRemote(c);
       if (!others.has(key))
         others.set(key, {
-          col: "control", key, name: c.name, what: rule ? "deCONZ rule" : CONTROLS[c.kind].label, icon: rule ? "robot" : CONTROLS[c.kind].icon, section: rule ? DECONZ_RULES : this._areaName(this._areaOf(c.entity_id)) || NO_AREA,
+          col: "control", key, name: c.name, what: rule ? "deCONZ rule" : CONTROLS[c.kind].label, icon: rule ? "robot" : CONTROLS[c.kind].icon, section: this._areaName(this._areaOf(c.entity_id)) || NO_AREA,
           old: !!c.warning, connections: rule ? ["zigbee"] : [], targets: [], starts: [], byDevice: rule, controls: [],
         });
       const node = others.get(key);
@@ -606,8 +605,7 @@ class GroupManagerPanel extends HTMLElement {
       node.targets.push(...Object.keys(c.does));
     }
     // an area has remotes, automations and scripts; the remotes are first
-    const last = (n) => n.section === DECONZ_RULES;
-    return [...remotes, ...others.values()].sort((a, b) => last(a) - last(b) || (a.section === b.section && !!b.remote - !!a.remote) || byArea(a, b));
+    return [...remotes, ...others.values()].sort((a, b) => (a.section === b.section && !!b.remote - !!a.remote) || byArea(a, b));
   }
 
   // Everything on the start page, and the connections between them. dev: the devices do it, not Home Assistant.
@@ -629,7 +627,7 @@ class GroupManagerPanel extends HTMLElement {
     const lights = this._lights()
       .map((l) => ({ ...l, gone: this._state(l.entity_id).state === "unavailable" }))
       .map((l) => ({
-        col: "light", key: l.entity_id, name: l.name, what: l.entity_id.startsWith("switch.") ? "Switch" : "Light", icon: l.entity_id.startsWith("switch.") ? "switch" : "light", section: l.gone ? UNAVAILABLE : l.area || NO_AREA, words: l.area,
+        col: "light", key: l.entity_id, name: l.name, what: l.entity_id.startsWith("switch.") ? "Switch" : "Light", icon: l.entity_id.startsWith("switch.") ? "switch" : "light", section: l.area || NO_AREA,
         plug: !!this._switchOf(l.entity_id), connections: [this._connection(l.entity_id)], count: 0, groups: l.controls.through.length, gone: l.gone, screens: this._screensOf(l.entity_id), direct: directs.has(l.entity_id), automated: !directs.has(l.entity_id) && automated.has(l.entity_id), asLight: asLights.has(l.entity_id),
       }))
       .sort(byArea);
@@ -881,7 +879,6 @@ class GroupManagerPanel extends HTMLElement {
           <div class="notice-slot"></div>
           <main class="start">
             <input class="search" type="search" placeholder="Search remotes, groups, lights, switches" data-filter="search" aria-label="Search remotes, automations, groups, lights, switches, and areas">
-            <div class="seg seg-slot" role="group" aria-label="Show"></div>
             <div class="bar-slot" role="status"></div>
             <div class="areas-slot"></div>
             <div class="errors-slot"></div>
@@ -932,7 +929,6 @@ class GroupManagerPanel extends HTMLElement {
     const notLoaded = this._notLoaded();
     const focused = !!this._narrow && !!this._sel; // a phone shows only what is connected
     root.querySelector(".search").hidden = !!notLoaded || focused;
-    this._put(".seg-slot", !notLoaded && this._narrow && !focused ? this._tabsHtml(map) : "");
     this._put(".bar-slot", notLoaded || (this._narrow && !focused) ? "" : this._barHtml(map));
     this._put(".errors-slot", notLoaded || this._errorsHtml());
     this._put(".areas-slot", notLoaded || this._sel ? "" : this._areasSlot());
@@ -1050,12 +1046,6 @@ class GroupManagerPanel extends HTMLElement {
       .sort((p, q) => (p.state === "lit") - (q.state === "lit"));
   }
 
-  _tabsHtml(map) {
-    return COLS.map(
-      ({ col, tab }) => `<button class="${this._tab === col ? "on" : ""}" data-action="tab" data-value="${col}" aria-pressed="${this._tab === col}">${tab} ${this._shown(map, col).length}</button>`,
-    ).join("");
-  }
-
   _barHtml(map) {
     const n = map.all.get(this._sel);
     if (!n) return '<div class="bar"><div><strong>See what is connected</strong><div>Select a remote, a group, a light, or a switch. ' + (this._only ? "Group Manager then shows only what is connected to it." : "Everything that it is connected to is then highlighted.") + "</div></div></div>";
@@ -1083,22 +1073,50 @@ class GroupManagerPanel extends HTMLElement {
     return [...parts, others && plural(others, "other")].filter(Boolean).join(" and ") || "No members";
   }
 
+  // The items that show now, by area; a suggested group is in the area of its members.
+  _areaBlocks(map) {
+    const blocks = new Map();
+    const at = (name) => blocks.get(name) || blocks.set(name, { control: [], group: [], light: [], ideas: [] }).get(name);
+    for (const { col } of COLS) for (const n of this._shown(map, col)) at(n.section)[col].push(n);
+    if (!this._connectedOnly())
+      for (const s of this._suggestions().filter((x) => !x.dismissed)) {
+        const areas = new Set(s.members.map((m) => this._areaName(this._areaOf(m.entity_id))));
+        at((areas.size === 1 && [...areas][0]) || NO_AREA).ideas.push(s);
+      }
+    return [...blocks].sort((a, b) => areaOrder(a[0], b[0]));
+  }
+
+  // One block for each area, with all types; below them what belongs to no block.
   _colsHtml(map) {
     const focused = this._narrow && this._sel;
     const own = map.all.get(this._sel)?.col;
-    const cols = !this._narrow ? COLS : focused ? COLS.filter((c) => c.col !== own) : COLS.filter((c) => c.col === this._tab);
+    const cols = COLS.map((c, n) => ({ ...c, n })).filter((c) => !focused || c.col !== own);
     const path = this._sel ? this._path(map.edges, this._sel) : null;
-    return cols.map((c) => this._colHtml(map, c, path)).join("");
+    const blocks = this._areaBlocks(map);
+    const card = (n) => this._cardHtml(n, path, focused ? this._how(map, path, this._sel, n) : null);
+    const html = blocks.map(([name, b]) => {
+      const lists = cols.map(({ col, title, n }) => {
+        const cards = b[col].map(card).join("") + (col === "group" ? b.ideas.map((s) => this._ideaHtml(s)).join("") : "");
+        return `<div data-col="${n}">${cards ? `<h3 class="section">${title}</h3><div class="items">${cards}</div>` : ""}</div>`;
+      });
+      // a phone leaves out the type of the selected item
+      if (!lists.some((l) => l.includes("<h3"))) return "";
+      return `<section class="area-block" aria-label="${esc(name)}"><div class="area-head"><h2>${esc(name)}</h2><span class="muted">${esc(this._blockFacts(b))}</span></div><div class="area-cols">${lists.join("")}</div></section>`;
+    });
+    const only = this._connectedOnly();
+    const more = cols.map(({ col, title, empty, none }) => {
+      const text = blocks.some(([, b]) => b[col].length || (col === "group" && b.ideas.length)) ? "" : only && !this._search.trim() ? none : this._search.trim() ? "No results found. Try changing the search." : empty;
+      const extra = only ? "" : col === "control" ? this._oldHtml(map) + this._zhaHtml() : col === "group" ? this._dismissedHtml() : this._othersHtml(map, path) + this._asLightsHtml();
+      return `<div>${text ? `<h3 class="section">${title}</h3><p class="muted none">${text}</p>` : ""}${extra}</div>`;
+    });
+    return `${html.join("")}<div class="area-more"><div class="area-cols">${more.join("")}</div></div>`;
   }
 
-  _colHtml(map, { col, title, empty, none }, path) {
-    const list = this._shown(map, col);
-    const focused = this._narrow && path;
-    const html = [this._sectionsHtml(list, (n) => this._cardHtml(n, path, focused ? this._how(map, path, this._sel, n) : null))];
-    const only = this._connectedOnly();
-    if (!list.length) html.push(`<p class="muted none">${only && !this._search.trim() ? none : this._search.trim() ? "No results found. Try changing the search." : empty}</p>`);
-    if (!only) html.push(col === "control" ? this._oldHtml(map) + this._zhaHtml() : col === "group" ? this._suggestedHtml() : this._othersHtml(map, path) + this._asLightsHtml());
-    return `<section aria-label="${title}"><h2>${title} <span class="muted">${list.length}</span></h2>${html.join("")}</section>`;
+  // "2 remotes · 1 automation · 3 groups · 4 lights"
+  _blockFacts({ control, group, light }) {
+    const remotes = control.filter((n) => n.remote).length;
+    const kinds = [...new Set(control.filter((n) => !n.remote).map((n) => n.what))].map((what) => plural(control.filter((n) => n.what === what).length, what === "deCONZ rule" ? what : what.toLowerCase()));
+    return [remotes && plural(remotes, "remote"), ...kinds, group.length && plural(group.length, "group"), light.length && this._counted(light.map((n) => n.key)).replace(" and ", " · ")].filter(Boolean).join(" · ");
   }
 
   _connectionOf(key) {
@@ -1191,26 +1209,21 @@ class GroupManagerPanel extends HTMLElement {
     }`;
   }
 
-  _suggestedHtml() {
-    const all = this._suggestions();
-    const open = all.filter((s) => !s.dismissed);
-    const dismissed = all.filter((s) => s.dismissed);
-    const card = (s) => {
-      const existing = this._existing(s);
-      return `<div class="item idea"><span class="name">${esc(this._suggestionName(s))}</span>
-        <span class="sub">${esc(existing ? `${existing.name} has the same members` : `Switched together by ${this._usedBy(s)}`)}</span>
-        <div class="actions"><button class="btn plain" data-action="open" data-kind="suggestion" data-id="${esc(s.id)}">Open details</button>${
-          existing || s.dismissed ? "" : `<button class="btn outlined" data-action="create-suggested" data-id="${esc(s.id)}">Create group</button>`
-        }</div></div>`;
-    };
-    return (
-      (open.length ? `<h3 class="section">Suggested</h3><div class="items">${open.map(card).join("")}</div>` : "") +
-      (dismissed.length
-        ? `<button class="btn plain" data-action="dismissed-too" aria-expanded="${this._dismissedToo}">${this._dismissedToo ? "Hide" : "Show"} dismissed suggestions (${dismissed.length})</button>${
-            this._dismissedToo ? `<div class="items">${dismissed.map(card).join("")}</div>` : ""
-          }`
-        : "")
-    );
+  _ideaHtml(s) {
+    const existing = this._existing(s);
+    return `<div class="item idea"><span class="name">${esc(this._suggestionName(s))}</span>
+      <span class="sub">${esc(existing ? `${existing.name} has the same members` : `${s.dismissed ? "Switched" : "Suggested group · switched"} together by ${this._usedBy(s)}`)}</span>
+      <div class="actions"><button class="btn plain" data-action="open" data-kind="suggestion" data-id="${esc(s.id)}">Open details</button>${
+        existing || s.dismissed ? "" : `<button class="btn outlined" data-action="create-suggested" data-id="${esc(s.id)}">Create group</button>`
+      }</div></div>`;
+  }
+
+  _dismissedHtml() {
+    const dismissed = this._suggestions().filter((s) => s.dismissed);
+    if (!dismissed.length) return "";
+    return `<button class="btn plain" data-action="dismissed-too" aria-expanded="${this._dismissedToo}">${this._dismissedToo ? "Hide" : "Show"} dismissed suggestions (${dismissed.length})</button>${
+      this._dismissedToo ? `<div class="items">${dismissed.map((s) => this._ideaHtml(s)).join("")}</div>` : ""
+    }`;
   }
 
   // The lines are drawn after the cards, because the cards have different heights.
@@ -1229,12 +1242,14 @@ class GroupManagerPanel extends HTMLElement {
     let lines = [];
     const links = this._links || [];
     if (!this._narrow && links.length) {
-      const cols = [...board.querySelectorAll("section")];
+      const blocks = [...board.querySelectorAll(".area-block")];
+      const cols = blocks.length ? [...blocks[0].querySelectorAll("[data-col]")] : [];
       const gap = cols.length === 3 ? cols[1].offsetLeft - cols[0].offsetLeft - cols[0].offsetWidth : 0;
       // lists that are below each other, or too near, have no lines
       if (gap >= 60 && cols[2].offsetLeft > cols[1].offsetLeft) {
-        cols.forEach((section, col) => {
-          for (const n of section.querySelectorAll("[data-key]")) boxes.set(n.dataset.key, { col, x: n.offsetLeft, y: n.offsetTop, w: n.offsetWidth, h: n.offsetHeight });
+        blocks.forEach((block, area) => {
+          for (const list of block.querySelectorAll("[data-col]"))
+            for (const n of list.querySelectorAll("[data-key]")) boxes.set(n.dataset.key, { area, col: Number(list.dataset.col), x: n.offsetLeft, y: n.offsetTop, w: n.offsetWidth, h: n.offsetHeight });
         });
         lines = linePaths(links, boxes);
       }
@@ -2565,10 +2580,6 @@ class GroupManagerPanel extends HTMLElement {
         history.pushState(null, "", target.getAttribute("href"));
         window.dispatchEvent(new CustomEvent("location-changed"));
         break;
-      case "tab":
-        this._go(() => (this._tab = target.dataset.value));
-        this._renderLive();
-        break;
       case "pick":
         this._go(() => this._select(this._sel === id ? null : id));
         break;
@@ -2737,7 +2748,7 @@ class GroupManagerPanel extends HTMLElement {
 
   // what an entry must know to show the same again
   _view() {
-    return { page: this._page, sel: this._sel, tab: this._tab, only: this._only, old: this._oldToo, others: this._othersToo, dismissed: this._dismissedToo, form: this._draft ? this._form : null };
+    return { page: this._page, sel: this._sel, only: this._only, old: this._oldToo, others: this._othersToo, dismissed: this._dismissedToo, form: this._draft ? this._form : null };
   }
 
   // the page, form or selection of an entry: Back in the toolbar goes out of it in one go
@@ -2816,7 +2827,7 @@ class GroupManagerPanel extends HTMLElement {
 
   _show(entry) {
     this._entry = entry;
-    Object.assign(this, { _page: entry.page, _sel: entry.sel, _tab: entry.tab, _only: entry.only, _oldToo: entry.old, _othersToo: entry.others, _dismissedToo: entry.dismissed, _draft: null });
+    Object.assign(this, { _page: entry.page, _sel: entry.sel, _only: entry.only, _oldToo: entry.old, _othersToo: entry.others, _dismissedToo: entry.dismissed, _draft: null });
     const group = entry.form?.id && this._groupById(entry.form.id);
     if (entry.form && (group || !entry.form.id)) this._openForm(group, entry.form.start);
   }
@@ -3088,15 +3099,20 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .e.lit { stroke: var(--gm-link); stroke-width: 2; opacity: 1; }
 .e.dev.lit { stroke: var(--primary-color); stroke-width: 4; }
 .e.dim { opacity: 0.13; }
-.cols { display: grid; grid-template-columns: repeat(3, 280px); justify-content: space-between; align-items: start; gap: ${sp(6)}; }
-@container (max-width: 1007px) { .cols { grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); } }
-.narrow .cols { grid-template-columns: minmax(0, 1fr); }
-.cols section { min-width: 0; }
-.cols h2 { margin: ${sp(2)} ${sp(1)} 0; font-size: ${fs("xl")}; font-weight: ${MEDIUM}; }
-.cols h2 .muted { font-weight: 400; }
-h3.section { margin: ${sp(4)} ${sp(1)} ${sp(2)}; font-size: ${fs("m")}; color: var(--secondary-text-color); }
+.cols { display: flex; flex-direction: column; gap: ${sp(5)}; }
+.area-block { padding: ${sp(4)} ${sp(5)} ${sp(5)}; border: 1px solid var(--gm-line); border-radius: ${br("lg")}; background: color-mix(in srgb, var(--gm-quiet) 45%, transparent); }
+.area-more { padding: 0 ${sp(5)}; }
+.narrow .area-block { padding: ${sp(3)}; }
+.narrow .area-more { padding: 0 ${sp(3)}; }
+.area-cols { display: grid; grid-template-columns: repeat(3, 280px); justify-content: space-between; align-items: start; }
+@container (max-width: 1049px) { .area-cols { grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); column-gap: ${sp(6)}; } .area-cols > :empty { display: none; } }
+.narrow .area-cols { grid-template-columns: minmax(0, 1fr); }
+.area-cols > div { min-width: 0; }
+.area-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: ${sp(1)} ${sp(4)}; }
+.cols h2 { font-size: ${fs("xl")}; font-weight: ${MEDIUM}; overflow-wrap: anywhere; }
+h3.section, h4.section { margin: ${sp(4)} ${sp(1)} ${sp(2)}; font-size: ${fs("m")}; color: var(--secondary-text-color); }
 .none { padding: ${sp(4)} ${sp(1)}; }
-.cols section > .btn { margin-top: ${sp(3)}; }
+.area-cols > div > .btn { margin-top: ${sp(3)}; }
 .btn + .none { padding: 0 ${sp(4)}; font-size: ${fs("s")}; }
 .items { display: flex; flex-direction: column; gap: ${sp(2)}; }
 .item { position: relative; z-index: 1; overflow: hidden; background: var(--gm-card); border: 1px solid var(--ha-card-border-color, var(--gm-line)); border-radius: ${br("lg")}; }

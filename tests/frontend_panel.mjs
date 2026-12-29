@@ -5,7 +5,7 @@ import { test } from "node:test";
 let Panel;
 globalThis.HTMLElement = class {};
 globalThis.customElements = { get: () => null, define: (_name, value) => { Panel = value; } };
-await import("../custom_components/group_manager/frontend/group-manager-panel.js");
+const { linePaths } = await import("../custom_components/group_manager/frontend/group-manager-panel.js");
 
 const PLATFORMS = {
   "light.a": "deconz", "light.b": "deconz", "light.c": "deconz", "light.sofa": "zha", "light.floor": "zha",
@@ -35,7 +35,7 @@ const PLUGS = helper("Plugs", ["switch.p1", "switch.p2"], { domain: "switch", en
 function panel(groups = [COUNTER, KITCHEN, LIVING, MATTER, PLUGS], states = {}) {
   const p = Object.create(Panel.prototype);
   p._data = { groups, suggestions: [], controls: [], networks: {}, errors: [] };
-  Object.assign(p, { _search: "", _tab: "group", _othersToo: false, _oldToo: false, _dismissedToo: false, _only: false, _listScroll: 0, _draft: null, _sel: null, _page: null, _entry: null, _form: null });
+  Object.assign(p, { _search: "", _othersToo: false, _oldToo: false, _dismissedToo: false, _only: false, _listScroll: 0, _draft: null, _sel: null, _page: null, _entry: null, _form: null });
   p._zha = { device: "", reading: false, result: null };
   p._dismissedToo = false;
   p._pending = null;
@@ -275,11 +275,12 @@ function suggesting(suggestions, groups = [COUNTER]) {
   return p;
 }
 
-test("suggestions: below the groups, with who uses them", () => {
-  const html = suggesting([OUTDOOR, NAMELESS])._suggestedHtml();
-  assert.match(html, /Outdoor<\/span>\s*<span class="sub">Switched together by 2 automations<[\s\S]*create-suggested/);
-  assert.match(html, /sofa and floor<\/span>\s*<span class="sub">Switched together by 1 automation and 1 script</);
-  assert.equal(suggesting([])._suggestedHtml(), "");
+test("suggestions: with the groups, with who uses them", () => {
+  const p = suggesting([OUTDOOR, NAMELESS]);
+  const html = p._colsHtml(p._map());
+  assert.match(html, /Outdoor<\/span>\s*<span class="sub">Suggested group · switched together by 2 automations<[\s\S]*create-suggested/);
+  assert.match(html, /sofa and floor<\/span>\s*<span class="sub">Suggested group · switched together by 1 automation and 1 script</);
+  assert.equal(suggesting([])._dismissedHtml(), "");
 });
 test("a suggestion's detail: links to the automations, the commands, create and dismiss", () => {
   const p = suggesting([OUTDOOR, NAMELESS]);
@@ -299,15 +300,15 @@ test("a suggestion with a group that has the same members: use that group", () =
   assert.match(html, /Use Plugs in 2 automations in place of the separate switches/);
   assert.match(html, /data-action="open" data-kind="group" data-id="helper:Plugs"/);
   assert.doesNotMatch(html, /create-suggested/);
-  assert.match(p._suggestedHtml(), /Plugs has the same members/);
+  assert.match(p._colsHtml(p._map()), /Plugs has the same members/);
 });
 
 test("dismissed suggestions show on request", () => {
   const p = suggesting([{ ...OUTDOOR, dismissed: true }]);
-  assert.match(p._suggestedHtml(), /^<button[\s\S]*Show dismissed suggestions \(1\)/);
-  assert.doesNotMatch(p._suggestedHtml(), /Outdoor/);
+  assert.match(p._dismissedHtml(), /^<button[\s\S]*Show dismissed suggestions \(1\)/);
+  assert.doesNotMatch(p._colsHtml(p._map()), /Outdoor/);
   p._dismissedToo = true;
-  assert.match(p._suggestedHtml(), /Outdoor/);
+  assert.match(p._colsHtml(p._map()), /Outdoor/);
   assert.match(p._suggestionHtml(OUTDOOR.id), />Restore</);
 });
 
@@ -521,10 +522,10 @@ test("a selected item: what leads to it and what comes from it, the rest is only
   assert.match(p._barHtml(map), /Connected to 2 controls, 1 group, and 2 lights\./);
 });
 
-test("a phone: one list; a selected item shows what is connected, and how", () => {
+test("a phone: areas with all types; a selected item shows what is connected, and how", () => {
   const p = connected();
   p._narrow = true;
-  assert.match(p._colsHtml(p._map()), /^<section aria-label="Groups">/);
+  assert.match(p._colsHtml(p._map()), /<h2>Kitchen<[\s\S]*<h3 class="section">Groups<[\s\S]*<h2>No area<[\s\S]*Remotes and automations/);
   p._sel = "r1";
   const html = p._colsHtml(p._map());
   assert.doesNotMatch(html, /switch\.p1|Remotes and automations/);
@@ -671,12 +672,12 @@ test("a selection can show only what is connected, with the selected item in its
   assert.deepEqual(keys(), all);
 });
 
-test("unavailable lights and switches are last, with a crossed-out icon; a search finds their area", () => {
+test("unavailable lights and switches are last in their area, with a crossed-out icon; a search finds their area", () => {
   const p = panel(undefined, { "light.a": ["unavailable"], "light.desk": ["on"], "switch.p1": ["on"], "switch.p2": ["unavailable"] });
   const lights = p._map().lights;
-  assert.deepEqual(lights.slice(-2).map((n) => [n.key, n.section]).sort(), [["light.a", "Unavailable"], ["switch.p2", "Unavailable"]]);
+  assert.deepEqual(lights.map((n) => [n.key, n.section]), [["light.desk", "Office"], ["switch.p1", "No area"], ["light.a", "No area"], ["switch.p2", "No area"]]);
   const html = p._colsHtml(p._map());
-  assert.match(html, /<h3 class="section">Unavailable<[\s\S]*data-key="light.a"[\s\S]*?class="what gone" role="img" aria-label="Light, unavailable"[\s\S]*?class="slash"/);
+  assert.match(html, /data-key="light.a"[\s\S]*?class="what gone" role="img" aria-label="Light, unavailable"[\s\S]*?class="slash"/);
   assert.equal(html.match(/class="what gone"/g).length, 2);
 });
 
@@ -1297,4 +1298,30 @@ test("areas: many at once; only sure suggestions are selected, and what fails st
   p._areas.bulk = "office";
   await p._saveAreas("bulk"); // the plug is not shown, so it does not change
   assert.deepEqual(p.sent.map((m) => m.entity_id || m.device_id).sort(), ["automation.evening", "light.sofa"]);
+});
+
+test("the start page: one block for each area with all types, and lines to other areas without a selection", () => {
+  const p = areas();
+  p._hass.devices.wheel.area_id = "kitchen";
+  p._hass.entities["light.lamps"].area_id = "office";
+  p._hass.devices["light.a"].area_id = "office";
+  assert.deepEqual(p._areaBlocks(p._map()).map(([name, b]) => [name, names(b.control), names(b.group), b.light.map((n) => n.key)]), [
+    ["Kitchen", ["Wheel"], [], []],
+    ["Office", [], ["Lamps"], ["light.a"]],
+    ["No area", ["Evening"], [], ["light.b", "light.floor", "light.sofa"]],
+  ]);
+  const html = p._colsHtml(p._map());
+  assert.match(html, /<h2>Kitchen<\/h2><span class="muted">1 remote<[\s\S]*<h2>Office<\/h2><span class="muted">1 group · 1 light<[\s\S]*<h2>No area<\/h2><span class="muted">1 automation · 3 lights</);
+  assert.ok(p._shownEdges(p._map()).some((e) => e.a === "wheel" && e.b === "helper:Lamps" && e.state === ""));
+  p._sel = "wheel";
+  p._only = true; // only the areas that it reaches
+  assert.deepEqual(p._areaBlocks(p._map()).map(([name, b]) => [name, b.light.map((n) => n.key)]), [["Kitchen", []], ["Office", ["light.a"]], ["No area", ["light.b"]]]);
+});
+
+test("the lines: past the groups of the same area, not through another area", () => {
+  const box = (area, col, y) => ({ area, col, x: col * 500, y, w: 280, h: 60 });
+  const boxes = new Map([["auto", box(0, 0, 300)], ["g1", box(0, 1, 0)], ["lamp", box(0, 2, 300)], ["g2", box(1, 1, 400)], ["far", box(1, 2, 460)]]);
+  const [same, other] = linePaths([{ a: "auto", b: "lamp", state: "" }, { a: "auto", b: "far", state: "" }], boxes).map((l) => l.d);
+  assert.match(same, / 500 64 H780/); // directly below g1, although g2 is nearer
+  assert.match(other, / 500 396 H780/); // between the two areas
 });
