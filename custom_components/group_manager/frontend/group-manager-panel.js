@@ -471,6 +471,18 @@ class GroupManagerPanel extends HTMLElement {
     return directs;
   }
 
+  // The lights and switches that an automation controls by themselves, not as a group:
+  // {entity id: [automation names]}. Not an automation that a remote starts: that is in _directs.
+  _automated() {
+    const automated = new Map();
+    for (const c of this._data?.controls || []) {
+      if (c.kind !== "automation" || c.warning || !c.certain || this._hasButtons(c) || c.triggers.some((t) => t.remote)) continue;
+      if (this._state(c.entity_id)?.state === "unavailable") continue; // it cannot run
+      for (const id of Object.keys(c.does)) if (!this._groupOf(id)) automated.set(id, [...(automated.get(id) || []), c.name]);
+    }
+    return automated;
+  }
+
   _remoteOf(trigger, remotes) {
     const same = [...remotes.values()].filter((x) => !x.warning && (trigger.device_id && x.device_id ? x.device_id === trigger.device_id : x.name === trigger.name));
     return same.length === 1 ? same[0].id : `trigger:${trigger.device_id || trigger.name}`;
@@ -548,12 +560,13 @@ class GroupManagerPanel extends HTMLElement {
       })
       .sort(byArea);
     const directs = this._directs();
+    const automated = this._automated();
     const asLights = new Set(this._asLights().map((x) => x.entity_id));
     const lights = this._lights()
       .map((l) => ({ ...l, gone: this._state(l.entity_id).state === "unavailable" }))
       .map((l) => ({
         col: "light", key: l.entity_id, name: l.name, what: l.entity_id.startsWith("switch.") ? "Switch" : "Light", icon: l.entity_id.startsWith("switch.") ? "switch" : "light", section: l.gone ? UNAVAILABLE : l.area || NO_AREA, words: l.area,
-        plug: !!this._switchOf(l.entity_id), connections: [this._connection(l.entity_id)], count: 0, groups: l.controls.through.length, gone: l.gone, screens: this._screensOf(l.entity_id), direct: directs.has(l.entity_id), asLight: asLights.has(l.entity_id),
+        plug: !!this._switchOf(l.entity_id), connections: [this._connection(l.entity_id)], count: 0, groups: l.controls.through.length, gone: l.gone, screens: this._screensOf(l.entity_id), direct: directs.has(l.entity_id), automated: !directs.has(l.entity_id) && automated.has(l.entity_id), asLight: asLights.has(l.entity_id),
       }))
       .sort(byArea);
     const all = new Map([...controls, ...groups, ...lights].map((n) => [n.key, n]));
@@ -934,7 +947,7 @@ class GroupManagerPanel extends HTMLElement {
       if (n.key === this._sel && !this._narrow) return true;
       if (n.old || (near && !near.has(n.key)) || others?.has(n)) return false;
       if (!q || (near && this._narrow)) return true;
-      const words = [n.name, n.key, n.section, n.what, KINDS[n.kind]?.label, n.words, n.faster && "can be faster", n.direct && "remote without a group", n.asLight && "can be a light", n.plug && AS_LIGHT, ...n.connections.map((c) => this._connectionOf(c).label), ...(n.screens || []).map((s) => `${SCREENS[s.screen.kind]} ${s.screen.name}`)];
+      const words = [n.name, n.key, n.section, n.what, KINDS[n.kind]?.label, n.words, n.faster && "can be faster", n.direct && "remote without a group", n.automated && "automation without a group", n.asLight && "can be a light", n.plug && AS_LIGHT, ...n.connections.map((c) => this._connectionOf(c).label), ...(n.screens || []).map((s) => `${SCREENS[s.screen.kind]} ${s.screen.name}`)];
       return words.filter(Boolean).join(" ").toLowerCase().includes(q);
     });
   }
@@ -1082,7 +1095,7 @@ class GroupManagerPanel extends HTMLElement {
     }
     return `<div class="item${mark}" data-key="${esc(n.key)}"><button data-action="pick" data-id="${esc(n.key)}" aria-pressed="${n.key === this._sel}">
       <span class="what${n.gone ? " gone" : ""}" role="img" aria-label="${esc(what)}" title="${esc(what)}">${n.gone ? crossedOut(ICONS[n.icon]) : n.plug ? plugLight() : icon(ICONS[n.icon])}</span>
-      <span class="text"><span class="name">${esc(n.name)}</span>${line}${n.faster && !how ? `<span class="tip">${icon(ICONS.info)}Can be faster</span>` : ""}${n.col === "group" && !n.count && !how ? `<span class="tip unused">${crossedOut(ICONS.remote)}No remote or automation</span>` : ""}${n.direct && !how ? `<span class="tip">${icon(ICONS.remote)}Remote without a group</span>` : ""}${n.asLight && !how ? `<span class="tip">${icon(ICONS.light)}Can be a light</span>` : ""}</span>
+      <span class="text"><span class="name">${esc(n.name)}</span>${line}${n.faster && !how ? `<span class="tip">${icon(ICONS.info)}Can be faster</span>` : ""}${n.col === "group" && !n.count && !how ? `<span class="tip unused">${crossedOut(ICONS.remote)}No remote or automation</span>` : ""}${n.direct && !how ? `<span class="tip">${icon(ICONS.remote)}Remote without a group</span>` : ""}${n.automated && !how ? `<span class="tip unused">${icon(ICONS.robot)}Automation without a group</span>` : ""}${n.asLight && !how ? `<span class="tip">${icon(ICONS.light)}Can be a light</span>` : ""}</span>
       <span class="side"><span class="conns">${n.connections.map((c) => this._connectionHtml(c)).join("")}</span>${this._screensHtml(n.screens)}</span></button></div>`;
   }
 
@@ -1268,14 +1281,17 @@ class GroupManagerPanel extends HTMLElement {
 
   _lightHtml(entityId) {
     const l = this._light(entityId);
-    const { one } = DOMAINS[entityId.split(".")[0]];
+    const { one, many } = DOMAINS[entityId.split(".")[0]];
     const groups = l.controls.through.map((t) => t.group);
     const remotes = this._directs().get(entityId);
-    const advice = remotes
+    const by = remotes || this._automated().get(entityId);
+    const advice = by
       ? alertBox(
           "info",
-          `${listed(remotes)} ${remotes.length === 1 ? "controls" : "control"} this ${one} without a group`,
-          `We recommend a group between a remote and its ${DOMAINS[entityId.split(".")[0]].many}, also for one ${one}. To replace, add, or remove a ${one} later, you change only the group. The remote and the automations stay the same.`,
+          `${listed(by)} ${by.length === 1 ? "controls" : "control"} this ${one} without a group`,
+          remotes
+            ? `We recommend a group between a remote and its ${many}, also for one ${one}. To replace, add, or remove a ${one} later, you change only the group. The remote and the automations stay the same.`
+            : `A group can make later changes easier. To replace, add, or remove a ${one}, you change only the group, not each automation.`,
           `<button class="btn plain" data-action="create-for" data-id="${esc(entityId)}">Create group</button>`,
         )
       : "";

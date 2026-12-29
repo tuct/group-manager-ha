@@ -775,9 +775,35 @@ test("a light that a remote controls without a group: a mark on the card, and ad
   assert.match(card("light.a"), /Remote without a group/);
   assert.doesNotMatch(card("light.c") + card(COUNTER.id), /Remote without a group/);
   assert.match(p._lightHtml("light.a"), /Wheel controls this light without a group<[\s\S]*data-action="create-for" data-id="light\.a"/);
-  assert.doesNotMatch(p._lightHtml("light.c"), /without a group/);
-  p._search = "without a group";
+  assert.doesNotMatch(p._lightHtml("light.c"), /We recommend a group/);
+  p._search = "remote without a group";
   assert.deepEqual(names(p._shown(map, "light")).sort(), ["a", "b"]);
+});
+
+test("a light that an automation controls without a group: a mark on the card, and softer advice on its page", () => {
+  const p = controlled([
+    control("Sunset", ["light.a", "light.counter"]),
+    control("Sunrise", ["light.a"]),
+    control("Dialed", ["light.b"], { triggers: [WHEEL] }),
+    control("Other", ["light.b"]),
+    control("Template", ["light.c"], { certain: false }),
+    control("Script", ["light.c"], { kind: "script" }),
+    control("Broken", ["light.c"]),
+  ]);
+  for (const id of ["light.a", "light.b", "light.c"]) p._hass.states[id] = { entity_id: id, state: "on", attributes: {} };
+  p._hass.states["automation.broken"] = { entity_id: "automation.broken", state: "unavailable", attributes: {} };
+  assert.deepEqual([...p._automated()], [["light.a", ["Sunset", "Sunrise"]], ["light.b", ["Other"]]]);
+  const map = p._map();
+  const card = (key) => p._cardHtml(map.all.get(key), null, null);
+  assert.match(card("light.a"), /Automation without a group/);
+  assert.doesNotMatch(card("light.c") + card(COUNTER.id), /without a group/);
+  // a remote too: only the mark of the remote
+  assert.match(card("light.b"), /Remote without a group/);
+  assert.doesNotMatch(card("light.b"), /Automation without a group/);
+  assert.match(p._lightHtml("light.a"), /Sunset and Sunrise control this light without a group<[\s\S]*not each automation[\s\S]*data-action="create-for" data-id="light\.a"/);
+  assert.match(p._lightHtml("light.b"), /Wheel controls this light without a group<[\s\S]*We recommend a group/);
+  p._search = "automation without a group";
+  assert.deepEqual(names(p._shown(map, "light")), ["a"]);
 });
 
 // ---- a switch as a light ----

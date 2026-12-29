@@ -64,6 +64,8 @@ Groups that no remote, automation or script controls are at the end of their are
 
 The mark **Remote without a group** shows a light or switch that a remote controls directly, or through an automation. We recommend a group between a remote and its lights. To replace, add or remove a light later, you change only the group. The remote and the automations stay the same. To make the group, open the light and select **Create group**.
 
+The mark **Automation without a group** shows a light or switch that an automation controls directly. A group is optional here, but it can make later changes easier. The mark does not show for scripts, for automations that are not available, and for automations that select their targets when they run.
+
 A small icon at the bottom right of a card shows that the item is on a dashboard or on a Tessera touch screen. Point to the icon to see the names. The page of the item also shows them.
 
 The last list shows only the lights and switches that are in a group or have a control. To see the others, select **Show … others** at the end of the list. The search field also finds them.
