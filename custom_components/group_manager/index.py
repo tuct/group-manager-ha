@@ -117,13 +117,22 @@ class GroupIndex:
             "errors": errors,
         }
 
-    async def async_refresh(self) -> None:
-        """Ask what nothing tells about changes; the panels follow if there are any."""
-        parts = (*self.sources, *self.readers, *self.screen_readers)
-        await asyncio.gather(*(self._async_refresh_part(part) for part in parts))
+    async def async_refresh(self, user_id: str | None = None) -> None:
+        """Ask what nothing tells about changes; the panels follow if there are any.
 
-    async def _async_refresh_part(self, part: Source | Reader | ScreenReader) -> None:
+        user_id: the administrator who opened the page, if it is for a page.
+        """
+        await asyncio.gather(
+            *(self._async_refresh_part(part) for part in (*self.sources, *self.readers)),
+            *(self._async_refresh_screens(reader, user_id) for reader in self.screen_readers),
+        )
+
+    async def _async_refresh_part(self, part: Source | Reader) -> None:
         if (refresh := getattr(part, "async_refresh", None)) and await refresh(self.hass):
+            self.async_schedule()
+
+    async def _async_refresh_screens(self, reader: ScreenReader, user_id: str | None) -> None:
+        if await reader.async_refresh(self.hass, user_id):
             self.async_schedule()
 
     async def async_load(self) -> None:
@@ -194,7 +203,7 @@ class GroupIndex:
 
     def _on_layout(self, reader: ScreenReader) -> Callable[[Event], Awaitable[None]]:
         async def refresh(_event: Event) -> None:
-            await self._async_refresh_part(reader)
+            await self._async_refresh_screens(reader, None)
 
         return refresh
 

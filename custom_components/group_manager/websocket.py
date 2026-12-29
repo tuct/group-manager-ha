@@ -68,7 +68,9 @@ def ws_groups(
     connection.send_result(msg["id"])
     send()
     # deCONZ does not tell when its rules change: read them for each panel that opens
-    hass.async_create_background_task(index.async_refresh(), "group_manager_refresh")
+    hass.async_create_background_task(
+        index.async_refresh(connection.user.id), "group_manager_refresh"
+    )
 
 
 _MEMBERS = probatio.All(cv.ensure_list, [cv.entity_id])

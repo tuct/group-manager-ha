@@ -23,6 +23,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from .conftest import setup_group_manager
 
 TARGET = "custom_components.group_manager.screens"
+USER = "the-admin"
 SLUG = "ab12cd34_esp_screen_manager"
 SUPERVISOR = "http://supervisor.test"
 INVENTORY = f"{SUPERVISOR}/ingress/tok/api/inventory?light=1"
@@ -203,11 +204,13 @@ def supervisor(hass: HomeAssistant, aioclient_mock):
         yield SimpleNamespace(answers=answers, calls=aioclient_mock.mock_calls)
 
 
-async def test_tessera(hass: HomeAssistant, supervisor, caplog) -> None:
+async def test_tessera(
+    hass: HomeAssistant, supervisor, hass_ws_client, hass_admin_user, caplog
+) -> None:
     """The pages with their lights, also in plugins and actions; nothing secret goes on."""
     reader = TesseraReader()
-    assert await reader.async_refresh(hass) is True
-    assert await reader.async_refresh(hass) is False
+    assert await reader.async_refresh(hass, USER) is True
+    assert await reader.async_refresh(hass, USER) is False
     hall, old = reader.screens(hass)
     assert (hall.name, hall.url, hall.entity_id) == ("Hall", f"/{SLUG}", "text.hall_tile_settings")
     assert [(p.name, p.entities) for p in hall.places] == [
@@ -218,7 +221,21 @@ async def test_tessera(hass: HomeAssistant, supervisor, caplog) -> None:
     # the token is for the Supervisor only, not for the app
     assert supervisor.calls[3][3] == {"Cookie": "ingress_session=SECRET-C"}
 
+    assert supervisor.calls[2][2] == {"user_id": USER}
+
+    calls = len(supervisor.calls)
     entry = await setup_group_manager(hass)
+    # nobody has the page open: the app is not asked, and that is no error
+    assert len(supervisor.calls) == calls
+    snapshot = entry.runtime_data.snapshot()
+    assert (snapshot["screens"], snapshot["errors"]) == ([], [])
+    # the page asks for the administrator who opened it
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id({"type": "group_manager/groups"})
+    assert (await client.receive_json())["success"]
+    await client.receive_json()
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert supervisor.calls[calls + 2][2] == {"user_id": hass_admin_user.id}
     snapshot = entry.runtime_data.snapshot()
     assert [s["name"] for s in snapshot["screens"]] == ["Hall", "Old"]
     assert "SECRET" not in json.dumps(snapshot) + caplog.text
@@ -238,13 +255,13 @@ async def test_tessera_fails(
 ) -> None:
     """The page says so if nothing is known; else it keeps what it knows."""
     reader = TesseraReader()
-    await reader.async_refresh(hass)
+    await reader.async_refresh(hass, USER)
     known = reader.screens(hass)
     supervisor.answers(**answer)
-    await reader.async_refresh(hass)
+    await reader.async_refresh(hass, USER)
     assert reader.screens(hass) == known != []
     fresh = TesseraReader()
-    await fresh.async_refresh(hass)
+    await fresh.async_refresh(hass, USER)
     with pytest.raises(HomeAssistantError, match=reason):
         fresh.screens(hass)
 
@@ -252,18 +269,18 @@ async def test_tessera_fails(
 async def test_tessera_stopped_or_removed(hass: HomeAssistant, supervisor) -> None:
     """A stopped app is no error, and its screens stay; without the app there are none."""
     reader = TesseraReader()
-    await reader.async_refresh(hass)
+    await reader.async_refresh(hass, USER)
     supervisor.answers(apps=[{"slug": SLUG, "state": "stopped"}])
-    await reader.async_refresh(hass)
+    await reader.async_refresh(hass, USER)
     assert len(reader.screens(hass)) == 2
     supervisor.answers(apps=[])
-    assert await reader.async_refresh(hass) is True
+    assert await reader.async_refresh(hass, USER) is True
     assert reader.screens(hass) == []
 
 
 async def test_no_supervisor(hass: HomeAssistant, aioclient_mock) -> None:
     """Home Assistant without apps: nothing is asked, and no error."""
     reader = TesseraReader()
-    assert await reader.async_refresh(hass) is False
+    assert await reader.async_refresh(hass, USER) is False
     assert reader.screens(hass) == []
     assert not aioclient_mock.mock_calls

@@ -6,7 +6,9 @@ layout is read when the page opens (index.py), not each time something changes.
 * DashboardReader: the cards, badges and actions of each dashboard that has a
   list of cards. Dashboards that Home Assistant generates have none.
 * TesseraReader: the tiles of each Tessera touch screen. Only the Tessera app
-  knows them, and it answers only through the Supervisor (ingress).
+  knows them, and it answers only through the Supervisor (ingress). The
+  Supervisor opens the app for an administrator only, so the reader asks for
+  the one who opened the page, as Home Assistant does for the app's own page.
 """
 
 from __future__ import annotations
@@ -80,7 +82,7 @@ class ScreenReader(Protocol):
     def screens(self, hass: HomeAssistant) -> list[Screen]:
         """What was read last (in the event loop)."""
 
-    async def async_refresh(self, hass: HomeAssistant) -> bool:
+    async def async_refresh(self, hass: HomeAssistant, user_id: str | None = None) -> bool:
         """Read the layouts; True if something is different."""
 
 
@@ -134,7 +136,7 @@ class DashboardReader:
             raise self._error
         return self._screens
 
-    async def async_refresh(self, hass: HomeAssistant) -> bool:
+    async def async_refresh(self, hass: HomeAssistant, user_id: str | None = None) -> bool:
         """Read each dashboard. One that fails does not stop the others."""
         before = (self._screens, repr(self._error))
         dashboards = getattr(hass.data.get(_LOVELACE), "dashboards", None) or {}
@@ -188,30 +190,33 @@ class TesseraReader:
             raise self._error
         return self._screens
 
-    async def async_refresh(self, hass: HomeAssistant) -> bool:
-        """Ask the app, if there is one."""
-        if not is_hassio(hass):
+    async def async_refresh(self, hass: HomeAssistant, user_id: str | None = None) -> bool:
+        """Ask the app, if there is one, for the administrator who opened the page."""
+        if user_id is None or not is_hassio(hass):
             return False
         before = (self._screens, repr(self._error))
         try:
             async with asyncio.timeout(_TESSERA_TIMEOUT):
-                answer = await self._async_ask(hass)
+                answer = await self._async_ask(hass, user_id)
             if answer is not None:
                 self._screens = _tessera_screens(*answer)
             self._error = None
         except Exception as err:
             # not the message or the answer: they can have a key or a session
-            _LOGGER.warning("Could not read the Tessera screens: %s", type(err).__name__)
+            status = getattr(err, "status", "")
+            _LOGGER.warning("Could not read the Tessera screens: %s %s", type(err).__name__, status)
             reason = "unknown answer" if isinstance(err, _UnknownAnswer) else "no answer"
             self._error = HomeAssistantError(reason)
         return before != (self._screens, repr(self._error))
 
-    async def _async_ask(self, hass: HomeAssistant) -> tuple[str, Any] | None:
+    async def _async_ask(self, hass: HomeAssistant, user_id: str) -> tuple[str, Any] | None:
         """The app's own list of its screens, the way its page gets it; None if it does not run."""
         session, base, headers = await _async_supervisor(hass)
 
-        async def ask(method: str, path: str) -> dict[str, Any]:
-            async with session.request(method, base.with_path(path), headers=headers) as response:
+        async def ask(method: str, path: str, data: Any = None) -> dict[str, Any]:
+            async with session.request(
+                method, base.with_path(path), headers=headers, json=data
+            ) as response:
                 response.raise_for_status()
                 return (await response.json())["data"]
 
@@ -226,7 +231,7 @@ class TesseraReader:
         entry = str((await ask("GET", f"/addons/{slug}/info"))["ingress_entry"])
         if not entry.startswith(_INGRESS_PATH):
             raise _UnknownAnswer
-        key = (await ask("POST", "/ingress/session"))["session"]
+        key = (await ask("POST", "/ingress/session", {"user_id": user_id}))["session"]
         url = base.with_path(
             f"/ingress/{entry.removeprefix(_INGRESS_PATH).strip('/')}/api/inventory"
         ).with_query(light="1")
