@@ -250,6 +250,7 @@ class GroupManagerPanel extends HTMLElement {
     this._change = null; // the open page that shows a switch as a light, or back (refer to _loadChange)
     this._lightsToo = false; // also show the switches that nothing uses together with lights
     this._noLightsToo = false; // also show the switches that the user does not want as lights
+    this._created = null; // the id of the last group that was created here
     this._pending = null; // the id of a group just created, until it is in the data
     this._busy = false; // a swap is on its way
     this._draft = null; // the open form: {mode, entryId, ownEntity, domain, name, entities, hide_members, all, search, order, saved, errName, errMembers, error, saving}
@@ -1688,9 +1689,20 @@ class GroupManagerPanel extends HTMLElement {
 
   // ---- a group in place of its members, in automations and scripts ----
 
+  // The automations and scripts that switch all of these together, but separately; null if there are none.
+  _separate(ids, dismissedToo = false) {
+    if (ids.length < 2) return null;
+    const uses = new Map();
+    for (const s of this._suggestions()) {
+      const members = new Set(s.members.map((m) => m.entity_id));
+      if ((dismissedToo || !s.dismissed) && ids.every((id) => members.has(id))) for (const u of s.uses) uses.set(u.entity_id, u);
+    }
+    return uses.size ? { uses: [...uses.values()] } : null;
+  }
+
   // On the page of a group: the automations that still switch its members one by one.
   _useGroupBox(g) {
-    const s = this._suggestions().find((x) => x.existing === g.id && !x.dismissed);
+    const s = g.entity_id && !(g.warnings || []).length && this._separate(g.members.map((m) => m.entity_id));
     if (!s) return "";
     const what = this._usedBy(s);
     return alertBox(
@@ -1786,7 +1798,7 @@ class GroupManagerPanel extends HTMLElement {
 
   _useGroupHtml(id) {
     const g = this._groupById(id);
-    if (!g) return GONE;
+    if (!g) return this._pending === id ? '<p class="muted" role="status">Loading the group…</p>' : GONE;
     if (this._change?.kind !== "use-group" || this._change.id !== id) this._loadUse(id);
     const c = this._change;
     if (!c.review) return c.error ? alertBox("error", "Could not check the automations", c.error, '<button class="btn plain" data-action="reload-use">Try again</button>') : '<p class="muted" role="status">Looking for each use…</p>';
@@ -1814,8 +1826,9 @@ class GroupManagerPanel extends HTMLElement {
       else head = alertBox("info", c.undone ? "Change undone" : `${g.name} is now used in ${this._inPlaces(saved)}`, c.undone ? "The automations are as before." : `To change these ${many} later, change only the group.`);
       actions = `${saved.length && !c.undone ? '<button class="btn plain" data-action="undo-use">Undo</button>' : ""}${failed.length ? '<button class="btn plain" data-action="reload-use">Check again</button>' : ""}<button class="btn accent" data-action="back">Close</button>`;
     } else {
-      head = `${c.notice ? alertBox("warning", "", c.notice) : ""}${c.error ? alertBox("error", "", c.error) : ""}`;
-      actions = `<button class="btn plain" data-action="back">Cancel</button><button class="btn accent" data-action="run-use" ${c.phase !== "review" || !change.length ? "disabled" : ""}>${c.phase === "saving" ? "Changing…" : "Use group"}</button>`;
+      const fresh = this._created === id;
+      head = `${fresh ? alertBox("info", `${g.name} is created`, "This is a preview. The automations are not changed yet.") : ""}${c.notice ? alertBox("warning", "", c.notice) : ""}${c.error ? alertBox("error", "", c.error) : ""}`;
+      actions = `<button class="btn plain" data-action="back">${fresh ? "Not now" : "Cancel"}</button><button class="btn accent" data-action="run-use" ${c.phase !== "review" || !change.length ? "disabled" : ""}>${c.phase === "saving" ? "Changing…" : "Use group"}</button>`;
     }
     const part = (title, text, list, html) => (list.length ? `<div><h3>${title}</h3>${text ? `<p class="muted">${text}</p>` : ""}${list.map(html).join("")}</div>` : "");
     const names = esc(listed(g.members.map((m) => this._name(m.entity_id))));
@@ -1847,7 +1860,7 @@ class GroupManagerPanel extends HTMLElement {
       : alertBox(
           "info",
           `${capital(what)} ${s.uses.length === 1 ? "switches" : "switch"} these ${many} together`,
-          `Create a group. Then Group Manager can use it there in place of the separate ${many}. You see each change before it is made.`,
+          `Create a group. Then you see a preview, and Group Manager can use the group there in place of the separate ${many}.`,
         );
     const levels = s.uses.filter((u) => u.brightness);
     const dims = levels.length
@@ -1965,11 +1978,14 @@ class GroupManagerPanel extends HTMLElement {
     this._put(".type-slot", type("light", "Light group") + type("switch", "Switch group"));
     this._put(".count-slot", `Members * <span class="muted">(${d.entities.length} selected)</span>`);
     const facts = this._facts(d.entities, d.domain);
+    const separate = d.mode === "create" && this._separate(d.entities, true);
     this._put(
       ".facts-slot",
       `<div class="kind-box ${facts.kind}"><strong>${esc(facts.label)}</strong><div>${esc(
         d.entities.length ? facts.text : "Each member you select gets one command. A native group counts as one member.",
-      )}</div></div>${facts.advice ? alertBox("info", facts.advice.title, facts.advice.text) : ""}`,
+      )}</div></div>${facts.advice ? alertBox("info", facts.advice.title, facts.advice.text) : ""}${
+        separate ? alertBox("info", `${capital(this._usedBy(separate))} can use this group`, "Create the group to see a preview of the changes. You then select if Group Manager makes them.") : ""
+      }`,
     );
     root.querySelector("#err-name").textContent = d.errName || "";
     root.querySelector("#err-members").textContent = d.errMembers || "";
@@ -2282,8 +2298,7 @@ class GroupManagerPanel extends HTMLElement {
   // a page of something that was deleted since then
   _isGone(page) {
     if (!page || !this._data) return false;
-    if (page.kind === "group") return page.id !== this._pending && !this._groupById(page.id);
-    if (page.kind === "use-group") return !this._groupById(page.id);
+    if (page.kind === "group" || page.kind === "use-group") return page.id !== this._pending && !this._groupById(page.id);
     return page.kind === "suggestion" && !this._suggestion(page.id);
   }
 
@@ -2418,6 +2433,11 @@ class GroupManagerPanel extends HTMLElement {
         this._page = { kind: "group", id };
         this._moved(0);
       }, true);
+      // then the preview of the automations that can use it; Back goes to the group
+      if (this._separate(d.entities, true)) {
+        this._created = id;
+        this._visit("use-group", id);
+      }
     } catch (err) {
       d.saving = false;
       d.error = err?.message || String(err);

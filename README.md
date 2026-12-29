@@ -168,9 +168,13 @@ Some automations and scripts switch two or more lights or switches together. Gro
 2. Select **Open details** on a suggestion. The page shows the members and the automations that use them.
 3. Select **Create group**. The form contains the members, and a name if Group Manager finds one.
 4. Select **Create**.
-5. Select **Review changes** on the page of the new group. The page shows each automation and script that can use the group. Nothing changes yet.
+5. A preview opens. It shows each automation and script that can use the group. Nothing changes there yet.
 6. Read the list **Change these yourself**. Group Manager does not change these automations.
 7. Select **Use group**, and confirm.
+
+If you do not want to change the automations now, select **Not now**. To open the preview again, select **Review changes** on the page of the group.
+
+The preview also opens for a group that you create yourself, if automations switch all its members together.
 
 One action for the group then replaces the separate actions. To go back, select **Undo**. The suggestion stays on the page until no automation switches the members separately.
 

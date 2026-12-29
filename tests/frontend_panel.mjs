@@ -1057,3 +1057,31 @@ test("the group is not used where something changed since the review", async () 
   assert.equal(late.sent.some((m) => m[0] === "POST"), false);
   assert.match(late.p._pageHtml(), /Something changed since you opened this page/);
 });
+
+test("after Create: a preview of the automations that can use the group, then Back to the group", async () => {
+  const { p, sent } = using([use("on"), use("off")], stored());
+  Object.assign(p._data, { groups: [], suggestions: [{ ...lamps(["automation.on", "automation.off"]), existing: null, dismissed: true }] });
+  const answer = p._hass.connection.sendMessagePromise;
+  p._hass.connection.sendMessagePromise = async (m) => (m.type.endsWith("helper/create") ? { entry_id: "Lamps" } : answer(m));
+  p._renderForm = () => {};
+  p._edit(null, { name: "Lamps", entities: ["light.a", "light.b"] });
+  await p._save();
+  assert.deepEqual(p._page, { kind: "use-group", id: LAMPS.id });
+  assert.match(p._pageHtml(), /Loading the group/);
+  p._data = { ...p._data, groups: [LAMPS] };
+  p._pending = null;
+  p._pageHtml();
+  await settled();
+  assert.match(p._pageHtml(), /Lamps is created[\s\S]*This is a preview[\s\S]*Will use the group<[\s\S]*Not now/);
+  assert.equal(sent.some((m) => m[0] === "POST"), false);
+  p._back();
+  assert.deepEqual(p._page, { kind: "group", id: LAMPS.id });
+});
+
+test("automations that can use a group: also for a part of what they switch, not for other members", () => {
+  const { p } = using([]);
+  p._data.suggestions = [suggestion("", ["light.a", "light.b", "light.c"], ["automation.on"])];
+  assert.match(p._detailHtml(LAMPS.id), /1 automation controls these lights without this group/);
+  assert.equal(p._separate(["light.a", "light.desk"]), null);
+  assert.equal(p._separate(["light.a"]), null);
+});
