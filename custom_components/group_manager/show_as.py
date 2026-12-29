@@ -45,6 +45,7 @@ from .usages import (
     async_usages,
     bindings,
     make_entities,
+    registry_names,
     remote_data,
 )
 
@@ -136,7 +137,8 @@ class ShowAs:
         return {
             "switches": [{"entity_id": s, "name": entity_name(self.hass, s)} for s in switches],
             "groups": self._groups_of(switches),
-            "items": [_brief(i) for i in items],
+            "items": [asdict(i) for i in items],
+            "names": self._names(items),
         }
 
     async def async_start(self, switches: list[str], groups: list[str]) -> dict[str, Any]:
@@ -185,13 +187,15 @@ class ShowAs:
         """What the way back does. It changes nothing."""
         record = self._record(key)
         items = await self._async_usages(_back(_ids(record)), _group_entries(record))
+        self._as_before(record, items)
         return {
             "switches": [
                 {"entity_id": s, "name": entity_name(self.hass, light)}
                 for s, light in record["lights"].items()
             ],
             "groups": [{"name": g["name"]} for g in record["groups"]],
-            "items": [_brief(i) for i in items],
+            "items": [asdict(i) for i in items],
+            "names": self._names(items),
         }
 
     async def async_revert(self, key: str) -> dict[str, Any]:
@@ -203,11 +207,20 @@ class ShowAs:
                     await self._async_switch_group(group)
                     await self._async_save()
             items = await self._async_usages(_back(_ids(record)), _group_entries(record))
-            for item in items:
-                saved = record["items"].get(item.id)
-                if saved and item.before is not None and item.before == saved["after"]:
-                    item.after = saved["before"]  # nobody changed it since
+            self._as_before(record, items)
             return {"record": key, "items": [asdict(i) for i in items]}
+
+    @staticmethod
+    def _as_before(record: Mapping[str, Any], items: list[Usage]) -> None:
+        """What nobody changed since then gets its configuration from before."""
+        for item in items:
+            saved = record["items"].get(item.id)
+            if saved and item.before is not None and item.before == saved["after"]:
+                item.after = saved["before"]
+
+    @callback
+    def _names(self, items: list[Usage]) -> dict[str, str]:
+        return registry_names(self.hass, [[i.before, i.after] for i in items])
 
     async def async_revert_finish(self, key: str) -> dict[str, Any]:
         """Remove the lights, if nothing uses them now. Returns what still uses them."""

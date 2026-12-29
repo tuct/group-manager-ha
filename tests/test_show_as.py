@@ -119,7 +119,10 @@ async def test_preview_changes_nothing(hass: HomeAssistant, editor: Editor) -> N
         "script:film": (True, False, []),
         "scene:s1": (True, False, []),
     }
-    assert "after" not in result["items"][0]
+    # what the panel shows as the changes
+    evening = next(i for i in result["items"] if i["key"] == "evening")
+    assert evening["before"] == AUTOMATIONS[0]
+    assert evening["after"]["actions"][0] == act("light.turn_on", LIGHT)
     assert result["groups"] == []
     assert editor.read("automation") == AUTOMATIONS
     assert len(hass.config_entries.async_entries()) == before

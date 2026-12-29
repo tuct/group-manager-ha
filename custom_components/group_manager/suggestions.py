@@ -3,7 +3,7 @@
 The first part reads one configuration and finds the sets of entities that it
 switches together; it knows Home Assistant only through a Resolver. The second
 part (async_suggestions) reads the automations and scripts that are loaded.
-This part only reads; use_group.py puts a group in place of the members.
+This part only reads; group_usage.py puts a group in place of the members.
 
 Switched together means: in one sequence, with the same command (on, off,
 toggle) and the same data, and with no delay, wait or condition in between.

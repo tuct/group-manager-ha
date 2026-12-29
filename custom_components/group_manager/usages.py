@@ -41,7 +41,7 @@ _FILES = {
 }
 _SCENE_PLATFORM = "homeassistant_scene"
 _LOVELACE = "lovelace"
-_BILRESA_TARGETS = (
+BILRESA_TARGETS = (
     "target",
     "click_target",
     "hold_target",
@@ -84,6 +84,27 @@ _USES = frozenset({"action", "dynamic", "mixed", "blueprint"})
 def plain(config: Any) -> Any:
     """The configuration as the panel and the storage have it."""
     return json.loads(json_dumps(config))
+
+
+@callback
+def registry_names(hass: HomeAssistant, configs: Any) -> dict[str, str]:
+    """The entity ids for the registry ids in these configurations, which people cannot read."""
+    registry = er.async_get(hass)
+    found: dict[str, str] = {}
+    todo = [configs]
+    while todo:
+        value = todo.pop()
+        if isinstance(value, dict):
+            todo += value.values()
+        elif isinstance(value, list):
+            todo += value
+        elif (
+            isinstance(value, str)
+            and len(value) == 32
+            and (entry := registry.entities.get_entry(value))
+        ):
+            found[value] = entry.entity_id
+    return found
 
 
 async def async_usages(
@@ -223,7 +244,8 @@ def _loaded(hass: HomeAssistant, domain: str) -> Iterator[tuple[str | None, str,
 # ---- dashboards ----
 
 
-async def _async_dashboards(hass: HomeAssistant, entities: Entities) -> list[Usage]:
+async def async_dashboards(hass: HomeAssistant) -> list[tuple[str, str, bool, dict[str, Any]]]:
+    """The path, name and configuration of each dashboard, and if the editor can save it."""
     dashboards = getattr(hass.data.get(_LOVELACE), "dashboards", None) or {}
     found = []
     for path, dashboard in list(dashboards.items()):
@@ -235,11 +257,16 @@ async def _async_dashboards(hass: HomeAssistant, entities: Entities) -> list[Usa
             continue  # Home Assistant generates it
         info = dashboard.config or {}
         name = info.get("title") or ("Overview" if path in (None, _LOVELACE) else path)
-        usage = _usage(
-            "dashboard", path or "", str(name), config, entities, url=f"/{path or _LOVELACE}"
-        )
+        found.append((path or "", str(name), dashboard.mode == "storage", config))
+    return found
+
+
+async def _async_dashboards(hass: HomeAssistant, entities: Entities) -> list[Usage]:
+    found = []
+    for path, name, editable, config in await async_dashboards(hass):
+        usage = _usage("dashboard", path, name, config, entities, url=f"/{path or _LOVELACE}")
         if _worth(usage):
-            found.append(usage if dashboard.mode == "storage" else _manual(usage))
+            found.append(usage if editable else _manual(usage))
     return found
 
 
@@ -249,9 +276,14 @@ async def _async_dashboards(hass: HomeAssistant, entities: Entities) -> list[Usa
 def remote_data(data: Mapping[str, Any], entities: Entities) -> dict[str, Any]:
     """The binding of a BILRESA remote with the new entities."""
     return {
-        key: entities.ids.get(value, value) if key in _BILRESA_TARGETS else value
+        key: entities.ids.get(value, value) if key in BILRESA_TARGETS else value
         for key, value in data.items()
     }
+
+
+def targets(data: Mapping[str, Any]) -> dict[str, Any]:
+    """The part of a binding that names entities."""
+    return {key: data[key] for key in BILRESA_TARGETS if data.get(key)}
 
 
 @callback
@@ -268,7 +300,13 @@ def _remotes(hass: HomeAssistant, entities: Entities) -> Iterator[Usage]:
     for _entry, subentry in bindings(hass):
         if remote_data(subentry.data, entities) != dict(subentry.data):
             yield Usage(
-                "bilresa", subentry.subentry_id, subentry.title, "/ikea-bilresa", change=True
+                "bilresa",
+                subentry.subentry_id,
+                subentry.title,
+                "/ikea-bilresa",
+                change=True,
+                before=plain(targets(subentry.data)),
+                after=plain(targets(remote_data(subentry.data, entities))),
             )
 
 

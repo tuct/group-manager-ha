@@ -152,8 +152,66 @@ const LEFT = {
 const APART = {
   blueprint: "It uses a blueprint. Select the group in its settings, if the blueprint accepts it.",
   yaml: "It is in a YAML file. Change it there.",
-  apart: "Its actions are different, or another action is between them. Check if the group can replace them.",
+  apart: "Some of its actions are different, or another action is between them. Check if the group can replace them.",
+  card: "A card selects its entity with a template. Check the card.",
+  device: "The remote controls it without Home Assistant. Change it where the remote is set up.",
+  tessera: "Change the tile in Tessera.",
 };
+// what a BILRESA remote controls, by the way to use it
+const TARGETS = { target: "Turn or press", click_target: "Press", hold_target: "Hold", double_press_target: "Double press", triple_press_target: "Triple press" };
+
+// A configuration as lines of YAML, to read. names: entity ids for the registry ids in it.
+function toYaml(value, names = {}, pad = "") {
+  const text = (v) => {
+    if (typeof v !== "string") return JSON.stringify(v);
+    const s = names[v] || v;
+    return s === "" || /^[\s>|*&!%@`'"#{[\]},?:-]|: |:$| #|\s$|\n|^(true|false|null|yes|no|on|off|~|[\d.]+)$/i.test(s) ? JSON.stringify(s) : s;
+  };
+  const empty = (v) => typeof v !== "object" || v === null || !Object.keys(v).length;
+  if (empty(value)) return [pad + text(value)];
+  if (Array.isArray(value))
+    return value.flatMap((v) => {
+      const [first, ...rest] = toYaml(v, names, `${pad}  `);
+      return [`${pad}- ${first.slice(pad.length + 2)}`, ...rest];
+    });
+  return Object.entries(value).flatMap(([k, v]) => (empty(v) ? [`${pad}${text(k)}: ${text(v)}`] : [`${pad}${text(k)}:`, ...toYaml(v, names, `${pad}  `)]));
+}
+
+// The lines of two texts: ["-", line], ["+", line], [" ", line] near a change, and ["…"] for the rest.
+function difference(a, b, near = 3) {
+  let start = 0;
+  while (start < a.length && start < b.length && a[start] === b[start]) start++;
+  let end = 0;
+  while (end < a.length - start && end < b.length - start && a[a.length - 1 - end] === b[b.length - 1 - end]) end++;
+  const [x, y] = [a.slice(start, a.length - end), b.slice(start, b.length - end)];
+  const middle = [];
+  if (x.length * y.length > 4e6) middle.push(...x.map((l) => ["-", l]), ...y.map((l) => ["+", l]));
+  else {
+    // the longest common part, from the end
+    const width = y.length + 1;
+    const long = new Uint32Array((x.length + 1) * width);
+    for (let i = x.length - 1; i >= 0; i--)
+      for (let j = y.length - 1; j >= 0; j--) long[i * width + j] = x[i] === y[j] ? long[(i + 1) * width + j + 1] + 1 : Math.max(long[(i + 1) * width + j], long[i * width + j + 1]);
+    let [i, j] = [0, 0];
+    while (i < x.length || j < y.length) {
+      if (i < x.length && j < y.length && x[i] === y[j]) middle.push([" ", x[i++]]) && j++;
+      else if (j >= y.length || (i < x.length && long[(i + 1) * width + j] >= long[i * width + j + 1])) middle.push(["-", x[i++]]);
+      else middle.push(["+", y[j++]]);
+    }
+  }
+  const all = [...a.slice(0, start).map((l) => [" ", l]), ...middle, ...a.slice(a.length - end).map((l) => [" ", l])];
+  const show = new Set();
+  all.forEach(([mark], i) => {
+    if (mark !== " ") for (let k = i - near; k <= i + near; k++) show.add(k);
+  });
+  const result = [];
+  all.forEach((l, i) => {
+    if (show.has(i)) result.push(l);
+    else if (result.at(-1)?.[0] !== "…") result.push(["…"]);
+  });
+  return result;
+}
+const DIFFS = new WeakMap(); // the differences that were shown, by item
 // every value the same; the order of keys does not matter
 const same = (a, b) => {
   if (a === b) return true;
@@ -900,7 +958,7 @@ class GroupManagerPanel extends HTMLElement {
       return node ? [node.what, node.name] : ["Remote"];
     }
     if (kind === "as-light" || kind === "as-switch") return [kind === "as-light" ? "Show as light" : "Show as switch", this._changeName()].filter(Boolean);
-    if (kind === "use-group") return ["Group", this._groupById(id)?.name, "Use in automations"].filter(Boolean);
+    if (kind === "use-group") return ["Group", this._groupById(id)?.name, "Where it is used"].filter(Boolean);
     if (kind === "suggestion") {
       const s = this._suggestion(id);
       return ["Suggested group", ...(s ? [this._suggestionName(s)] : [])];
@@ -1496,7 +1554,7 @@ class GroupManagerPanel extends HTMLElement {
 
   // phase: loading, review, saving or done. progress: what happened with each item, by its key.
   async _loadChange(kind, id) {
-    const c = { kind, id, back: kind === "as-switch", groups: [], phase: "loading", review: null, progress: {}, result: null, error: "", notice: "" };
+    const c = { kind, id, back: kind === "as-switch", groups: [], phase: "loading", review: null, open: new Set(), progress: {}, result: null, error: "", notice: "" };
     this._change = c;
     try {
       c.review = await this._send("preview", this._subject(c));
@@ -1604,6 +1662,7 @@ class GroupManagerPanel extends HTMLElement {
     const unchanged = (now) => {
       if (!same(now, item.before)) throw new Error("It changed a moment ago. Try again.");
     };
+    if (item.kind === "bilresa" && c.kind === "use-group") return this._useSend("remote", { group: c.id, subentry_id: item.key, back: c.undone });
     if (item.kind === "bilresa") return this._send("remote", { record: c.record, subentry_id: item.key, back: c.back });
     if (item.kind === "dashboard") {
       const url_path = item.key || null;
@@ -1644,7 +1703,7 @@ class GroupManagerPanel extends HTMLElement {
     const row = (item) => {
       const p = c.progress[`${item.kind}:${item.key}`];
       const lines = [item.notes.includes("template") && "Check this: it has a template.", p?.text].filter(Boolean);
-      return this._itemRow(item, lines, p ? `<span class="m-state${p.state === "failed" ? " bad" : ""}">${states[p.state]}</span>` : "");
+      return `<div class="place">${this._itemRow(item, lines, p ? `<span class="m-state${p.state === "failed" ? " bad" : ""}">${states[p.state]}</span>` : "")}${this._diffHtml(item, c.review.names)}</div>`;
     };
     const part = (title, text, list, html) => (list.length ? `<div><h3>${title}</h3><p class="muted">${text}</p>${list.map(html).join("")}</div>` : "");
     const it = one ? "it" : "them";
@@ -1687,7 +1746,7 @@ class GroupManagerPanel extends HTMLElement {
       <div class="actions">${actions}</div>`;
   }
 
-  // ---- a group in place of its members, in automations and scripts ----
+  // ---- a group where its members are used now ----
 
   // The automations and scripts that switch all of these together, but separately; null if there are none.
   _separate(ids, dismissedToo = false) {
@@ -1700,29 +1759,40 @@ class GroupManagerPanel extends HTMLElement {
     return uses.size ? { uses: [...uses.values()] } : null;
   }
 
+  // Something controls or shows one of these by itself.
+  _usedAlone(ids) {
+    this._index();
+    return ids.some((id) => (this._controls.get(id) || []).some((c) => !c.warning) || this._screensOf(id).length);
+  }
+
   // On the page of a group: the automations that still switch its members one by one.
   _useGroupBox(g) {
-    const s = g.entity_id && !(g.warnings || []).length && this._separate(g.members.map((m) => m.entity_id));
+    const s = this._canUse(g) && this._separate(g.members.map((m) => m.entity_id));
     if (!s) return "";
     const what = this._usedBy(s);
     return alertBox(
       "info",
       `${capital(what)} ${s.uses.length === 1 ? "controls" : "control"} these ${DOMAINS[g.domain].many} without this group`,
-      "Group Manager can use the group there. You see each change before it is made.",
-      `<button class="btn outlined" ${this._open("use-group", g.id)}>Review changes</button>`,
+      "Group Manager can use the group there. You see a preview first.",
+      `<button class="btn outlined" ${this._open("use-group", g.id)}>Show preview</button>`,
     );
   }
 
-  _readUse(id) {
-    return this._hass.connection.sendMessagePromise({ type: "group_manager/use_group", group: id });
+  _canUse(g) {
+    return !!g.entity_id && g.members.length > 0 && !(g.warnings || []).length;
   }
 
-  // phase: loading, review, saving or done; undone: the last run put everything back
+  _useSend(step, message) {
+    return this._hass.connection.sendMessagePromise({ type: `group_manager/use_group/${step}`, ...message });
+  }
+
+  // phase: review, saving or done. selected: the ids of the choices. undone: the last run put everything back
   async _loadUse(id) {
-    const c = { kind: "use-group", id, phase: "loading", review: null, progress: {}, error: "", notice: "", undone: false };
+    const c = { kind: "use-group", id, phase: "loading", review: null, selected: new Set(), open: new Set(), progress: {}, error: "", notice: "", undone: false, asked: 0 };
     this._change = c;
     try {
-      c.review = await this._readUse(id);
+      c.review = await this._useSend("preview", { group: id });
+      c.selected = new Set(c.review.items.flatMap((i) => i.choices).filter((x) => x.selected).map((x) => x.id));
     } catch (err) {
       c.error = reason(err);
     }
@@ -1730,29 +1800,61 @@ class GroupManagerPanel extends HTMLElement {
     if (this._change === c) this._renderLive();
   }
 
-  _askUse() {
+  // The preview with another selection. The answer to an older question does not count.
+  async _pickUse(ids, on) {
     const c = this._change;
-    const name = this._groupById(c.id)?.name;
-    const count = c.review.items.filter((i) => i.change).length;
-    this._ask({ title: `Use ${name} in ${this._inPlaces(c.review.items.filter((i) => i.change))}?`, text: `${count === 1 ? "Its" : "Their"} separate actions are replaced. You can undo this on the next page.`, label: "Use group", tone: "accent" }, () => this._runUse(c));
+    if (c?.kind !== "use-group" || c.phase !== "review") return;
+    for (const id of ids) c.selected[on ? "add" : "delete"](id);
+    const asked = ++c.asked;
+    c.waiting = true;
+    this._renderLive();
+    try {
+      const review = await this._useSend("preview", { group: c.id, selected: [...c.selected] });
+      if (asked !== c.asked) return;
+      Object.assign(c, { review, error: "" });
+    } catch (err) {
+      if (asked !== c.asked) return;
+      c.error = reason(err);
+    }
+    c.waiting = false;
+    if (this._change === c) this._renderLive();
   }
 
   _inPlaces(items) {
     const n = (kind) => items.filter((i) => i.kind === kind).length;
-    return listed(["automation", "script"].filter(n).map((kind) => plural(n(kind), kind)));
+    const words = { automation: "automation", script: "script", dashboard: "dashboard", bilresa: "remote" };
+    return listed(Object.keys(words).filter(n).map((kind) => plural(n(kind), words[kind])));
+  }
+
+  _askUse() {
+    const c = this._change;
+    const g = this._groupById(c.id);
+    const change = c.review.items.filter((i) => i.change);
+    const more = change.some((i) => i.choices.some((x) => x.selected && x.extra.length));
+    this._ask(
+      {
+        title: `Use ${g.name} in ${this._inPlaces(change)}?`,
+        text: `${more ? `Some of them control only a part of the group now. They will then control all ${plural(g.members.length, DOMAINS[g.domain].one)}. ` : ""}You can change each place back later.`,
+        label: "Use group",
+        tone: "accent",
+      },
+      () => this._runUse(c),
+    );
   }
 
   async _runUse(c) {
-    if (this._change !== c || c.phase !== "review") return;
+    if (this._change !== c || c.phase !== "review" || c.waiting) return;
     Object.assign(c, { phase: "saving", progress: {}, error: "", notice: "" });
     this._renderLive();
+    const message = { group: c.id, selected: [...c.selected] };
     try {
-      const review = await this._readUse(c.id);
+      const review = await this._useSend("preview", message);
       if (!same(review, c.review)) {
         Object.assign(c, { review, phase: "review", notice: "Something changed since you opened this page. Check the list again." });
         this._renderLive();
         return;
       }
+      c.review = await this._useSend("start", message);
     } catch (err) {
       Object.assign(c, { error: reason(err), phase: "review" });
       this._renderLive();
@@ -1762,7 +1864,7 @@ class GroupManagerPanel extends HTMLElement {
     const done = this._savedUse(c);
     const name = this._groupById(c.id)?.name;
     if (done.length) this._toast(`${name} is now used in ${this._inPlaces(done)}`, () => this._undoUse(c));
-    else if (this._page?.id !== c.id) this._toast(`Could not use ${name} in the automations. Open its page and try again.`);
+    else if (this._page?.id !== c.id) this._toast(`Could not use ${name}. Open its page and try again.`);
   }
 
   async _saveUse(c, items) {
@@ -1796,48 +1898,117 @@ class GroupManagerPanel extends HTMLElement {
     this._toast(failed ? `Could not undo ${plural(failed, "change")}` : "Change undone");
   }
 
+  // One place that uses the group goes back to the separate lights.
+  _askBack(key) {
+    const c = this._change;
+    const item = c.review?.back.find((b) => `${b.kind}:${b.key}` === key);
+    if (!item?.ready) return;
+    const { many } = DOMAINS[this._groupById(c.id)?.domain || "light"];
+    this._ask({ title: `Change ${item.name} back?`, text: `It uses the separate ${many} again, as before.`, label: "Change back", tone: "accent" }, async () => {
+      try {
+        await this._saveItem(item, { ...c, undone: true });
+        this._toast(`${item.name} uses the separate ${many} again`);
+      } catch (err) {
+        this._toast(`Could not change ${item.name}: ${reason(err)}`);
+      }
+      if (this._change === c) this._loadUse(c.id);
+    });
+  }
+
+  // What a choice does, in words: a label and lines below it.
+  _choiceText(x, item, g) {
+    const { many, one } = DOMAINS[g.domain];
+    const lights = listed(x.lights);
+    const follow = x.extra.length ? `Then it also controls ${listed(x.extra)}.` : "";
+    if (item.kind === "dashboard") {
+      const type = x.card === "badge" ? "Badge" : `${capital(x.card.replace(/^custom:/, "").replace(/[-_]/g, " ")) || "Card"}${x.card ? " card" : ""}`;
+      return [
+        `${x.view} › ${type}: ${lights}`,
+        x.removed ? "This card goes away, because the view already has one for the group." : x.extra.length ? `It then shows and controls all ${plural(g.members.length, one)}.` : "",
+        x.title && !x.removed && `It keeps its name, ${x.title}.`,
+      ];
+    }
+    if (item.kind === "bilresa") return [`${TARGETS[x.target]}: ${lights}`, follow];
+    const level = x.brightness ? `${x.brightness} brightness` : "the brightness that only some of the lights have now";
+    return [
+      x.mode === "all" ? `Where it controls all ${many} of the group` : `Where it controls only ${lights}`,
+      `${plural(x.places, "action")} for the group ${x.places === 1 ? "replaces" : "replace"} ${plural(x.actions, "action")}.`,
+      follow,
+      x.notes.includes("brightness") && `The group turns on with ${level}. Lights that cannot dim only turn on.`,
+      x.notes.includes("toggle") && `The group toggles all ${many} to the same state.`,
+    ];
+  }
+
   _useGroupHtml(id) {
     const g = this._groupById(id);
     if (!g) return this._pending === id ? '<p class="muted" role="status">Loading the group…</p>' : GONE;
     if (this._change?.kind !== "use-group" || this._change.id !== id) this._loadUse(id);
     const c = this._change;
-    if (!c.review) return c.error ? alertBox("error", "Could not check the automations", c.error, '<button class="btn plain" data-action="reload-use">Try again</button>') : '<p class="muted" role="status">Looking for each use…</p>';
-    const { items } = c.review;
+    if (!c.review) return c.error ? alertBox("error", "Could not check where the group can be used", c.error, '<button class="btn plain" data-action="reload-use">Try again</button>') : '<p class="muted" role="status">Looking for each use…</p>';
+    const { items, back, names } = c.review;
     const { many } = DOMAINS[g.domain];
     const change = items.filter((i) => i.change);
-    const left = items.filter((i) => i.notes.some((n) => APART[n]));
+    const left = items.filter((i) => i.left.length);
     const failed = this._failed(c);
     const saved = this._savedUse(c);
     const states = { saving: "Saving…", saved: c.undone ? "Undone" : "Changed", failed: c.undone ? "Not undone" : "Not changed" };
+    const done = c.phase === "done" || c.phase === "saving";
+    const choice = (x, i) => {
+      const [label, ...lines] = this._choiceText(x, i, g).filter(Boolean);
+      return `<label class="check use"><input type="checkbox" data-action="pick-use" data-id="${esc(x.id)}" ${c.selected.has(x.id) ? "checked" : ""}><span>${esc(label)}${lines.map((l) => `<span class="line sub">${esc(l)}</span>`).join("")}</span></label>`;
+    };
     const row = (i) => {
       const p = c.progress[`${i.kind}:${i.key}`];
-      const lines = [
-        `${plural(i.places, "action")} for the group ${i.places === 1 ? "replaces" : "replace"} ${plural(i.actions, "action")}.`,
-        i.notes.includes("brightness") && `The group turns on with ${i.brightness ? `${i.brightness} brightness` : "the brightness that only some of the lights have now"}. Lights that cannot dim only turn on.`,
-        i.notes.includes("toggle") && `The group toggles all ${many} to the same state.`,
-        p?.text,
-      ];
-      return this._itemRow(i, lines.filter(Boolean), p ? `<span class="m-state${p.state === "failed" ? " bad" : ""}">${states[p.state]}</span>` : "");
+      return `<div class="place">${this._itemRow(i, [p?.text].filter(Boolean), p ? `<span class="m-state${p.state === "failed" ? " bad" : ""}">${states[p.state]}</span>` : "")}${done ? "" : i.choices.map((x) => choice(x, i)).join("")}${i.change ? this._diffHtml(i, names) : ""}</div>`;
     };
+    const section = (title, kinds) => {
+      const list = (done ? change : items.filter((i) => i.choices.length)).filter((i) => kinds.includes(i.kind));
+      if (!list.length) return "";
+      const ids = list.flatMap((i) => i.choices.map((x) => x.id));
+      const all = ids.every((x) => c.selected.has(x));
+      return `<div><div class="h-row"><h3>${title}</h3>${done ? "" : `<button class="btn plain" data-action="pick-all" data-id="${kinds.join(" ")}" aria-label="${all ? "Clear" : "Select"} all: ${title}">${all ? "Clear all" : "Select all"}</button>`}</div>${list.map(row).join("")}</div>`;
+    };
+    const sections = section("Automations and scripts", ["automation", "script"]) + section("Dashboards", ["dashboard"]) + section("Remotes", ["bilresa"]);
     let head = "";
     let actions;
     if (c.phase === "done") {
-      if (failed.length) head = alertBox("warning", c.undone ? `Could not undo ${plural(failed.length, "change")}` : `${plural(failed.length, "place")} did not change`, c.undone ? "Check the list below." : `${failed.length === 1 ? "It continues" : "They continue"} to work as before. Check the list again, or change ${failed.length === 1 ? "it" : "them"} yourself.`);
-      else head = alertBox("info", c.undone ? "Change undone" : `${g.name} is now used in ${this._inPlaces(saved)}`, c.undone ? "The automations are as before." : `To change these ${many} later, change only the group.`);
-      actions = `${saved.length && !c.undone ? '<button class="btn plain" data-action="undo-use">Undo</button>' : ""}${failed.length ? '<button class="btn plain" data-action="reload-use">Check again</button>' : ""}<button class="btn accent" data-action="back">Close</button>`;
+      if (failed.length)
+        head = alertBox("warning", c.undone ? `Could not undo ${plural(failed.length, "change")}` : `${plural(failed.length, "place")} did not change`, c.undone ? "Check the list below." : `${failed.length === 1 ? "It continues" : "They continue"} to work as before. Check the list again, or change ${failed.length === 1 ? "it" : "them"} yourself.`);
+      else head = alertBox("info", c.undone ? "Change undone" : `${g.name} is now used in ${this._inPlaces(saved)}`, c.undone ? "Everything is as before." : `To change these ${many} later, change only the group.`);
+      actions = `${saved.length && !c.undone ? '<button class="btn plain" data-action="undo-use">Undo</button>' : ""}<button class="btn plain" data-action="reload-use">Check again</button><button class="btn accent" data-action="back">Close</button>`;
     } else {
       const fresh = this._created === id;
-      head = `${fresh ? alertBox("info", `${g.name} is created`, "This is a preview. The automations are not changed yet.") : ""}${c.notice ? alertBox("warning", "", c.notice) : ""}${c.error ? alertBox("error", "", c.error) : ""}`;
+      head = `${fresh ? alertBox("info", `${g.name} is created`, "This is a preview. Nothing else is changed yet.") : ""}${c.notice ? alertBox("warning", "", c.notice) : ""}${c.error ? alertBox("error", "", c.error) : ""}`;
       actions = `<button class="btn plain" data-action="back">${fresh ? "Not now" : "Cancel"}</button><button class="btn accent" data-action="run-use" ${c.phase !== "review" || !change.length ? "disabled" : ""}>${c.phase === "saving" ? "Changing…" : "Use group"}</button>`;
     }
-    const part = (title, text, list, html) => (list.length ? `<div><h3>${title}</h3>${text ? `<p class="muted">${text}</p>` : ""}${list.map(html).join("")}</div>` : "");
-    const names = esc(listed(g.members.map((m) => this._name(m.entity_id))));
-    return `<div class="d-head"><div class="d-title"><h2>Use ${esc(g.name)} in automations</h2></div></div>
+    const part = (title, text, list, html) => (list.length ? `<div><h3>${title}</h3><p class="muted">${text}</p>${list.map(html).join("")}</div>` : "");
+    const intro = `<p>Select where ${esc(g.name)} replaces ${esc(listed(g.members.map((m) => this._name(m.entity_id))))}. What you do not select stays as it is.</p>`;
+    const backRow = (b) => {
+      const key = `${b.kind}:${b.key}`;
+      const text = b.ready ? [] : [`Somebody changed it since then, or one of the ${many} is gone. Change it yourself.`];
+      return `<div class="place">${this._itemRow(b, text)}${b.ready ? this._diffHtml(b, names, "back", `<button class="btn plain" data-action="use-back" data-id="${esc(key)}">Change back</button>`) : ""}</div>`;
+    };
+    return `<div class="d-head"><div class="d-title"><h2>Where ${esc(g.name)} is used</h2></div></div>
       <div aria-live="polite">${head}</div>
-      ${c.phase === "done" ? "" : `<p>Group Manager uses the group ${esc(g.name)} in place of the separate actions for ${names}.</p>`}
-      <div class="two"><div class="stack">${change.length ? part(c.phase === "done" ? "Changes" : "Will use the group", c.phase === "done" ? "" : "Group Manager changes these.", change, row) : '<div><h3>Will use the group</h3><p class="muted">No automation or script found that Group Manager can change.</p></div>'}</div>
-      <div class="stack">${part("Change these yourself", `They continue to control the ${many} separately.`, left, (i) => this._itemRow(i, Object.keys(APART).filter((n) => i.notes.includes(n)).map((n) => APART[n])))}</div></div>
+      ${done ? "" : intro}
+      <div class="two"><div class="stack">${sections || `<div><p class="muted">No other use of these ${many} found that Group Manager can change.</p></div>`}</div>
+      <div class="stack">${done ? "" : part("Uses the group now", `Group Manager put the group here. You can go back to the separate ${many}.`, back, backRow)}
+      ${part("Change these yourself", `They continue to use the separate ${many}.`, left, (i) => this._itemRow(i, Object.keys(APART).filter((n) => i.left.includes(n)).map((n) => APART[n])))}</div></div>
       <div class="actions">${actions}</div>`;
+  }
+
+  // "Show changes": the lines that go away and the new ones, as in the YAML editor.
+  _diffHtml(item, names = {}, of = "use", more = "") {
+    if (!item.before || !item.after) return more ? `<div class="place-actions">${more}</div>` : "";
+    const key = `${of}:${item.kind}:${item.key}`;
+    const open = !!this._change?.open?.has(key);
+    let html = "";
+    if (open) {
+      if (!DIFFS.has(item)) DIFFS.set(item, difference(toYaml(item.before, names), toYaml(item.after, names)));
+      const line = ([mark, text]) => (mark === "…" ? '<span class="cut">…</span>' : mark === "-" ? `<del>- ${esc(text)}</del>` : mark === "+" ? `<ins>+ ${esc(text)}</ins>` : `<span>  ${esc(text)}</span>`);
+      html = `<pre class="diff" tabindex="0" role="region" aria-label="Changes in ${esc(item.name)}">${DIFFS.get(item).map(line).join("")}</pre>`;
+    }
+    return `<div class="place-actions"><button class="btn plain" data-action="show-diff" data-id="${esc(key)}" aria-expanded="${open}">${open ? "Hide" : "Show"} changes</button>${more}</div>${html}`;
   }
 
   _suggestionHtml(id) {
@@ -1854,8 +2025,8 @@ class GroupManagerPanel extends HTMLElement {
       ? alertBox(
           "info",
           `${existing.name} has the same members`,
-          `Use ${existing.name} in ${what} in place of the separate ${many}. You see each change before it is made.`,
-          `<div class="alert-actions"><button class="btn outlined" ${this._open("use-group", existing.id)}>Review changes</button><button class="btn plain" ${this._open("group", existing.id)}>Show ${esc(existing.name)}</button></div>`,
+          `Use ${existing.name} in ${what} in place of the separate ${many}. You see a preview first.`,
+          `<div class="alert-actions"><button class="btn outlined" ${this._open("use-group", existing.id)}>Show preview</button><button class="btn plain" ${this._open("group", existing.id)}>Show ${esc(existing.name)}</button></div>`,
         )
       : alertBox(
           "info",
@@ -1905,6 +2076,7 @@ class GroupManagerPanel extends HTMLElement {
         <button class="btn outlined" data-action="edit" data-id="${esc(g.id)}">Edit group</button>`;
     else if (g.edit_url) actions = `<a class="btn plain" href="${esc(g.edit_url)}" data-action="navigate">Edit in ${esc(src.where || src.label)}</a>`;
     else if (src.where) actions = `<span class="muted">Edit this group in ${esc(src.where)}.</span>`;
+    if (this._canUse(g)) actions = `<button class="btn plain" ${this._open("use-group", g.id)}>Change where it is used</button>${actions}`;
     return `${this._head(g.name, [src.label, this._areaName(g.area_id) || NO_AREA, facts.protocols.join(" + ")], g.entity_id, this._toggle(g))}
       <div class="two"><div>
       <div class="kind-box ${facts.kind}"><strong>${esc(facts.label)}</strong><div>${esc(facts.text)}</div></div>
@@ -1984,7 +2156,9 @@ class GroupManagerPanel extends HTMLElement {
       `<div class="kind-box ${facts.kind}"><strong>${esc(facts.label)}</strong><div>${esc(
         d.entities.length ? facts.text : "Each member you select gets one command. A native group counts as one member.",
       )}</div></div>${facts.advice ? alertBox("info", facts.advice.title, facts.advice.text) : ""}${
-        separate ? alertBox("info", `${capital(this._usedBy(separate))} can use this group`, "Create the group to see a preview of the changes. You then select if Group Manager makes them.") : ""
+        separate || (d.mode === "create" && this._usedAlone(d.entities))
+          ? alertBox("info", separate ? `${capital(this._usedBy(separate))} can use this group` : "Other places use these members now", "Create the group to see a preview. You then select where the group is used.")
+          : ""
       }`,
     );
     root.querySelector("#err-name").textContent = d.errName || "";
@@ -2169,6 +2343,24 @@ class GroupManagerPanel extends HTMLElement {
       case "undo-use":
         await this._undoUse(this._change);
         break;
+      case "pick-use":
+        await this._pickUse([id], target.checked);
+        break;
+      case "pick-all": {
+        const kinds = id.split(" ");
+        const ids = this._change.review.items.filter((i) => kinds.includes(i.kind)).flatMap((i) => i.choices.map((x) => x.id));
+        await this._pickUse(ids, !ids.every((x) => this._change.selected.has(x)));
+        break;
+      }
+      case "use-back":
+        this._askBack(id);
+        break;
+      case "show-diff": {
+        const { open } = this._change;
+        open[open.has(id) ? "delete" : "add"](id);
+        this._renderLive();
+        break;
+      }
       case "reload-use":
         this._loadUse(this._change.id);
         this._renderLive();
@@ -2434,7 +2626,7 @@ class GroupManagerPanel extends HTMLElement {
         this._moved(0);
       }, true);
       // then the preview of the automations that can use it; Back goes to the group
-      if (this._separate(d.entities, true)) {
+      if (this._separate(d.entities, true) || this._usedAlone(d.entities)) {
         this._created = id;
         this._visit("use-group", id);
       }
@@ -2716,6 +2908,15 @@ a.member { color: inherit; text-decoration: none; }
 .pick:has(input:checked) { background: var(--gm-soft); }
 input[type="checkbox"] { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--primary-color); }
 .check .line { display: block; }
+.check.use { align-items: flex-start; padding: ${sp(1)} 0 ${sp(1)} ${sp(2)}; }
+.h-row { display: flex; align-items: center; justify-content: space-between; gap: ${sp(3)}; }
+.h-row h3 { margin: 0; }
+.place { display: flex; flex-direction: column; }
+.place-actions { display: flex; flex-wrap: wrap; gap: ${sp(2)}; }
+.diff { margin: ${sp(1)} 0 ${sp(2)}; padding: ${sp(2)} 0; max-height: 400px; overflow: auto; border-radius: ${br("sm")}; background: var(--gm-quiet); font: ${fs("s")}/1.5 var(--ha-font-family-code, monospace); }
+.diff > * { display: block; width: max-content; min-width: 100%; box-sizing: border-box; padding: 0 ${sp(3)}; text-decoration: none; }
+.diff del { background: color-mix(in srgb, var(--error-color, #db4437) 18%, transparent); }
+.diff ins { background: color-mix(in srgb, var(--success-color, #43a047) 18%, transparent); }
 .check { display: flex; align-items: center; gap: ${sp(3)}; min-height: 40px; cursor: pointer; }
 .footer { text-align: center; font-size: ${fs("s")}; margin-top: ${sp(6)}; }
 dialog { width: min(var(--ha-dialog-width-sm, 320px), calc(100vw - 32px)); padding: ${sp(6)} ${sp(6)} ${sp(4)}; border: none;

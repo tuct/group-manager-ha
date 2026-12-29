@@ -3,22 +3,17 @@
 from __future__ import annotations
 
 import copy
-from pathlib import Path
 from typing import Any
-from unittest.mock import patch
 
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
-import yaml
 
-from custom_components.group_manager.helpers_flow import async_create
 from custom_components.group_manager.model import make_member
 from custom_components.group_manager.suggestions import Resolver
-from custom_components.group_manager.use_group import use_group
+from custom_components.group_manager.use_group import controls, use_group
 from homeassistant.core import HomeAssistant
-from homeassistant.setup import async_setup_component
 
-from .conftest import add_device, add_entity, setup_group_manager
+from .conftest import add_device, add_entity
 
 RESOLVER = Resolver(entity=lambda e: {"reg_a": "light.a"}.get(e, e), device=lambda _d: [])
 GROUP = "light.outdoor"
@@ -147,70 +142,63 @@ def test_replaced(actions: Any, expected: Any, notes: list[str]) -> None:
 )
 def test_not_replaced(actions: Any) -> None:
     """What is not certain stays."""
-    used = use_group({"actions": actions}, GROUP, {"light.a", "light.b"}, RESOLVER, {"light.room"})
+    used = use_group(
+        {"actions": actions}, GROUP, {"light.a", "light.b"}, RESOLVER, around={"light.room"}
+    )
     assert used.config == {"actions": actions}
     assert (used.places, used.actions) == (0, 0)
 
 
-async def test_command(
-    hass: HomeAssistant, hass_ws_client, group_setup: None, tmp_path: Path
-) -> None:
-    """The outdoor lights of the owner: what the panel gets for their group."""
-    hass.config.config_dir = str(tmp_path)
-    for entity_id in ("light.a", "light.b"):
-        add_entity(hass, "demo", entity_id)
-    base = {"triggers": [{"trigger": "event", "event_type": "x"}]}
-    saved = [
-        {"id": "1", "alias": "Auto on", **base, "actions": [on("light.a", brightness_pct=45), B]},
-        {
-            "id": "2",
-            "alias": "Auto off",
-            **base,
-            "actions": [act("light.turn_off", "light.a", "light.b")],
-        },
-        {"id": "3", "alias": "Apart", **base, "actions": [A, {"action": "script.x"}, B]},
-        {"id": "4", "alias": "Only one", **base, "actions": [A]},
+@pytest.mark.parametrize(
+    ("actions", "expected", "extra"),
+    [
+        pytest.param([A], [ALL], {"light.b"}, id="one light"),
+        pytest.param([A, DELAY, A], [ALL, DELAY, ALL], {"light.b"}, id="two times"),
+        pytest.param(
+            [A, DELAY, act("light.turn_off", "light.a")],
+            [ALL, DELAY, act("light.turn_off", GROUP)],
+            {"light.b"},
+            id="on and off again",
+        ),
+        pytest.param([A, act("light.turn_off", "light.b")], None, set(), id="one on, one off"),
+        pytest.param([A, B, act("light.turn_off", "light.a")], None, set(), id="all but one"),
+        pytest.param([A, C], [ALL, C], {"light.b"}, id="another light stays"),
+    ],
+)
+def test_some(actions: Any, expected: Any, extra: set[str]) -> None:
+    """Actions for a part of the members, only if the user selects this."""
+    members = {"light.a", "light.b"}
+    used = use_group({"actions": actions}, GROUP, members, RESOLVER, modes=("some",))
+    expected = [
+        {**s, "target": {"entity_id": GROUP}} if s.get("target") == {"entity_id": [GROUP]} else s
+        for s in expected or actions
     ]
-    in_yaml = {"id": "5", "alias": "In YAML", **base, "actions": [A, B]}
-    (tmp_path / "automations.yaml").write_text(yaml.safe_dump(saved), encoding="utf-8")
-    with patch("homeassistant.components.blueprint.models.DomainBlueprints", autospec=True):
-        config = {"automation": [*saved, in_yaml]}
-        assert await async_setup_component(hass, "automation", config)
-    entry_id = await async_create(
-        hass, domain="light", name="Outdoor", entities=["light.a", "light.b"]
-    )
-    await hass.async_block_till_done()
-    entry = await setup_group_manager(hass)
-    [suggestion] = entry.runtime_data.snapshot()["suggestions"]
-    assert suggestion["existing"] == f"helper:{entry_id}"
-    assert {u["name"]: u["brightness"] for u in suggestion["uses"]} == {
-        "Apart": None,
-        "Auto off": None,
-        "Auto on": "45%",
-        "In YAML": None,
-    }
-    client = await hass_ws_client(hass)
-    await client.send_json_auto_id({"type": "group_manager/use_group", "group": "helper:x"})
-    assert (await client.receive_json())["error"]["code"] == "not_found"
-    await client.send_json_auto_id(
-        {"type": "group_manager/use_group", "group": f"helper:{entry_id}"}
-    )
-    answer = await client.receive_json()
-    assert answer["success"], answer
-    items = {i["name"]: i for i in answer["result"]["items"]}
-    assert {n: (i["change"], i["notes"], i["actions"]) for n, i in items.items()} == {
-        "Apart": (False, ["apart"], 0),
-        "Auto off": (True, [], 1),
-        "Auto on": (True, ["brightness"], 2),
-        "In YAML": (False, ["yaml"], 0),
-    }
-    assert items["Auto on"]["before"] == saved[0]
-    assert items["Auto on"]["after"] == {
-        **saved[0],
-        "actions": [{**ALL, "data": {"brightness_pct": 45}}],
-    }
-    assert items["In YAML"]["url"] is None
-    assert items["Auto on"]["brightness"] == "45%"
+    assert used.config == {"actions": expected}
+    assert used.extra == extra
+
+
+def test_group_of_one() -> None:
+    """A group of one light: nothing else follows, so it is a use of all members."""
+    assert use_group({"actions": [A]}, GROUP, {"light.a"}, RESOLVER).config == {"actions": [ALL]}
+
+
+@pytest.mark.parametrize(
+    ("actions", "expected"),
+    [
+        ([A], True),
+        ([device("reg_a")], True),
+        ([{"action": "script.x", "data": {"lamp": "light.a"}}], True),
+        ([on("{{ 'light.a' if x else 'light.z' }}")], True),
+        ([on("light.a_2")], False),
+        ([{"condition": "state", "entity_id": "light.a", "state": "on"}], False),
+        ([{"if": [{"condition": "x", "entity_id": "light.a"}], "then": [C]}], False),
+        ([{"action": "notify.x", "data": {"message": "{{ states('light.a') }}"}}], False),
+        ([{**A, "enabled": False}], False),
+    ],
+)
+def test_controls(actions: Any, expected: bool) -> None:
+    """What names a light to control it, and not to ask for its state."""
+    assert controls(actions, {"light.a"}, RESOLVER) is expected
 
 
 async def test_protocol_of_a_switch_shown_as_a_light(hass: HomeAssistant) -> None:

@@ -25,7 +25,6 @@ from homeassistant.helpers import config_validation as cv
 from . import helpers_flow
 from .const import DOMAIN, GROUP_DOMAINS
 from .controls import ReadError, ZhaReader
-from .use_group import async_use_group
 
 if TYPE_CHECKING:
     from .index import GroupIndex
@@ -41,7 +40,9 @@ def async_register(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_helper_update)
     websocket_api.async_register_command(hass, ws_helper_delete)
     websocket_api.async_register_command(hass, ws_suggestion_dismiss)
-    websocket_api.async_register_command(hass, ws_use_group)
+    websocket_api.async_register_command(hass, ws_use_group_preview)
+    websocket_api.async_register_command(hass, ws_use_group_start)
+    websocket_api.async_register_command(hass, ws_use_group_remote)
     websocket_api.async_register_command(hass, ws_show_as_preview)
     websocket_api.async_register_command(hass, ws_show_as_start)
     websocket_api.async_register_command(hass, ws_show_as_finish)
@@ -219,25 +220,71 @@ async def ws_zha_read_bindings(
 @websocket_api.require_admin
 @websocket_api.websocket_command(
     {
-        probatio.Required("type"): "group_manager/use_group",
+        probatio.Required("type"): "group_manager/use_group/preview",
         probatio.Required("group"): str,
+        probatio.Optional("selected"): [str],
     }
 )
 @websocket_api.async_response
-async def ws_use_group(
+async def ws_use_group_preview(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
-    """The automations and scripts with a group in place of its members. It changes nothing."""
+    """Each place that uses the members of a group, and what changes there. Changes nothing."""
+    await _use_group(hass, connection, msg, "preview")
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): "group_manager/use_group/start",
+        probatio.Required("group"): str,
+        probatio.Required("selected"): [str],
+    }
+)
+@websocket_api.async_response
+async def ws_use_group_start(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Remember the places as they are now; the panel saves what comes back."""
+    await _use_group(hass, connection, msg, "start")
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): "group_manager/use_group/remote",
+        probatio.Required("group"): str,
+        probatio.Required("subentry_id"): str,
+        probatio.Optional("back", default=False): bool,
+    }
+)
+@websocket_api.async_response
+async def ws_use_group_remote(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Change the binding of a BILRESA remote to what the start gave, or back."""
+    await _use_group(hass, connection, msg, "remote")
+
+
+async def _use_group(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any], step: str
+) -> None:
     if (index := _index(hass)) is None:
         connection.send_error(msg["id"], ERR_NOT_LOADED, "Group Manager is not set up")
         return
-    group = next((g for g in index.groups()[0] if g.id == msg["group"]), None)
+    usage, result = index.group_usage, None
     try:
-        items = await async_use_group(hass, group)
+        if step == "preview":
+            result = await usage.async_preview(msg["group"], msg.get("selected"))
+        elif step == "start":
+            result = await usage.async_start(msg["group"], msg["selected"])
+        else:
+            await usage.async_remote(msg["group"], msg["subentry_id"], back=msg["back"])
+            index.async_schedule()
     except helpers_flow.HelperError as err:
         connection.send_error(msg["id"], err.code, str(err))
         return
-    connection.send_result(msg["id"], {"items": items})
+    connection.send_result(msg["id"], result)
 
 
 def _show_as_command(step: str) -> dict[Any, Any]:

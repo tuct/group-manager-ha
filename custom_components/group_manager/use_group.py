@@ -1,12 +1,12 @@
 """Put a group in place of its members in the actions of automations and scripts.
 
-The first part changes a copy of one configuration and saves nothing. It is
-stricter than suggestions.py: it replaces on, off and toggle actions only if
-together they name each member of the group, with nothing between them that can
-have an effect on the members. All else stays, and a note says why.
+This part changes a copy of one configuration and saves nothing; group_usage.py
+does the rest. It is stricter than suggestions.py. It has two modes:
 
-The panel shows the result to the user, and then saves it through the editor of
-Home Assistant.
+* ALL replaces on, off and toggle actions that together name each member of the
+  group, with nothing between them that can have an effect on the members.
+* SOME also replaces the ones that name only a part of the members. The other
+  members then follow too, so only the user can select this.
 """
 
 from __future__ import annotations
@@ -14,34 +14,17 @@ from __future__ import annotations
 from collections.abc import Collection
 from dataclasses import dataclass, field
 import json
-import logging
+import re
 from typing import Any
 
-from homeassistant.core import HomeAssistant, callback
-
 from .const import GROUP_DOMAINS
-from .helpers_flow import ERR_INVALID, ERR_NOT_FOUND, HelperError
-from .model import Group, entity_name
-from .sources import WARNING_OTHER_MEMBERS
-from .suggestions import (
-    Resolver,
-    actions_of,
-    as_list,
-    loaded_configurations,
-    make_resolver,
-    some_brightness,
-    split_brightness,
-    switched_together,
-)
-from .usages import plain, read_files
+from .suggestions import Resolver, as_list, split_brightness
 
-_LOGGER = logging.getLogger(__name__)
+ALL = "all"
+SOME = "some"
 
 NOTE_BRIGHTNESS = "brightness"  # some lights had no brightness, and get the one of the others
 NOTE_TOGGLE = "toggle"  # a group toggles all members to the same state
-NOTE_APART = "apart"  # not replaced: something is between the actions, or they differ
-NOTE_BLUEPRINT = "blueprint"  # not replaced: the blueprint has the actions
-NOTE_YAML = "yaml"  # not replaced: the editor of Home Assistant cannot save it
 
 _VERBS = frozenset({"turn_on", "turn_off", "toggle"})
 _COMMON_KEYS = frozenset({"alias", "enabled", "continue_on_error", "metadata", "note"})
@@ -50,6 +33,8 @@ _ACTION_KEYS = _COMMON_KEYS | {"action", "service", "target", "data", "entity_id
 _DEVICE_DATA = frozenset({"brightness_pct", "flash"})
 _DEVICE_KEYS = _COMMON_KEYS | _DEVICE_DATA | {"type", "device_id", "domain", "entity_id"}
 # actions that have no effect on a light or switch
+# what only asks for a state: an entity in here is not controlled
+_QUESTIONS = frozenset({"if", "conditions", "while", "until", "wait_template", "wait_for_trigger"})
 _NO_EFFECT = frozenset({"notify", "persistent_notification", "logbook", "system_log", "tts"})
 
 
@@ -61,6 +46,8 @@ class Used:
     notes: set[str] = field(default_factory=set)
     actions: int = 0  # how many actions the group replaces
     places: int = 0  # by how many actions for the group
+    levels: set[str] = field(default_factory=set)  # the brightness, for NOTE_BRIGHTNESS
+    extra: set[str] = field(default_factory=set)  # the members that then follow too
 
 
 @dataclass(slots=True)
@@ -81,32 +68,72 @@ def use_group(
     group: str,
     members: Collection[str],
     resolver: Resolver,
+    *,
     around: Collection[str] = (),
+    modes: Collection[str] = (ALL,),
 ) -> Used:
     """The configuration with the group. The one given does not change.
 
     around: other groups that contain a member.
     """
-    worker = _Worker(group, frozenset(members), resolver, frozenset(around) | {group})
-    new = dict(config)
-    for key in ("actions", "action", "sequence"):  # as in actions_of
-        if key in config:
-            new[key] = worker.steps(config[key])
-            break
-    return Used(new, worker.notes, worker.actions, worker.places)
+    key = next((k for k in ("actions", "action", "sequence") if k in config), None)
+    if key is None:
+        return Used(config)
+    all_around = frozenset(around) | {group}
+    if SOME in modes:
+        look = _Worker(group, frozenset(members), resolver, all_around, frozenset())
+        look.steps(config[key])
+        if not look.consistent():
+            modes = set(modes) - {SOME}
+    worker = _Worker(group, frozenset(members), resolver, all_around, frozenset(modes))
+    worker.used.config = {**config, key: worker.steps(config[key])}
+    return worker.used
+
+
+def controls(actions: Any, members: Collection[str], resolver: Resolver) -> bool:
+    """An action names one of these entities, in any way; conditions and messages do not count."""
+    ids = "|".join(re.escape(m) for m in sorted(members, key=len, reverse=True))
+    in_text = re.compile(rf"(?:(?<=\bstates\.)|(?<![\w.]))(?:{ids})(?!\w)")
+
+    def named(value: Any) -> bool:
+        if isinstance(value, dict):
+            if value.get("enabled", True) is False or "condition" in value or _harmless(value):
+                return False
+            return any(named(v) for k, v in value.items() if k not in _QUESTIONS)
+        if isinstance(value, (list, tuple)):
+            return any(named(v) for v in value)
+        return isinstance(value, str) and (
+            in_text.search(value) is not None or resolver.entity(value) in members
+        )
+
+    return named(actions)
 
 
 class _Worker:
     def __init__(
-        self, group: str, members: frozenset[str], resolver: Resolver, around: frozenset[str]
+        self,
+        group: str,
+        members: frozenset[str],
+        resolver: Resolver,
+        around: frozenset[str],
+        modes: frozenset[str],
     ) -> None:
         self.group = group
         self.members = members
         self.resolver = resolver
         self.around = around
-        self.notes: set[str] = set()
-        self.actions = 0
-        self.places = 0
+        self.modes = modes
+        self.used = Used(None)
+        # what each run does, and with which members
+        self.runs: set[tuple[str, str | None, frozenset[str]]] = set()
+
+    def consistent(self) -> bool:
+        """Different commands go to the same members.
+
+        If not, as in "the tree on, the door off", a group would do the one and then the other.
+        """
+        commands = {(key, level) for key, level, _ in self.runs}
+        return len(commands) < 2 or len({members for *_, members in self.runs}) == 1
 
     def steps(self, value: Any) -> Any:
         """A sequence, or the branches of a parallel step."""
@@ -196,22 +223,29 @@ class _Worker:
         return _Command(index, step, verb, data, level, key, entities)
 
     def _end(self, run: list[_Command], new: list[list[Any]]) -> None:
-        """The run is complete: one action for the group, if all members are in it."""
+        """The run is complete: one action for the group, if the mode allows it."""
         commands = list(run)
         run.clear()
-        if not self.members <= {e for c in commands for e in c.entities.values()}:
+        if not commands:
+            return
+        named = self.members & {e for c in commands for e in c.entities.values()}
+        level = next((c.level for c in commands if c.level), None)
+        self.runs.add((commands[0].key, level, named))
+        if (ALL if named == self.members else SOME) not in self.modes:
             return
         for command in commands:
             new[command.index] = self._others(command)
         first = commands[0]
         new[first.index].append(self._for_group(commands))
-        self.actions += len(commands)
-        self.places += 1
+        self.used.actions += len(commands)
+        self.used.places += 1
+        self.used.extra |= self.members - named
         bright = {e for c in commands if c.level for e in c.entities.values()}
         if bright and self.members - bright:
-            self.notes.add(NOTE_BRIGHTNESS)
+            self.used.notes.add(NOTE_BRIGHTNESS)
+            self.used.levels.add(level or "")
         if first.verb == "toggle":
-            self.notes.add(NOTE_TOGGLE)
+            self.used.notes.add(NOTE_TOGGLE)
 
     def _others(self, command: _Command) -> list[Any]:
         """The action for the entities that are not in the group."""
@@ -249,81 +283,3 @@ def _harmless(step: Any) -> bool:
     """An action that has no effect on lights and switches, and takes no time."""
     name = (step.get("action") or step.get("service")) if isinstance(step, dict) else None
     return isinstance(name, str) and name.partition(".")[0] in _NO_EFFECT
-
-
-# ---- Home Assistant ----
-
-
-async def async_use_group(hass: HomeAssistant, group: Group | None) -> list[dict[str, Any]]:
-    """The automations and scripts that switch the members of a group together."""
-    if group is None or group.entity_id is None:
-        raise HelperError(ERR_NOT_FOUND, "This group does not exist any more")
-    members = frozenset(m.entity_id for m in group.members)
-    if len(members) < 2 or WARNING_OTHER_MEMBERS in group.warnings:
-        raise HelperError(ERR_INVALID, f"{group.name} cannot replace its members")
-    files = await hass.async_add_executor_job(read_files, hass)
-    resolver = make_resolver(hass)
-    around = _around(hass, members)
-    items = []
-    for entity_id, config, url in loaded_configurations(hass):
-        domain = entity_id.split(".", 1)[0]
-        key = url.rsplit("/", 1)[1] if url else ""
-        saved = files.get(domain, {}).get(key)
-        try:
-            if not _together(saved or config, members, resolver) and not _together(
-                config, members, resolver
-            ):
-                continue
-            item = {
-                "kind": domain,
-                "key": key or entity_id,
-                "name": entity_name(hass, entity_id),
-                "url": url if saved is not None else None,
-            }
-            if "use_blueprint" in (saved or config):
-                used = Used(saved, {NOTE_BLUEPRINT})
-            elif saved is None:
-                used = Used(None, {NOTE_YAML})
-            else:
-                used = use_group(saved, group.entity_id, members, resolver, around)
-                if _together(used.config, members, resolver):
-                    used.notes.add(NOTE_APART)
-        except Exception:
-            _LOGGER.exception("Could not read the actions of %s", entity_id)
-            continue
-        change = used.places > 0
-        items.append(
-            {
-                **item,
-                "change": change,
-                "notes": sorted(used.notes),
-                "brightness": some_brightness(
-                    switched_together(actions_of(saved or config), resolver), members
-                ),
-                "actions": used.actions,
-                "places": used.places,
-                "before": plain(saved) if change else None,
-                "after": plain(used.config) if change else None,
-            }
-        )
-    return sorted(items, key=lambda i: (i["kind"], i["name"].casefold(), i["key"]))
-
-
-def _together(config: dict[str, Any], members: frozenset[str], resolver: Resolver) -> bool:
-    return any(members <= found for found in switched_together(actions_of(config), resolver))
-
-
-@callback
-def _around(hass: HomeAssistant, members: frozenset[str]) -> set[str]:
-    """The groups that contain one of these entities, also through other groups."""
-    groups = {
-        s.entity_id: {str(i) for i in inside}
-        for s in hass.states.async_all()
-        if isinstance(inside := s.attributes.get("entity_id"), (list, tuple))
-    }
-    found: set[str] = set()
-    todo = set(members)
-    while todo:
-        todo = {g for g, inside in groups.items() if inside & todo} - found
-        found |= todo
-    return found - members

@@ -33,6 +33,7 @@ from homeassistant.helpers.storage import Store
 
 from .const import DOMAIN, GROUP_DOMAINS, REFRESH_DELAY
 from .controls import Reader
+from .group_usage import GroupUsage
 from .model import Control, Group
 from .networks import matter_networks
 from .screens import KIND_TESSERA, Screen, ScreenReader
@@ -69,6 +70,12 @@ class GroupIndex:
         self.readers = readers
         self.screen_readers = screen_readers
         self.show_as = ShowAs(hass, self._tessera_screens)
+        self.group_usage = GroupUsage(
+            hass,
+            groups=lambda: self.groups()[0],
+            controls=lambda: self.controls()[0],
+            screens=self._tessera_screens,
+        )
         self._dismissed: set[str] = set()
         self._store: Store[dict[str, list[str]]] = Store(
             hass, _STORAGE_VERSION, f"{DOMAIN}.dismissed"
@@ -94,6 +101,20 @@ class GroupIndex:
         return groups, errors
 
     @callback
+    def controls(self) -> tuple[list[Control], list[dict[str, str]]]:
+        """What controls the groups and lights, and the readers that failed."""
+        controls: list[Control] = []
+        errors: list[dict[str, str]] = []
+        for reader in self.readers:
+            try:
+                controls += reader.controls(self.hass)
+            except Exception as err:
+                _LOGGER.exception("Could not read what controls the lights: %s", reader.name)
+                errors.append({"source": reader.name, "error": str(err) or type(err).__name__})
+        controls.sort(key=lambda c: (c.name.casefold(), c.id))
+        return controls, errors
+
+    @callback
     def snapshot(self) -> dict[str, Any]:
         """All groups, the groups to suggest, what controls them, and what failed."""
         groups, errors = self.groups()
@@ -103,14 +124,8 @@ class GroupIndex:
         except Exception as err:
             _LOGGER.exception("Could not look for groups to suggest")
             errors.append({"source": "suggestions", "error": str(err) or type(err).__name__})
-        controls: list[Control] = []
-        for reader in self.readers:
-            try:
-                controls += reader.controls(self.hass)
-            except Exception as err:
-                _LOGGER.exception("Could not read what controls the lights: %s", reader.name)
-                errors.append({"source": reader.name, "error": str(err) or type(err).__name__})
-        controls.sort(key=lambda c: (c.name.casefold(), c.id))
+        controls, failed = self.controls()
+        errors += failed
         screens: list[Screen] = []
         for screen_reader in self.screen_readers:
             try:
@@ -168,6 +183,7 @@ class GroupIndex:
             if load := getattr(reader, "async_load", None):
                 await load()
         await self.show_as.async_load()
+        await self.group_usage.async_load()
         self._dismissed = set((await self._store.async_load() or {}).get("ids", []))
 
     async def async_dismiss(self, suggestion_id: str, dismissed: bool) -> None:

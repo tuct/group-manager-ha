@@ -21,7 +21,8 @@ The first version.
 - A suggestion tells you if the same automations also control lights or switches that the group cannot contain.
 - **Can be lights**: Group Manager can show a switch as a light and use the light in automations, scripts, scenes, dashboards and IKEA BILRESA bindings. It can convert a full switch group, and it can go back.
 - One suggestion in place of two when only some of the lights have a brightness.
-- **Review changes**: Group Manager can use a group in the automations and scripts that switch its members separately. The preview opens after you create the group.
+- After you create a group, a preview shows each place that uses its lights: automations, scripts, dashboard cards and IKEA BILRESA remotes. You select where the group is used, and you can change each place back later.
+- **Show changes** shows the lines before and after a change.
 - A switch that is shown as a light has its own icon, and the connection of the switch.
 
 Tested with the automatic tests on Home Assistant 2026.10.4. Every module also imports on Home Assistant 2026.12.3. It runs on one real installation, with deCONZ and Matter. ZHA and Zigbee2MQTT are tested with simulated data only.

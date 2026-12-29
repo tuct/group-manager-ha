@@ -46,10 +46,12 @@ The structure is copied from `room-climate-ha`: a plain web component with no bu
 | `screens.py` | The dashboards and Tessera screens that a light or group is on. Dashboards: `hass.data["lovelace"]`, event `lovelace_updated`. Tessera: only the app knows the tiles; the reader asks the Supervisor for an ingress session, for the administrator who opened the page (the Supervisor refuses a session with no user, so nothing is read at startup), and reads `api/inventory?light=1`. That request is internal to Tessera and can change. The answer has keys: keep only names and entity ids, never log it |
 | `replace.py` | Replaces entities in one configuration (pure). What is not certain stays, with a `NOTE_` word. A mixed on/off/toggle action becomes `homeassistant.*`; never with an area target, because that reaches everything in the area |
 | `usages.py` | Finds each place that uses entities, with the configuration before and after. Reads the files of the core editor (`automations.yaml` and others), the loaded automations, scripts and scenes, dashboards, BILRESA subentries, groups, other config entries and Tessera screens |
-| `use_group.py` | Puts a group in place of its members in automations and scripts: `use_group()` is pure, `async_use_group()` reads the files of the core editor. It is stricter than `suggestions.py`: the actions must name all members, with nothing between them that can have an effect. The panel saves the result, and keeps the configurations from before for **Undo** only while it is open |
+| `use_group.py` | Puts a group in place of its members in the actions of one configuration (pure). Mode `all`: actions that name all members together. Mode `some`: also a part of the members, if the user selects it. Stricter than `suggestions.py` |
+| `cards.py` | The same for a dashboard, card by card (pure). A card id is its path (`views/0/cards/3`) |
+| `group_usage.py` | `GroupUsage`: each place that uses the members, its choices, and the configuration before and after for a selection. The store `group_manager.group_usage` has what each place was before, for **Change back** |
 | `show_as.py` | A switch to a light through core's `switch_as_x` flow, whole switch groups, and the way back. Records with the configurations from before are in the store `group_manager.show_as`. The panel saves through `config/<domain>/config/<id>` and `lovelace/config/save`, so core validates, locks and reloads |
 | `networks.py` | The network of each Matter device (Thread, Wi-Fi, Ethernet), from the feature map of the Network Commissioning cluster (attribute `0/49/65532`). In the snapshot as `networks` |
-| `websocket.py` | `group_manager/groups` (a subscription: the full snapshot now and after each change); `group_manager/helper/create`, `update` and `delete`; `group_manager/suggestion/dismiss`; `group_manager/use_group` (read only); `group_manager/show_as/preview`, `start`, `finish` and `remote`; `group_manager/zha/read_bindings` |
+| `websocket.py` | `group_manager/groups` (a subscription: the full snapshot now and after each change); `group_manager/helper/create`, `update` and `delete`; `group_manager/suggestion/dismiss`; `group_manager/use_group/preview`, `start` and `remote`; `group_manager/show_as/preview`, `start`, `finish` and `remote`; `group_manager/zha/read_bindings` |
 | `config_flow.py` | One entry. The option is the Zigbee2MQTT base topic (default `zigbee2mqtt`) |
 | `panel.py` | Copied from room-climate-ha without the dashboard cards. URL `/group-manager`, static `/group_manager_static`, version and hash cache key, 60 s grace on reload |
 | `frontend/group-manager-panel.js` | The panel: the start page, one page for each item, the form, the dialogs. `_map` makes the items and the connections, `_path` finds what is connected to an item, `linePaths` makes the lines from the positions of the cards. Each step is an entry in the browser history (`_go`, `_popped`), so the back button of the mouse works. Back in the toolbar goes back `steps` entries. A remote is unavailable when all entities of its device are (`_isUnavailable`). `_walk` counts commands through nested groups, `_talks` finds the Zigbee network of an entity from `hass.entities` and `hass.devices`, `_advise` makes the hints. Toasts go through the `hass-notification` event |
@@ -68,8 +70,8 @@ The structure is copied from `room-climate-ha`: a plain web component with no bu
 
 | What | Command | Result on 2026-12-29 |
 |---|---|---|
-| Backend | `pytest -q -p no:cacheprovider` | 206 passed, HA 2026.10.4 |
-| Panel | `node --test tests/frontend_panel.mjs` | 75 passed |
+| Backend | `pytest -q -p no:cacheprovider` | 235 passed, HA 2026.10.4 |
+| Panel | `node --test tests/frontend_panel.mjs` | 80 passed |
 | Lint | `ruff check .` and `ruff format --check .` | clean |
 
 **On Windows:** HA does not support Windows. Use a Python 3.14.8 venv from uv and a POSIX shim on `PYTHONPATH`. The memory note `ha-tests-on-windows` has the details. The session's copies (`gm-venv`, `gm-shim` in the scratchpad) can be gone; build them again:
@@ -129,7 +131,7 @@ In this order:
 
 ## Rules from the owner
 
-- Group Manager links to automations. It changes them only to show a switch as a light, or back, after the user confirms the list (owner's decision on 2026-12-29).
+- Group Manager links to automations. It changes them only after a preview that the user confirms: to show a switch as a light, or back, and to put a group in place of its members (owner's decision on 2026-12-29). For a group, the user selects each place. Only the automations that already control all members are selected from the start.
 - Follow https://contributors.home-assistant.io/design/ for all UI work.
 - Write READMEs and user docs in ASD-STE100 (Simplified Technical English).
 - Do not commit secrets, tokens or photo EXIF data.

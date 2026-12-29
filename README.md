@@ -168,19 +168,9 @@ Some automations and scripts switch two or more lights or switches together. Gro
 2. Select **Open details** on a suggestion. The page shows the members and the automations that use them.
 3. Select **Create group**. The form contains the members, and a name if Group Manager finds one.
 4. Select **Create**.
-5. A preview opens. It shows each automation and script that can use the group. Nothing changes there yet.
-6. Read the list **Change these yourself**. Group Manager does not change these automations.
-7. Select **Use group**, and confirm.
+5. A preview opens. It shows each place that uses the lights. Select the places that use the group. Refer to [Select where a group is used](#select-where-a-group-is-used).
 
-If you do not want to change the automations now, select **Not now**. To open the preview again, select **Review changes** on the page of the group.
-
-The preview also opens for a group that you create yourself, if automations switch all its members together.
-
-One action for the group then replaces the separate actions. To go back, select **Undo**. The suggestion stays on the page until no automation switches the members separately.
-
-If a group with the same members exists, the suggestion shows that group. Select **Review changes** to use it.
-
-Group Manager changes an automation only if its actions control all members of the group, with no other action between them. A notification or an action for a different light can be between them. It does not change automations from blueprints or YAML files. Home Assistant removes comments from its YAML files when it saves a change.
+If a group with the same members exists, the suggestion shows that group. Select **Show preview** to use it.
 
 To hide a suggestion, select **Dismiss** on its page. To see it again, select **Show dismissed suggestions** below the groups.
 
@@ -199,6 +189,31 @@ Group Manager ignores these actions:
 - Actions for an area, a floor or a label.
 - Scenes.
 
+### Select where a group is used
+
+After you create a group, a preview opens if its lights are used in other places. To open the preview later, select **Change where it is used** on the page of the group.
+
+1. Read the list. Nothing changes yet.
+2. Select each place that uses the group. What you do not select stays as it is.
+3. Select **Show changes** to see the lines before and after the change.
+4. Select **Use group**, and confirm.
+
+You can select these places:
+
+- Automations and scripts. The ones that already control all lights of the group are selected.
+- Cards on dashboards that are not in YAML. If a view then has two such cards for the group, only one stays.
+- Bindings of the IKEA BILRESA integration.
+
+If a place controls only some of the lights, it then controls all lights of the group. The preview names the other lights.
+
+Change the places below **Change these yourself** yourself. Examples are blueprints, YAML files, Tessera screens, and remotes in deCONZ, Zigbee2MQTT and ZHA. Automations are also there if their actions are different or have another action between them.
+
+Scenes, triggers and conditions stay as they are, because they are about one light.
+
+To go back immediately, select **Undo**. To go back later, open the preview and select **Change back** on a place. This is not possible if you changed the place in the meantime.
+
+Home Assistant removes comments from its YAML files when it saves a change.
+
 ### Show a switch as a light
 
 A lamp on a smart plug is a switch in Home Assistant. A light group cannot contain a switch. Home Assistant can show the switch as a light. It then makes a new light entity and hides the switch.
@@ -206,7 +221,7 @@ A lamp on a smart plug is a switch in Home Assistant. A light group cannot conta
 Group Manager does this for you. It also uses the new light in the places that use the switch.
 
 1. Go to **Can be lights** below the lights and switches. Switches that are used together with lights are first.
-2. Select **Show as light** on a switch. A page opens and shows each place that uses the switch. Nothing changes yet.
+2. Select **Show as light** on a switch. A page opens and shows each place that uses the switch. Nothing changes yet. Select **Show changes** to see the lines before and after the change.
 3. If the switch is in a switch group, select if you want to convert the group. A light group with the same name then replaces it.
 4. Read the list **Change these yourself**. These places continue to use the hidden switch, which continues to work.
 5. Read the list **Will not control it any more**. These actions are for all switches in an area, a floor, a label or a device. They do not include the light.

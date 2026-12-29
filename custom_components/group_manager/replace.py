@@ -211,6 +211,8 @@ class _Worker:
             return part
         if _is_template(name):
             return self._keep(part, NOTE_DYNAMIC)
+        if domain == self.entities.old_domain == self.entities.new_domain:
+            return self._plain(part)  # a group takes each action of its members
         if domain != self.entities.old_domain:
             # an integration or a script can need the old entity
             return self._plain(part) if domain in _NEUTRAL_DOMAINS else self._other(part)
