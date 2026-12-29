@@ -173,7 +173,8 @@ test("connections: Matter with its network, other integrations with their own na
   p._data.networks = { "light.desk": "wifi" };
   assert.deepEqual(["light.desk", "light.shelf", "light.z1", "light.a"].map((id) => p._connectionOf(p._connection(id)).label), ["Matter over Wi-Fi", "Matter", "Zigbee", "Zigbee"]);
   p._hass.localize = (key) => (key === "component.shelly.title" ? "Shelly" : "");
-  assert.deepEqual(["shelly", "xyz"].map((c) => p._connectionOf(c)), [{ label: "Shelly", icons: ["puzzle"] }, { label: "xyz", icons: ["puzzle"] }]);
+  assert.deepEqual(["shelly", "xyz"].map((c) => p._connectionOf(c)), [{ label: "Shelly", shape: "puzzle" }, { label: "xyz", shape: "puzzle" }]);
+  assert.deepEqual(["matter_thread", "matter_wifi", "matter"].map((c) => p._connectionOf(c).shape), ["thread", "matter", "matter"]);
 });
 test("the detail: members with state and protocol; edit and delete only for helpers", () => {
   const p = panel(undefined, { "light.a": ["on", { friendly_name: "Left" }], "light.b": ["off"] });

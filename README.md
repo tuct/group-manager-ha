@@ -53,7 +53,7 @@ The start page has one block for each area. The blocks are below each other. Are
 - **Groups**: each group, with its kind, the number of its lights and the number of its controls.
 - **Lights and switches**: each light and switch. The page of the item shows its groups and its controls.
 
-Icons at the left show how an item is connected, for example with Zigbee, or with Matter over Thread. For lights and switches, they are adjacent to the icon of the item. Remotes and groups show them in place of an icon. Point to an icon to see its name.
+Icons at the left show how an item is connected, for example with Zigbee, or with Matter over Thread. For lights and switches, they are adjacent to the icon of the item. Remotes and groups show them in place of an icon. Matter over Thread has the Thread icon. Matter over Wi-Fi or Ethernet has the Matter icon. Point to an icon to see its name.
 
 The cards of remotes, automations, lights and switches show only the name, the icons and the hints. Lines connect the items, also between areas. For example, a remote in the kitchen can also control lights in the living room.
 

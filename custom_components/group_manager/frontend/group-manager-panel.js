@@ -37,8 +37,6 @@ const ICONS = {
   zigbee: "M4.06,6.15C3.97,6.17 3.88,6.22 3.8,6.28C2.66,7.9 2,9.87 2,12A10,10 0 0,0 12,22C15,22 17.68,20.68 19.5,18.6L17,18.85C14.25,19.15 11.45,19.19 8.66,18.96C7.95,18.94 7.24,18.76 6.59,18.45C5.73,18.06 5.15,17.23 5.07,16.29C5.06,16.13 5.12,16 5.23,15.87L7.42,13.6L15.03,5.7V5.6H10.84C8.57,5.64 6.31,5.82 4.06,6.15M20.17,17.5C20.26,17.47 20.35,17.44 20.43,17.39C21.42,15.83 22,14 22,12A10,10 0 0,0 12,2C9.22,2 6.7,3.13 4.89,4.97H5.17C8.28,4.57 11.43,4.47 14.56,4.65C15.5,4.64 16.45,4.82 17.33,5.17C18.25,5.53 18.89,6.38 19,7.37C19,7.53 18.93,7.7 18.82,7.82L9.71,17.19L9,17.95V18.06H13.14C15.5,18 17.84,17.81 20.17,17.5Z",
   matter: "M8.925 9.888Q7.5 9.275 6.4 8.2l1.8-1.075q.6.5 1.3.825t1.5.45V3.1l1-.6l1 .6v5.3q.8-.125 1.5-.45t1.3-.825L17.6 8.2q-1.1 1.075-2.525 1.688T12 10.5t-3.075-.612m1.85 9.987l-1.85-.975q.05-.225.063-.45T9 18q0-.575-.1-1.137T8.6 15.8l-4.575 2.75L3 18v-1.175L7.55 14.1q-.5-.575-1.15-1.025T5 12.35v-2.1q2.6.675 4.3 2.813T11 18q0 .5-.05.963t-.175.912m2.45 0q-.125-.45-.175-.913T13 18q0-2.8 1.7-4.937T19 10.25v2.1q-.75.275-1.4.725T16.45 14.1L21 16.825V18l-1.025.55L15.4 15.8q-.2.5-.3 1.063T15 18q0 .225.013.45t.062.45z",
   thread: "m 17.126982,8.0730792 c 0,-0.7297242 -0.593746,-1.32357 -1.323637,-1.32357 -0.729454,0 -1.323199,0.5938458 -1.323199,1.32357 v 1.3234242 l 1.323199,1.458e-4 c 0.729891,0 1.323637,-0.5937006 1.323637,-1.32357 z M 11.999709,0 C 5.3829818,0 0,5.3838955 0,12.001455 0,18.574352 5.3105455,23.927406 11.865164,24 V 12.012075 l -3.9275642,-2.91e-4 c -1.1669814,0 -2.1169453,0.949979 -2.1169453,2.118323 0,1.16718 0.9499639,2.116868 2.1169453,2.116868 v 2.615717 c -2.6093089,0 -4.732218,-2.12327 -4.732218,-4.732585 0,-2.61048 2.1229091,-4.7343308 4.732218,-4.7343308 l 3.9275642,5.82e-4 v -1.323279 c 0,-2.172296 1.766691,-3.9395777 3.938181,-3.9395777 2.171928,0 3.9392,1.7672817 3.9392,3.9395777 0,2.1721498 -1.767272,3.9395768 -3.9392,3.9395768 l -1.323199,-1.45e-4 V 23.744102 C 19.911127,22.597726 24,17.768833 24,12.001455 24,5.3838955 18.616727,0 11.999709,0 Z",
-  wifi: "M12,21L15.6,16.2C14.6,15.45 13.35,15 12,15C10.65,15 9.4,15.45 8.4,16.2L12,21M12,3C7.95,3 4.21,4.34 1.2,6.6L3,9C5.5,7.12 8.62,6 12,6C15.38,6 18.5,7.12 21,9L22.8,6.6C19.79,4.34 16.05,3 12,3M12,9C9.3,9 6.81,9.89 4.8,11.4L6.6,13.8C8.1,12.67 9.97,12 12,12C14.03,12 15.9,12.67 17.4,13.8L19.2,11.4C17.19,9.89 14.7,9 12,9Z",
-  ethernet: "M7,15H9V18H11V15H13V18H15V15H17V18H19V9H15V6H9V9H5V18H7V15M4.38,3H19.63C20.94,3 22,4.06 22,5.38V19.63A2.37,2.37 0 0,1 19.63,22H4.38C3.06,22 2,20.94 2,19.63V5.38C2,4.06 3.06,3 4.38,3Z",
   wled: "M15.332 3.667v3.334H22V3.667Zm0 3.334h-3.331v3.332H8.667v6.668h3.332v-3.334h3.332Zm-6.665 10H2v3.332h6.667Z",
   tasmota: "M12 0L0 12l1.371 1.372L12 2.743l10.629 10.629L24 12 12 0zm0 8.463a7.41 7.41 0 0 0-2.64 14.334v-2.133a5.464 5.464 0 0 1 1.671-10.17V24h1.94V10.494a5.464 5.464 0 0 1 1.669 10.171v2.133A7.41 7.41 0 0 0 12 8.463z",
   esphome: "M11.999.311c-.384 0-.769.146-1.06.437l-9.878 9.88C.478 11.21 0 12.364 0 13.189v9c0 .825.675 1.5 1.5 1.5h5.899V8.755a.6.6 0 0 1 .6-.6h8a.6.6 0 0 1 .6.6v2.4a.6.6 0 0 1-.6.6h-5v1.2h5a.6.6 0 0 1 .6.6v2.4a.6.6 0 0 1-.6.6h-5v1.2h5a.6.6 0 0 1 .6.6v2.4a.6.6 0 0 1-.6.6h-5.6a.6.6 0 1 1 0-1.2h5v-1.2h-5a.6.6 0 0 1-.6-.6v-2.4a.6.6 0 0 1 .6-.6h5v-1.2h-5a.6.6 0 0 1-.6-.6v-2.4a.6.6 0 0 1 .6-.6h5v-1.2H8.6v14.334h13.9c.825 0 1.5-.675 1.5-1.5v-9c0-.825-.478-1.978-1.061-2.561l-9.88-9.88A1.5 1.5 0 0 0 12 .311",
@@ -57,13 +55,13 @@ const SOURCES = {
 const PROTOCOLS = { zigbee: "Zigbee", matter: "Matter", group: "Group", unknown: "Unknown", mqtt: "MQTT", esphome: "ESPHome", hue: "Hue", switch_as_x: "Switch as light" };
 const AS_LIGHT = "Switch as light"; // a light that Home Assistant makes from a switch
 
-// how a device is connected: the name, and its icons
+// how a device is connected: the name, and its icon
 const CONNECTIONS = {
   zigbee: ["Zigbee", "zigbee"],
   matter: ["Matter", "matter"],
-  matter_thread: ["Matter over Thread", "matter", "thread"],
-  matter_wifi: ["Matter over Wi-Fi", "matter", "wifi"],
-  matter_ethernet: ["Matter over Ethernet", "matter", "ethernet"],
+  matter_thread: ["Matter over Thread", "thread"],
+  matter_wifi: ["Matter over Wi-Fi", "matter"],
+  matter_ethernet: ["Matter over Ethernet", "matter"],
   wled: ["WLED", "wled"],
   esphome: ["ESPHome", "esphome"],
   tasmota: ["Tasmota", "tasmota"],
@@ -1248,13 +1246,13 @@ class GroupManagerPanel extends HTMLElement {
 
   _connectionOf(key) {
     const known = CONNECTIONS[key];
-    if (known) return { label: known[0], icons: known.slice(1) };
-    return { label: this._hass?.localize?.(`component.${key}.title`) || PROTOCOLS[key] || key, icons: ["puzzle"] };
+    if (known) return { label: known[0], shape: known[1] };
+    return { label: this._hass?.localize?.(`component.${key}.title`) || PROTOCOLS[key] || key, shape: "puzzle" };
   }
 
   _connectionHtml(key) {
-    const { label, icons } = this._connectionOf(key);
-    return `<span class="conn" role="img" aria-label="${esc(label)}" title="${esc(label)}">${icons.map((i) => icon(ICONS[i])).join("")}</span>`;
+    const { label, shape } = this._connectionOf(key);
+    return `<span class="conn" role="img" aria-label="${esc(label)}" title="${esc(label)}">${icon(ICONS[shape])}</span>`;
   }
 
   // On a card: one icon for all dashboards, one for all Tessera screens. The page of the item names them too.
@@ -1325,7 +1323,7 @@ class GroupManagerPanel extends HTMLElement {
     }
     const shape = `<span class="what${n.gone ? " gone" : ""}" role="img" aria-label="${esc(what)}" title="${esc(what)}">${n.gone ? crossedOut(ICONS[n.icon]) : n.plug ? plugLight() : icon(ICONS[n.icon])}</span>`;
     // groups and remotes: the connection is the icon; the others have it small beside their icon
-    const many = n.connections.length > 1 || (n.connections.length && this._connectionOf(n.connections[0]).icons.length > 1);
+    const many = n.connections.length > 1;
     const mainIcon = !n.connections.length
       ? shape
       : !n.gone && (n.col === "group" || n.remote)
@@ -3279,10 +3277,9 @@ h3.section, h4.section { margin: ${sp(4)} ${sp(1)} ${sp(2)}; font-size: ${fs("m"
 .item.light .hints > span > span { overflow: hidden; text-overflow: ellipsis; }
 /* the icons stand on the line of the text */
 .item.light .hints svg { position: relative; top: -2px; }
-/* the connection: small, at the top right of the icon; the width is for two, so the names are in line */
-.kinds { flex: none; display: flex; align-items: flex-start; width: 48px; height: 24px; }
+/* the connection: small, at the top right of the icon */
+.kinds { flex: none; display: flex; align-items: flex-start; width: 34px; height: 24px; }
 .kinds .conns { flex-wrap: nowrap; gap: 0; max-width: none; margin: -2px 0 0 -4px; }
-.kinds .conn { gap: 0; }
 .item > button:has(.kinds) { gap: ${sp(2)}; }
 .kinds .conn svg { width: 14px; height: 14px; }
 /* a group or a remote: its connections in place of an icon */
@@ -3308,7 +3305,7 @@ h3.section, h4.section { margin: ${sp(4)} ${sp(1)} ${sp(2)}; font-size: ${fs("m"
 .conns { flex: none; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: ${sp(1)} ${sp(2)}; max-width: 76px; }
 .side { flex: none; align-self: stretch; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-end; gap: ${sp(1)}; }
 .screens { flex-wrap: nowrap; gap: ${sp(1)}; }
-.conn { display: inline-flex; gap: 2px; color: var(--secondary-text-color); }
+.conn { display: inline-flex; color: var(--secondary-text-color); }
 .conn svg { width: 20px; height: 20px; }
 .hint { padding: 0 ${sp(1)} ${sp(2)}; font-size: ${fs("s")}; }
 .alert-actions { display: flex; flex-wrap: wrap; gap: ${sp(2)}; }
