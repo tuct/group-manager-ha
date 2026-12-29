@@ -5,7 +5,7 @@ import { test } from "node:test";
 let Panel;
 globalThis.HTMLElement = class {};
 globalThis.customElements = { get: () => null, define: (_name, value) => { Panel = value; } };
-const { linePaths, nearOrder } = await import("../custom_components/group_manager/frontend/group-manager-panel.js");
+const { groupId, linePaths, nearOrder } = await import("../custom_components/group_manager/frontend/group-manager-panel.js");
 
 const PLATFORMS = {
   "light.a": "deconz", "light.b": "deconz", "light.c": "deconz", "light.sofa": "zha", "light.floor": "zha",
@@ -1749,12 +1749,43 @@ test("the lines: what follows is connected to the part that leads, and to its re
   p._data.controls = [DIMMER];
   p._data.links = { [mix.id]: { enabled: true, leaders: ["light.counter"], chosen: false } };
   const map = p._map();
-  const [edge] = p._shownEdges(map).filter((e) => e.link);
-  assert.deepEqual([edge.a, edge.b, edge.direct], [COUNTER.id, "light.desk", false]);
+  // the native group is a part of the hybrid group: one card, with the lines of both
+  assert.deepEqual(map.groups.map((n) => [n.name, n.count]), [["Mix", 1]]);
+  assert.deepEqual(map.edges.find((e) => e.b === "light.a"), { a: mix.id, b: "light.a", dev: true });
+  assert.deepEqual(map.edges.find((e) => e.b === "light.desk"), { a: mix.id, b: "light.desk", dev: false });
+  assert.deepEqual(map.edges.find((e) => e.a === "deconz:1"), { a: "deconz:1", b: mix.id, dev: true });
+  assert.match(p._cardHtml(map.groups[0], null), /With Counter/);
   assert.ok(p._path(map.edges, "deconz:1").near.has("light.desk"));
+  // a light that leads has its own card, so the others follow in a line
+  const pair = helper("Pair", ["light.a", "light.desk"]);
+  const q = panel([pair], { "light.a": ON, "light.desk": ON });
+  q._data.links = { [pair.id]: { enabled: true, leaders: ["light.a"], chosen: true } };
+  const [edge] = q._map().edges.filter((e) => e.link);
+  assert.deepEqual([edge.a, edge.b], ["light.a", "light.desk"]);
   assert.match(linePaths([edge], new Map([[edge.a, { area: 0, col: 1, x: 0, y: 0, w: 9, h: 9 }], [edge.b, { area: 0, col: 2, x: 99, y: 0, w: 9, h: 9 }]]))[0].cls, /link/);
   p._data.links[mix.id].enabled = false;
-  assert.equal(p._shownEdges(p._map()).some((e) => e.link), false);
+  p._indexed = null;
+  assert.deepEqual(p._map().groups.map((n) => n.name).sort(), ["Counter", "Mix"]);
+});
+
+test("the pages of a hybrid group and its native part show one group", () => {
+  const mix = helper("Mix", ["light.counter", "light.desk"]);
+  const p = panel([COUNTER, mix], { "light.a": ON, "light.desk": ON, "light.counter": ON });
+  p._data.controls = [DIMMER];
+  p._data.links = { [mix.id]: { enabled: true, leaders: ["light.counter"], chosen: false } };
+  const html = p._detailHtml(mix.id);
+  assert.match(html, /3 lights in the native part<[\s\S]*One command for all of them, through[\s\S]*>Counter<[\s\S]*1 light that follows<[\s\S]*Controlled by<[\s\S]*Through Counter\. The other lights follow\.[\s\S]*Dimmer/);
+  assert.match(p._detailHtml(COUNTER.id), /This is the native part of Mix[\s\S]*Show Mix</);
+  const light = p._lightHtml("light.a");
+  assert.match(light, /In 1 group<[\s\S]*Mix/);
+  assert.match(light, /Together with[\s\S]*Mix[\s\S]*Dimmer/);
+  // in another group too: it stays a group of its own
+  p._data = { ...p._data, groups: [COUNTER, mix, helper("Hall", ["light.counter", "light.b"])] };
+  assert.equal(p._partOf(mix), null);
+});
+
+test("the entity ID of a new group says that it is a group", () => {
+  assert.deepEqual(["Kitchen", "Büro Süd!", "Group 2", "Groupies", " "].map((name) => groupId("light", name)), ["light.group_kitchen", "light.group_buro_sud", "light.group_2", "light.group_groupies", "light.group"]);
 });
 
 test("an automation that is off is not direct control", () => {

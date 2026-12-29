@@ -21,7 +21,7 @@ from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 
 SOFA, SHELF, NATIVE = "light.sofa", "light.shelf", "light.zigbee"
-STRIP, PLUG, GROUP = "light.strip", "light.plug", "light.living"
+STRIP, PLUG, GROUP = "light.strip", "light.plug", "light.group_living"
 FULL = {ColorMode.HS, ColorMode.COLOR_TEMP}
 
 

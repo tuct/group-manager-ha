@@ -26,6 +26,8 @@ The first version.
 - **Add lights** to a group, also to a native Zigbee group: Group Manager makes a hybrid group around it, uses it where the native group was used, and shows a preview first. **Undo** puts everything back.
 - **Keep the lights together**: when a remote controls a part of a hybrid group directly, the other lights follow with the same state, brightness and color.
 - Group Manager finds automations that make lights follow a group, and suggests to add these lights to the group. It can turn off the automations that the group replaces.
+- A hybrid group and its native group are one card while the lights are kept together.
+- The entity ID of a new group starts with `light.group_` or `switch.group_`.
 - Before you delete a hybrid group, its native group can take its place again.
 - A group can replace a light in a simple template that selects the target of an action.
 - Automations that are off are behind a button. They have no line and give no suggestion.

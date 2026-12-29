@@ -41,6 +41,7 @@ The structure is copied from `room-climate-ha`: a plain web component with no bu
 | `sources/matter_helper.py` | Entities with the attribute `matter_group_id` (Matter Binding Helper). Panel path `/matter-binding-helper-panel` |
 | `index.py` | `GroupIndex`: asks every source, catches errors for each source (shown as `errors`), and follows changes with a 1 s debounce. It listens to registry events, member changes (the `entity_id` attribute), `SIGNAL_CONFIG_ENTRY_CHANGED` and source events |
 | `helpers_flow.py` | Create, update and delete Group helpers through the core flows. Checks: domain, members exist, no duplicates, no group inside itself (at any depth). A rename sets the entry title and reloads, because the group entity takes its name from the title |
+| (panel) `_wholeOf`, `_partOf` | A hybrid group that is kept together, and the one native group in it, are one group for the user (owner's choice: the native group is only a vehicle). Not if the link is off, or if the native group is also in a different group: then the lines would not be true |
 | `suggestions.py` | The groups to suggest. `switched_together()` finds the sets in one configuration, `candidates()` ranks them, `async_suggestions()` reads `raw_config` of the loaded automations and scripts (core has blueprints filled in there). The panel adds a group for each light or switch with the mark **Direct** (`_directIdeas`, ids `direct:…`). The dismissed ids are in the snapshot and the store `group_manager.dismissed` (`index.py`) |
 | `controls.py` | What controls each light and group, one reader for each place: automations and scripts, IKEA BILRESA subentries, deCONZ rules, Zigbee2MQTT bindings, ZHA binding tables. A reader can have `async_load` and `async_refresh`; the index calls them. Read-only |
 | `screens.py` | The dashboards and Tessera screens that a light or group is on. Dashboards: `hass.data["lovelace"]`, event `lovelace_updated`. Tessera: only the app knows the tiles; the reader asks the Supervisor for an ingress session, for the administrator who opened the page (the Supervisor refuses a session with no user, so nothing is read at startup), and reads `api/inventory?light=1`. That request is internal to Tessera and can change. The answer has keys: keep only names and entity ids, never log it |
@@ -73,7 +74,7 @@ The structure is copied from `room-climate-ha`: a plain web component with no bu
 | What | Command | Result on 2026-12-29 |
 |---|---|---|
 | Backend | `pytest -q -p no:cacheprovider` | 297 passed, HA 2026.10.4 |
-| Panel | `node --test tests/frontend_panel.mjs` | 113 passed |
+| Panel | `node --test tests/frontend_panel.mjs` | 115 passed |
 | Lint | `ruff check .` and `ruff format --check .` | clean |
 
 **On Windows:** HA does not support Windows. Use a Python 3.14.8 venv from uv and a POSIX shim on `PYTHONPATH`. The memory note `ha-tests-on-windows` has the details. The session's copies (`gm-venv`, `gm-shim` in the scratchpad) can be gone; build them again:

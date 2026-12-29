@@ -40,7 +40,7 @@ async def test_create_change_delete(hass: HomeAssistant, group_setup: None, ligh
         hide_members=True,
     )
     await hass.async_block_till_done()
-    assert hass.states.get("light.living_room").attributes["entity_id"] == [
+    assert hass.states.get("light.group_living_room").attributes["entity_id"] == [
         "light.hall",
         "light.desk",
     ]
@@ -48,7 +48,7 @@ async def test_create_change_delete(hass: HomeAssistant, group_setup: None, ligh
     assert group["source"] == "helper"
     assert group["editable"] is True
     assert group["mechanism"] == "per_member"
-    assert group["entity_id"] == "light.living_room"
+    assert group["entity_id"] == "light.group_living_room"
     assert group["options"] == {"hide_members": True, "all": False}
     assert [(m["entity_id"], m["protocol"]) for m in group["members"]] == [
         ("light.hall", "zigbee"),
@@ -65,12 +65,12 @@ async def test_create_change_delete(hass: HomeAssistant, group_setup: None, ligh
         ("light.shelf", "zigbee")
     ]
     assert group["options"] == {"hide_members": False, "all": True}
-    assert hass.states.get("light.living_room").attributes["friendly_name"] == "Lounge"
+    assert hass.states.get("light.group_living_room").attributes["friendly_name"] == "Lounge"
 
     await helpers_flow.async_delete(hass, entry_id)
     await hass.async_block_till_done()
     assert "Lounge" not in by_name(entry.runtime_data.snapshot())
-    assert er.async_get(hass).async_get("light.living_room") is None
+    assert er.async_get(hass).async_get("light.group_living_room") is None
 
 
 async def test_switch_group(hass: HomeAssistant, group_setup: None, lights) -> None:
@@ -112,13 +112,13 @@ async def test_no_group_in_itself(hass: HomeAssistant, group_setup: None, lights
     )
     await hass.async_block_till_done()
     await helpers_flow.async_create(
-        hass, domain="light", name="Outer", entities=["light.inner", lights["matter"]]
+        hass, domain="light", name="Outer", entities=["light.group_inner", lights["matter"]]
     )
     await hass.async_block_till_done()
     with pytest.raises(HelperError, match="contain itself"):
-        await helpers_flow.async_update(hass, inner, entities=["light.outer"])
+        await helpers_flow.async_update(hass, inner, entities=["light.group_outer"])
     with pytest.raises(HelperError, match="contain itself"):
-        await helpers_flow.async_update(hass, inner, entities=["light.inner"])
+        await helpers_flow.async_update(hass, inner, entities=["light.group_inner"])
 
 
 async def test_not_a_helper(hass: HomeAssistant, group_setup: None) -> None:

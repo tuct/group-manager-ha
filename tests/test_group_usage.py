@@ -24,7 +24,7 @@ from homeassistant.setup import async_setup_component
 from .conftest import add_entity, setup_group_manager
 from .test_use_group import ALL, A, B, act, on
 
-GROUP = "light.outdoor"
+GROUP = "light.group_outdoor"
 MEMBERS = ["light.a", "light.b"]
 TILE_A, TILE_B = ({"type": "tile", "entity": e} for e in MEMBERS)
 TILE = {"type": "tile", "entity": GROUP}
@@ -221,7 +221,9 @@ async def test_choices(hass: HomeAssistant, house: Any) -> None:
         "Dimmer": ([], ["device"]),
         "Hall": ([], ["tessera"]),
     }
-    assert items["On"]["after"]["actions"] == [{**ALL, "data": {"brightness_pct": 45}}]
+    assert items["On"]["after"]["actions"] == [
+        {**ALL, "target": {"entity_id": GROUP}, "data": {"brightness_pct": 45}}
+    ]
     assert (items["On"]["choices"][0]["brightness"], items["On"]["choices"][0]["actions"]) == (
         "45%",
         2,
@@ -365,9 +367,9 @@ async def test_group_around_a_member(hass: HomeAssistant, house: Any) -> None:
         "Dimmer": ([], ["device"]),
         "Hall": ([], ["tessera"]),
     }
-    assert items["Odd"]["after"]["actions"][0]["target"] == {"entity_id": "light.all_of_it"}
+    assert items["Odd"]["after"]["actions"][0]["target"] == {"entity_id": "light.group_all_of_it"}
     assert items["Template"]["after"]["actions"] == [
-        {"action": "light.turn_on", "target": {"entity_id": "{{ 'light.all_of_it' }}"}}
+        {"action": "light.turn_on", "target": {"entity_id": "{{ 'light.group_all_of_it' }}"}}
     ]
     assert items["Odd"]["after"]["actions"][1] == act("light.turn_off", "light.b")
 

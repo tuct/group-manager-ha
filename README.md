@@ -59,7 +59,7 @@ The cards of remotes, automations, lights and switches show only the name, the i
 
 - A thin line: Home Assistant sends the commands.
 - A thick line: the devices do it. This also works without Home Assistant.
-- A dashed line: these lights follow a native group or a light. Refer to [Add lights to a group](#add-lights-to-a-group).
+- A dashed line: these lights follow a different light. Refer to [Add lights to a group](#add-lights-to-a-group).
 - A red line: a direct connection, without a group. If a suggested group can replace the connection, the line goes through the card of that group. This card has a dashed border. If you dismiss the suggestion, the line is gray.
 
 Groups that no remote, automation or script controls are at the end of their area, with the mark **No remote or automation**. A crossed-out icon shows a remote, light or switch that is not available. Items that are not available are at the end of their list.
@@ -143,6 +143,8 @@ If you select all lights of a native group and other lights, Group Manager uses 
 
 Group Manager makes a normal Group helper. It is the same helper as the one from *Settings > Helpers*.
 
+The entity ID of a new group starts with `light.group_` or `switch.group_`, for example `light.group_kitchen`. The name of the group does not change. To use a different entity ID, change it in the settings of the entity before you use the group. Groups that exist keep their entity ID.
+
 ### Change or delete a group
 
 1. Select the group on the start page.
@@ -204,6 +206,8 @@ Group Manager also finds automations that make lights follow a group. For exampl
 Some remotes control a Zigbee group or a light directly, without Home Assistant. Such a remote does not reach the other lights of a hybrid group.
 
 With **Keep the lights together**, Group Manager switches the other lights too. They get the same state, brightness and color. Lights that cannot dim only turn on and off.
+
+While this is on, the start page shows the hybrid group and its native group as one card. The card has the lines of the two groups. The page of the hybrid group shows the native part and the lights that follow it. Select the name of the native group to open its page.
 
 | Remote | What it controls | Without Home Assistant |
 |---|---|---|

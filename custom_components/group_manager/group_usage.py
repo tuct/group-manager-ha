@@ -25,7 +25,7 @@ from homeassistant.util import slugify
 from .cards import use_on_cards
 from .const import DOMAIN, MECHANISM_PER_MEMBER, SOURCE_HELPER
 from .follow import async_replaced
-from .helpers_flow import ERR_INVALID, ERR_NOT_FOUND, HelperError
+from .helpers_flow import ERR_INVALID, ERR_NOT_FOUND, HelperError, id_name
 from .model import Control, Group, entity_name, make_member
 from .screens import Screen
 from .sources import WARNING_OTHER_MEMBERS
@@ -224,7 +224,7 @@ class GroupUsage:
             name=name,
             domain=domain,
             mechanism=MECHANISM_PER_MEMBER,
-            entity_id=f"{domain}.{slugify(name) or 'group'}",
+            entity_id=f"{domain}.{slugify(id_name(name)) if name.strip() else 'group'}",
             members=[make_member(self.hass, part)],
         )
 

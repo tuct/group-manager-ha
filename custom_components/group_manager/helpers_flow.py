@@ -20,6 +20,7 @@ from homeassistant.config_entries import SOURCE_USER, ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.data_entry_flow import FlowResultType, UnknownFlow
 from homeassistant.helpers import entity_registry as er
+from homeassistant.util import slugify
 
 from .const import GROUP_DOMAINS
 from .sources.helper import GROUP_DOMAIN
@@ -36,6 +37,15 @@ class HelperError(Exception):
         """An error code (invalid, not_found, flow_failed) and what went wrong."""
         super().__init__(message)
         self.code = code
+
+
+def id_name(name: str) -> str:
+    """What the entity id of a new group comes from: light.group_kitchen, not light.kitchen.
+
+    In an automation or a template, only the id shows that this is a group.
+    """
+    name = name.strip()
+    return name if slugify(name).split("_", 1)[0] == "group" else f"Group {name}"
 
 
 async def async_create(
@@ -59,7 +69,12 @@ async def async_create(
             result = await flow.async_configure(result["flow_id"], {"next_step_id": domain})
         result = await flow.async_configure(
             result["flow_id"],
-            {"name": name, "entities": entities, "hide_members": hide_members, "all": all_on},
+            {
+                "name": id_name(name),
+                "entities": entities,
+                "hide_members": hide_members,
+                "all": all_on,
+            },
         )
     except Exception as err:
         _abort(flow, result)
@@ -67,7 +82,12 @@ async def async_create(
     if result["type"] is not FlowResultType.CREATE_ENTRY:
         _abort(flow, result)
         raise HelperError(ERR_FLOW, f"The group flow did not make a group: {result.get('errors')}")
-    return result["result"].entry_id
+    entry = result["result"]
+    if entry.title != name:
+        # the entity has its id now; its name comes from the title
+        hass.config_entries.async_update_entry(entry, title=name)
+        await hass.config_entries.async_reload(entry.entry_id)
+    return entry.entry_id
 
 
 async def async_update(

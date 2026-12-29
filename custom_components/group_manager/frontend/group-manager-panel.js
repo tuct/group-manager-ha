@@ -248,6 +248,12 @@ const NETWORK_APPS = { deconz: "deCONZ (Phoscon)", zha: "ZHA", z2m: "Zigbee2MQTT
 // the words for a domain: one group of it, its entities
 const DOMAINS = { light: { group: "Light group", one: "light", many: "lights" }, switch: { group: "Switch group", one: "switch", many: "switches" } };
 
+// The entity ID that a new group gets, as in id_name() of the backend. Home Assistant adds a
+// number if it exists already.
+export const groupId = (domain, name) => {
+  const slug = name.normalize("NFD").replace(/[\u0300-\u036f']/g, "").replace(/ß/g, "ss").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+  return `${domain}.${slug === "group" || slug.startsWith("group_") ? slug : ["group", slug].filter(Boolean).join("_")}`;
+};
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : word === "switch" ? "es" : "s"}`;
 const listed = (names) => {
   if (names.length < 3) return names.join(" and ");
@@ -497,6 +503,31 @@ class GroupManagerPanel extends HTMLElement {
         add(this._parents, m.entity_id, g);
       }
     }
+    // A hybrid group that is kept together, and the native group in it, are one group for the user.
+    this._wholes = new Map(); // by the entity of the native group: the hybrid group
+    for (const g of this._data?.groups || []) {
+      const native = this._data?.links?.[g.id]?.enabled && this._nativePart(g);
+      if (native && this._parents.get(native).length === 1) this._wholes.set(native, g);
+    }
+  }
+
+  // the hybrid group that shows this native group as its part
+  _wholeOf(entityId) {
+    this._index();
+    return this._wholes.get(entityId) || null;
+  }
+
+  // the native group that a hybrid group shows as its part
+  _partOf(g) {
+    const native = g && this._nativePart(g);
+    return native && this._wholeOf(native) === g ? this._groupOf(native) : null;
+  }
+
+  // by itself, and through its native part
+  _controlsOfGroup(g) {
+    const part = this._partOf(g);
+    const own = this._controls.get(g.entity_id) || [];
+    return part ? [...own, ...(this._controls.get(part.entity_id) || []).filter((c) => !own.includes(c))] : own;
   }
 
   // What controls an entity by itself, and through the groups it is in, also groups in groups.
@@ -508,7 +539,9 @@ class GroupManagerPanel extends HTMLElement {
       for (const group of this._parents.get(id) || []) {
         if (seen.has(group.id) || group.entity_id === entityId) continue;
         seen.add(group.id);
-        through.push({ group, controls: this._controls.get(group.entity_id) || [] });
+        const whole = this._wholeOf(group.entity_id);
+        // the native part of a group that comes next is not one more group
+        if (!whole || whole.entity_id === entityId) through.push({ group, controls: this._controlsOfGroup(group) });
         if (group.entity_id) visit(group.entity_id);
       }
     };
@@ -686,12 +719,14 @@ class GroupManagerPanel extends HTMLElement {
   _map() {
     const controls = this._controlNodes();
     const groups = (this._data?.groups || [])
+      .filter((g) => !this._wholeOf(g.entity_id))
       .map((g) => {
         const facts = this._factsOf(g);
+        const part = this._partOf(g);
         return {
           col: "group", key: g.id, name: g.name, what: "Group", icon: "group", section: this._areaName(g.area_id || this._areaOf(g.entity_id)) || NO_AREA, kind: facts.kind, faster: !!facts.advice,
           connections: [...new Set(facts.leaves.filter((id) => !this._isMissing(id)).map((id) => this._connection(id)))].sort(), leaves: facts.leaves, missing: facts.leaves.filter((id) => this._isMissing(id)).length, members: g.members.map((m) => m.entity_id), byDevice: this._isNative(g),
-          count: 0, words: SOURCES[g.source]?.label || g.source, screens: this._screensOf(g.entity_id),
+          count: 0, words: [SOURCES[g.source]?.label || g.source, part?.name].filter(Boolean).join(" "), part, screens: [...new Map([...this._screensOf(g.entity_id), ...(part ? this._screensOf(part.entity_id) : [])].map((x) => [x.screen.id, x])).values()],
         };
       })
       .sort(byArea);
@@ -714,17 +749,20 @@ class GroupManagerPanel extends HTMLElement {
       known.add(key);
       edges.push({ a: from.key, b: to, dev: !!dev, ...(link ? { link } : {}) });
     };
-    const keyOf = (entityId) => this._groupOf(entityId)?.id || entityId;
+    const keyOf = (entityId) => (this._wholeOf(entityId) || this._groupOf(entityId))?.id || entityId;
     for (const n of controls) {
       if (n.old || n.off) continue;
       for (const id of n.targets) connect(n, keyOf(id), n.byDevice);
       for (const id of n.starts) connect(n, id);
     }
-    for (const n of groups) for (const id of n.members) connect(n, keyOf(id), n.byDevice);
+    for (const n of groups) {
+      for (const m of n.part?.members || []) connect(n, keyOf(m.entity_id), true);
+      for (const id of n.members) if (id !== n.part?.entity_id) connect(n, keyOf(id), n.byDevice);
+    }
     // what follows a part of a group that a remote controls directly
     for (const n of groups) {
       const link = this._data.links?.[n.key];
-      for (const leader of link?.enabled ? link.leaders : []) for (const id of n.members) if (id !== leader) connect({ key: keyOf(leader) }, keyOf(id), false, true);
+      for (const leader of link?.enabled ? link.leaders.filter((id) => id !== n.part?.entity_id) : []) for (const id of n.members) if (id !== leader) connect({ key: keyOf(leader) }, keyOf(id), false, true);
     }
     // each control counts for everything that it reaches, as in the lines
     for (const n of controls.filter((x) => !x.off)) {
@@ -761,8 +799,8 @@ class GroupManagerPanel extends HTMLElement {
       else if (from.col === "group") lines.push(from === n ? `Contains ${other.name}` : "Member");
       else if (to.col === "control") lines.push(from === n ? "Starts this automation" : `Started by ${other.name}`);
       else {
-        const target = this._data.groups.find((g) => g.id === to.key)?.entity_id || to.key;
-        lines.push(...this._data.controls.filter((c) => this._controlKey(c) === from.key).flatMap((c) => this._does(c.does[target] || [])));
+        const target = this._groupById(to.key)?.entity_id || to.key;
+        lines.push(...this._data.controls.filter((c) => this._controlKey(c) === from.key).flatMap((c) => this._does(c.does[target] || c.does[to.part?.entity_id] || [])));
       }
     }
     return [...new Set(lines)];
@@ -1340,7 +1378,7 @@ class GroupManagerPanel extends HTMLElement {
         line = words && sub(words);
         if (!line) small = " one";
       }
-      const hints = how ? "" : (n.missing ? tip(icon(ICONS.info), `${plural(n.missing, "member")} not found`) : "") + (n.faster ? tip(icon(ICONS.info), "Can be faster") : "") + (n.col === "group" && !n.count ? tip(crossedOut(ICONS.remote), "No remote or automation", true) : "");
+      const hints = how ? "" : (n.missing ? tip(icon(ICONS.info), `${plural(n.missing, "member")} not found`) : "") + (n.part ? tip(this._connectionHtml(this._connection(n.part.entity_id)), `With ${n.part.name}`) : "") + (n.faster ? tip(icon(ICONS.info), "Can be faster") : "") + (n.col === "group" && !n.count ? tip(crossedOut(ICONS.remote), "No remote or automation", true) : "");
       body = `<span class="text">${name}${line}${hints}</span><span class="side">${this._screensHtml(n.screens)}</span>`;
     }
     const shape = `<span class="what${n.gone ? " gone" : ""}" role="img" aria-label="${esc(what)}" title="${esc(what)}">${n.gone ? crossedOut(ICONS[n.icon]) : n.plug ? plugLight() : icon(ICONS[n.icon])}</span>`;
@@ -1654,8 +1692,10 @@ class GroupManagerPanel extends HTMLElement {
   }
 
   _controlRow(c, entityId) {
+    // a remote that controls the native part of the group
+    const part = !c.does[entityId] && this._partOf(this._groupOf(entityId));
     const what = this._hasButtons(c) ? "Remote" : isRemote(c) ? "deCONZ rule" : CONTROLS[c.kind].label;
-    return this._useRow([...this._does(c.does[entityId] || []), ...(c.certain ? [] : ["Can also control other lights"])], what, c.name, this._open("control", this._controlKey(c)));
+    return this._useRow([...this._does(c.does[entityId] || c.does[part?.entity_id] || []), ...(part ? [`Through ${part.name}. The other lights follow.`] : []), ...(c.certain ? [] : ["Can also control other lights"])], what, c.name, this._open("control", this._controlKey(c)));
   }
 
   // ZHA does not know the bindings of its remotes: ask one, while it is awake.
@@ -2627,7 +2667,7 @@ class GroupManagerPanel extends HTMLElement {
     // the group
     const facts = this._facts([...(c.group ? c.group.members.map((m) => m.entity_id) : [c.target]), ...c.ids], c.domain);
     const members = [...(c.group ? [] : [c.target]), ...c.ids].map((x) => this._useRow([x === c.target ? (native ? "Native part: one command" : "Leading light") : c.switches.includes(x) ? "New: a switch, shown as a light" : "New"], this._groupOf(x) ? "Group" : capital(DOMAINS[x.split(".")[0]].one), this._name(x), "")).join("");
-    const nameField = c.group || !live ? "" : `<label class="field">Name of the new group *<input type="text" data-add="name" required value="${esc(c.name)}"></label>`;
+    const nameField = c.group || !live ? "" : `<label class="field">Name of the new group *<input type="text" data-add="name" required value="${esc(c.name)}"><span class="sub">Entity ID: ${esc(groupId(c.domain, c.name))}</span></label>`;
     const near = native ? c.ids.filter((x) => this._talks(x).network && this._talks(x).network === this._talks(this._groupOf(c.target).members[0].entity_id).network) : [];
     const better = near.length ? alertBox("info", "One command can be enough", `${listed(near.map((x) => this._name(x)))} ${near.length === 1 ? "is" : "are"} on the same Zigbee network. Add ${near.length === 1 ? "it" : "them"} to ${target} in ${NETWORK_APPS[this._talks(near[0]).app]} instead.`) : "";
 
@@ -2834,6 +2874,18 @@ class GroupManagerPanel extends HTMLElement {
     return `<button class="toggle${on ? " on" : ""}" role="switch" data-action="toggle" data-entity="${esc(g.entity_id)}" ${!st || st.state === "unavailable" ? "disabled" : ""} aria-checked="${on}" aria-label="${esc(g.name)}"><span></span></button>`;
   }
 
+  // The members: the native part with its lights, then the ones that follow it.
+  _membersHtml(g) {
+    const part = this._partOf(g);
+    if (!part) return `<h3>${plural(g.members.length, "member")}</h3>${g.members.map((m) => this._memberRow(m)).join("")}`;
+    const rest = g.members.filter((m) => m.entity_id !== part.entity_id);
+    const { many } = DOMAINS[g.domain];
+    return `<div class="stack"><div><h3>${esc(this._counted(part.members.map((m) => m.entity_id)))} in the native part</h3>
+      <p class="muted">One command for all of them, through <button class="link" ${this._open("group", part.id)}>${esc(part.name)}</button>.</p>${part.members.map((m) => this._memberRow(m)).join("")}</div>
+      <div><h3>${esc(this._counted(rest.map((m) => m.entity_id)))} that ${rest.length === 1 ? "follows" : "follow"}</h3>
+      <p class="muted">Each of these ${many} gets its own command.</p>${rest.map((m) => this._memberRow(m)).join("")}</div></div>`;
+  }
+
   _detailHtml(id) {
     const g = this._groupById(id);
     if (!g) return this._pending ? '<p class="muted" role="status">Loading the group…</p>' : GONE;
@@ -2852,14 +2904,18 @@ class GroupManagerPanel extends HTMLElement {
     else if (src.where) actions = `<span class="muted">Edit this group in ${esc(src.where)}.</span>`;
     if (this._canUse(g)) actions = `<button class="btn plain" ${this._open("use-group", g.id)}>Change where it is used</button>${actions}${g.editable ? "" : `<button class="btn outlined" ${this._openAdd({ target: this._homeOf(g.entity_id) })}>Add lights</button>`}`;
     const place = g.entity_id ? this._areaPlace(g.entity_id) : null;
+    const controls = this._controlsOf(g.entity_id);
+    const part = this._partOf(g);
+    const whole = this._wholeOf(g.entity_id);
     return `${this._head(g.name, [src.label, !place && (this._areaName(g.area_id) || NO_AREA), facts.protocols.join(" + ")], g.entity_id, this._toggle(g), this._areaLink(place))}
       ${this._areaBox(place)}
+      ${whole ? alertBox("info", `This is the native part of ${whole.name}`, `Use ${whole.name} to control all its lights. When something controls only ${g.name}, the other lights follow.`, `<button class="btn plain" ${this._open("group", whole.id)}>Show ${esc(whole.name)}</button>`) : ""}
       <div class="two"><div>
       <div class="kind-box ${facts.kind}"><strong>${esc(facts.label)}</strong><div>${esc(facts.text)}</div></div>
       ${this._linkHtml(g)}${this._useGroupBox(g)}${a ? alertBox("info", a.title, a.text, swap) : ""}
       ${(g.warnings || []).map((w) => alertBox("warning", "", WARNINGS[w] || w)).join("")}
-      <h3>${plural(g.members.length, "member")}</h3>${g.members.map((m) => this._memberRow(m)).join("")}</div>
-      <div class="stack">${g.entity_id ? this._controlsHtml(g.entity_id, "group") + this._alsoOnHtml(g.entity_id, this._controlsOf(g.entity_id).through.map((t) => t.group)) : ""}</div></div>
+      ${this._membersHtml(g)}</div>
+      <div class="stack">${g.entity_id ? this._controlsHtml(g.entity_id, "group", { ...controls, direct: this._controlsOfGroup(g) }) + this._alsoOnHtml(g.entity_id, [part, ...controls.through.map((t) => t.group)].filter(Boolean)) : ""}</div></div>
       <div class="actions">${actions}</div>`;
   }
 
@@ -3152,7 +3208,7 @@ class GroupManagerPanel extends HTMLElement {
     const controls = this._groupControls(d.ownEntity);
     el.innerHTML = `<div class="form"><div class="f-name">
       <label class="field">Name *<input type="text" data-form="name" required value="${esc(d.name)}" aria-describedby="err-name"></label>
-      <p class="field-error" id="err-name" role="alert"></p>
+      ${create ? '<p class="muted" id="entity-id"></p>' : ""}<p class="field-error" id="err-name" role="alert"></p>
       ${create ? '<div class="seg type-slot" role="group" aria-label="Type"></div>' : ""}</div>
       <div class="f-members"><div class="field-title count-slot"></div>
       <input type="search" data-form="search" placeholder="Search by name or area" aria-label="Search members">
@@ -3209,6 +3265,8 @@ class GroupManagerPanel extends HTMLElement {
       }`,
     );
     root.querySelector("#err-name").textContent = d.errName || "";
+    const entityId = root.querySelector("#entity-id");
+    if (entityId) entityId.textContent = `Entity ID: ${groupId(d.domain, d.name)}`;
     root.querySelector("#err-members").textContent = d.errMembers || "";
     root.querySelector('[data-form="name"]').setAttribute("aria-invalid", String(!!d.errName));
     this._put(".error-slot", d.error ? alertBox("error", "Could not save the group", d.error) : "");
