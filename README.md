@@ -7,7 +7,7 @@
 **All remotes, groups, lights and switches in Home Assistant on one page.**
 See what controls each light, and make slow groups faster.
 
-<img src="https://raw.githubusercontent.com/tuct/group-manager-ha/main/images/overview.png?v=0.1.0-3" width="720" alt="The start page with example data. It has one block for each area, with remotes and automations, groups, and lights and switches. Lines connect the items. A remote in the kitchen is selected. The groups and lights that it controls in the kitchen and in the living room are highlighted">
+<img src="https://raw.githubusercontent.com/tuct/group-manager-ha/main/images/overview.png?v=0.1.0-4" width="720" alt="The start page with example data. It has one block for each area, with remotes and automations, groups, and lights and switches. Lines connect the items. A remote in the kitchen is selected. The groups and lights that it controls in the kitchen and in the living room are highlighted">
 
 **Status: 0.1.0, the first version.** It shows what is connected, and it makes and changes Group helpers.
 It runs on one real Home Assistant installation, with deCONZ and Matter. ZHA and Zigbee2MQTT are tested with simulated data only.
@@ -47,7 +47,7 @@ Group Manager shows all groups together, with the kind and the number of command
 | Zigbee2MQTT | The topic `zigbee2mqtt/bridge/groups` | In the Zigbee2MQTT frontend |
 | Matter | The group entities of the [Matter Binding Helper](https://github.com/cedricziel/ha-matter-binding-helper) | In the Matter Binding Helper |
 
-The start page has one block for each area. The blocks are below each other, and items without an area are in the last one. Each block has three lists:
+The start page has one block for each area. The blocks are below each other. Areas with many connections between them are adjacent. Areas without a connection to another area are after them, and items without an area are in the last block. Each block has three lists:
 
 - **Remotes and automations**: the remotes, automations and scripts that control lights and switches.
 - **Groups**: each group, with its kind, the number of its lights and the number of its controls.

@@ -5,7 +5,7 @@ import { test } from "node:test";
 let Panel;
 globalThis.HTMLElement = class {};
 globalThis.customElements = { get: () => null, define: (_name, value) => { Panel = value; } };
-const { linePaths } = await import("../custom_components/group_manager/frontend/group-manager-panel.js");
+const { linePaths, nearOrder } = await import("../custom_components/group_manager/frontend/group-manager-panel.js");
 
 const PLATFORMS = {
   "light.a": "deconz", "light.b": "deconz", "light.c": "deconz", "light.sofa": "zha", "light.floor": "zha",
@@ -1336,4 +1336,30 @@ test("each area has its own button for the others, also an area with only others
   assert.doesNotMatch(html, /data-key="light.lonely"/);
   p._show({ ...p._entry, others: true }); // an entry of an older version
   assert.deepEqual(p._othersToo, []);
+});
+
+test("areas with connections between them are near each other; the ones without are last, then No area", () => {
+  const many = (a, b, n) => Array.from({ length: n }, () => [a, b]);
+  const areas = ["No area", "Attic", "Bath", "Hall", "Kitchen", "Living", "Zoo"];
+  // the living room is between the kitchen and the hall; the bath has no connection to another area
+  const links = [...many("Kitchen", "Living", 6), ...many("Hall", "Living", 3), ...many("Bath", "Bath", 9), ...many("Bath", "No area", 2)];
+  assert.deepEqual(nearOrder(areas, links), ["Hall", "Living", "Kitchen", "Attic", "Bath", "Zoo", "No area"]);
+  // the same for each order of the input
+  assert.deepEqual(nearOrder([...areas].reverse(), [...links].reverse()), nearOrder(areas, links));
+  // two parts: the larger one first
+  assert.deepEqual(nearOrder(areas, [...links, ["Attic", "Zoo"]]).slice(0, 5), ["Hall", "Living", "Kitchen", "Attic", "Zoo"]);
+  assert.deepEqual(nearOrder([], []), []);
+});
+
+test("a selection does not move the areas", () => {
+  const p = areas();
+  Object.assign(p._hass.areas, { attic: { name: "Attic" }, hall: { name: "Hall" } });
+  p._hass.devices.wheel.area_id = "office";
+  p._hass.entities["light.lamps"].area_id = "attic";
+  p._hass.devices["light.sofa"].area_id = "hall";
+  const order = () => p._areaBlocks(p._map()).map(([name]) => name);
+  assert.deepEqual(order(), ["Attic", "Office", "Hall", "No area"]);
+  p._sel = "wheel";
+  p._only = true;
+  assert.deepEqual(order(), ["Attic", "Office", "No area"]);
 });

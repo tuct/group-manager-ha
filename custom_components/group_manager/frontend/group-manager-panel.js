@@ -256,6 +256,50 @@ const icon = (path) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${p
 const alertBox = (type, title, text, action = "") =>
   `<div class="alert ${type}"${type === "error" ? ' role="alert"' : ""}>${icon(ICONS[type])}<div>${title ? `<div class="alert-title">${esc(title)}</div>` : ""}<div>${esc(text)}</div>${action}</div></div>`;
 
+// The order of the areas: the ones with connections between them are near each other. Then the ones
+// without a connection to another area, and "No area". links: [area, area], once for each connection.
+export function nearOrder(areas, links) {
+  const names = areas.filter((a) => a !== NO_AREA).sort((a, b) => a.localeCompare(b));
+  const weights = new Map(names.map((a) => [a, new Map()]));
+  for (const [a, b] of links) {
+    if (a === b || !weights.has(a) || !weights.has(b)) continue;
+    weights.get(a).set(b, (weights.get(a).get(b) || 0) + 1);
+    weights.get(b).set(a, (weights.get(b).get(a) || 0) + 1);
+  }
+  // how long all connections are together, in blocks
+  const length = (order) => order.reduce((sum, a, i) => sum + order.slice(i + 1).reduce((s, b, n) => s + (weights.get(a).get(b) || 0) * (n + 1), 0), 0);
+  // move one area at a time, while this makes the connections shorter
+  const improve = (order) => {
+    let best = order;
+    for (let better = true; better; ) {
+      better = false;
+      for (const a of order) {
+        const rest = best.filter((x) => x !== a);
+        for (let i = 0; i <= rest.length; i++) {
+          const next = [...rest.slice(0, i), a, ...rest.slice(i)];
+          if (length(next) < length(best)) [best, better] = [next, true];
+        }
+      }
+    }
+    return best;
+  };
+  const parts = []; // areas that reach each other, also through other areas
+  const seen = new Set();
+  for (const name of names) {
+    if (seen.has(name)) continue;
+    const part = new Set([name]);
+    for (const a of part) for (const b of weights.get(a).keys()) part.add(b);
+    for (const a of part) seen.add(a);
+    const start = names.filter((a) => part.has(a));
+    // from more than one start, because a single one can end in an order that is only nearly the best
+    const best = start.map((a) => improve([a, ...start.filter((x) => x !== a)])).reduce((p, q) => (length(q) < length(p) ? q : p));
+    // both directions are equal: the one that is nearer to the alphabet
+    parts.push(best[0].localeCompare(best[best.length - 1]) > 0 ? best.reverse() : best);
+  }
+  parts.sort((a, b) => b.length - a.length || a[0].localeCompare(b[0]));
+  return [...parts.flat(), ...areas.filter((a) => a === NO_AREA)];
+}
+
 // The line for each connection. boxes: where the cards are, {col, x, y, w, h} by key.
 export function linePaths(links, boxes) {
   const mid = (b) => b.y + b.h / 2;
@@ -1077,7 +1121,14 @@ class GroupManagerPanel extends HTMLElement {
         const areas = new Set(s.members.map((m) => this._areaName(this._areaOf(m.entity_id))));
         at((areas.size === 1 && [...areas][0]) || NO_AREA).ideas.push(s);
       }
-    return [...blocks].sort((a, b) => areaOrder(a[0], b[0]));
+    // from all connections, so a selection or a search does not move the areas
+    const areaOf = (key) => map.all.get(key).section;
+    const links = map.edges.map((e) => [areaOf(e.a), areaOf(e.b)]);
+    const names = [...new Set([...links.flat(), ...blocks.keys()])];
+    // the page is drawn for each new state, so sort only after a change of the connections
+    const key = JSON.stringify([names, links]);
+    if (this._near?.key !== key) this._near = { key, order: nearOrder(names, links) };
+    return this._near.order.filter((name) => blocks.has(name)).map((name) => [name, blocks.get(name)]);
   }
 
   // One block for each area, with all types; below them what belongs to no block.
