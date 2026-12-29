@@ -155,6 +155,7 @@ const LEFT = {
 const APART = {
   blueprint: "It uses a blueprint. Select the group in its settings, if the blueprint accepts it.",
   yaml: "It is in a YAML file. Change it there.",
+  template: "It selects its lights with a template. Put the group in the template: use its entity ID, because a group has no device ID.",
   apart: "Some of its actions are different, or another action is between them. Check if the group can replace them.",
   card: "A card selects its entity with a template. Check the card.",
   device: "The remote controls it without Home Assistant. Change it where the remote is set up.",
@@ -311,7 +312,7 @@ export function linePaths(links, boxes) {
   const strong = ["dim", "", "lit"];
   for (const l of links.filter((x) => boxes.has(x.a) && boxes.has(x.b))) {
     const [idea] = ideas.find(([, g]) => g.takes(l)) || [];
-    for (const part of idea ? [{ ...l, b: idea, idea }, { ...l, a: idea, idea }] : [l]) {
+    for (const part of idea ? [{ ...l, b: idea }, { ...l, a: idea }] : [l]) {
       const key = JSON.stringify([part.a, part.b]);
       const same = parts.get(key);
       parts.set(key, same ? { ...part, dev: same.dev && part.dev, state: strong[Math.max(strong.indexOf(same.state), strong.indexOf(part.state))] } : part);
@@ -335,7 +336,7 @@ export function linePaths(links, boxes) {
       const { x: left, w } = groups[0];
       d += `${curve(x, y, left, way)} H${left + w}${curve(left + w, way, b.x, mid(b))}`;
     } else d += curve(x, y, b.x, mid(b));
-    return { d, cls: ["e", l.dev && "dev", l.idea && "idea", l.state].filter(Boolean).join(" ") };
+    return { d, cls: ["e", l.dev && "dev", l.direct && "direct", l.state].filter(Boolean).join(" ") };
   });
 }
 
@@ -582,7 +583,7 @@ class GroupManagerPanel extends HTMLElement {
     const directs = new Map();
     for (const x of this._remotes()) {
       if (x.warning) continue;
-      const targets = x.uses.flatMap((u) => (u.target ? [u.target] : u.control.certain && !this._hasButtons(u.control) ? Object.keys(u.control.does) : []));
+      const targets = x.uses.flatMap((u) => (u.target ? [u.target] : !this._hasButtons(u.control) ? Object.keys(u.control.does) : []));
       for (const id of new Set(targets)) if (!this._groupOf(id)) directs.set(id, [...(directs.get(id) || []), x.name]);
     }
     return directs;
@@ -593,9 +594,9 @@ class GroupManagerPanel extends HTMLElement {
   _automated() {
     const automated = new Map();
     for (const c of this._data?.controls || []) {
-      if (c.kind !== "automation" || c.warning || !c.certain || this._hasButtons(c) || c.triggers.some((t) => t.remote)) continue;
+      if (c.kind !== "automation" || c.warning || this._hasButtons(c) || c.triggers.some((t) => t.remote)) continue;
       if (this._state(c.entity_id)?.state === "unavailable") continue; // it cannot run
-      for (const id of Object.keys(c.does)) if (!this._groupOf(id)) automated.set(id, [...(automated.get(id) || []), c.name]);
+      for (const id of Object.keys(c.does)) if (!this._groupOf(id)) automated.set(id, [...new Set([...(automated.get(id) || []), c.name])]);
     }
     return automated;
   }
@@ -918,11 +919,14 @@ class GroupManagerPanel extends HTMLElement {
   // why a group is better than direct control
   _directAdvice({ remote, by, domain, members }) {
     const { one, many } = DOMAINS[domain];
+    this._index();
+    const selects = [...new Set((this._controls.get(members[0].entity_id || members[0]) || []).filter((c) => !c.warning && !c.certain).map((c) => c.name))];
+    const yourself = selects.length ? ` ${listed(selects)} ${selects.length === 1 ? "selects" : "select"} the ${one} with a template. Group Manager cannot change it, so put the group in the template yourself.` : "";
     return [
       `${listed(by)} ${by.length === 1 ? "controls" : "control"} ${members.length === 1 ? `this ${one}` : `these ${many}`} without a group`,
       remote
-        ? `We recommend a group between a remote and its ${many}, also for one ${one}. To replace, add, or remove a ${one} later, you change only the group. The remote and the automations stay the same.`
-        : `A group can make later changes easier. To replace, add, or remove a ${one}, you change only the group, not each automation.`,
+        ? `We recommend a group between a remote and its ${many}, also for one ${one}. To replace, add, or remove a ${one} later, you change only the group. The remote and the automations stay the same.${yourself}`
+        : `A group can make later changes easier. To replace, add, or remove a ${one}, you change only the group, not each automation.${yourself}`,
     ];
   }
 
@@ -982,7 +986,7 @@ class GroupManagerPanel extends HTMLElement {
             <div class="bar-slot" role="status"></div>
             <div class="areas-slot"></div>
             <div class="errors-slot"></div>
-            <div class="legend muted" hidden><span><svg class="line"><path class="e lit" d="M0 4H32"></path></svg>Home Assistant sends the commands</span><span><svg class="line"><path class="e dev lit" d="M0 4H32"></path></svg>The devices do it, also without Home Assistant</span><span class="for-ideas"><svg class="line"><path class="e idea lit" d="M0 4H32"></path></svg>Direct, a suggested group can replace it</span></div>
+            <div class="legend muted" hidden><span><svg class="line"><path class="e lit" d="M0 4H32"></path></svg>Home Assistant sends the commands</span><span><svg class="line"><path class="e dev lit" d="M0 4H32"></path></svg>The devices do it, also without Home Assistant</span><span class="for-direct"><svg class="line"><path class="e direct lit" d="M0 4H32"></path></svg>Direct, without a group</span></div>
             <div class="board"><svg class="lines" aria-hidden="true"></svg><div class="cols"></div></div>
           </main>
           <main class="page" hidden><div class="detail"></div><div class="editor"></div></main>
@@ -1131,12 +1135,25 @@ class GroupManagerPanel extends HTMLElement {
     }`;
   }
 
+  // The suggested group can replace this connection. If automations switch the members
+  // together, only these automations can use the group.
+  _takes(s, { a, b }) {
+    return s.members.some((m) => m.entity_id === b) && (!!s.by || s.uses.some((u) => u.entity_id === a));
+  }
+
   _shownEdges(map) {
+    const ideas = this._ideas();
+    // red, but not if the user wants no group there
+    const direct = (e) => {
+      if (map.all.get(e.a).col !== "control" || map.all.get(e.b).col !== "light") return false;
+      const own = ideas.filter((s) => this._takes(s, e));
+      return !own.length || own.some((s) => !s.dismissed);
+    };
     const shown = new Set(["control", "group", "light"].flatMap((c) => this._shown(map, c)).map((n) => n.key));
     const { lit } = this._sel ? this._path(map.edges, this._sel) : { lit: null };
     return map.edges
       .filter((e) => shown.has(e.a) && shown.has(e.b))
-      .map((e) => ({ a: e.a, b: e.b, dev: e.dev, state: !lit ? "" : lit.has(e) ? "lit" : "dim" }))
+      .map((e) => ({ a: e.a, b: e.b, dev: e.dev, direct: direct(e), state: !lit ? "" : lit.has(e) ? "lit" : "dim" }))
       .sort((p, q) => (p.state === "lit") - (q.state === "lit"));
   }
 
@@ -1375,9 +1392,7 @@ class GroupManagerPanel extends HTMLElement {
             for (const n of list.querySelectorAll("[data-key]")) boxes.set(n.dataset.key, { area, col: Number(list.dataset.col), x: n.offsetLeft, y: n.offsetTop, w: n.offsetWidth, h: n.offsetHeight });
           for (const n of block.querySelectorAll("[data-idea]")) {
             const s = ideas.get(n.dataset.idea);
-            // only the automations that switch the members together can use such a group
-            const takes = (l) => s.members.some((m) => m.entity_id === l.b) && (!!s.by || s.uses.some((u) => u.entity_id === l.a));
-            if (s) boxes.set(`idea:${s.id}`, { area, col: 1, takes, x: n.offsetLeft, y: n.offsetTop, w: n.offsetWidth, h: n.offsetHeight });
+            if (s && !s.dismissed) boxes.set(`idea:${s.id}`, { area, col: 1, takes: (l) => this._takes(s, l), x: n.offsetLeft, y: n.offsetTop, w: n.offsetWidth, h: n.offsetHeight });
           }
         });
         lines = linePaths(links, boxes);
@@ -1390,7 +1405,7 @@ class GroupManagerPanel extends HTMLElement {
       svg.innerHTML = html;
     }
     this.shadowRoot.querySelector(".legend").hidden = !lines.length;
-    this.shadowRoot.querySelector(".for-ideas").hidden = !lines.some((l) => l.cls.includes("idea"));
+    this.shadowRoot.querySelector(".for-direct").hidden = !links.some((l) => l.direct);
   }
 
   // ---- the pages of one item ----
@@ -3165,6 +3180,7 @@ const STYLE = `
   --gm-line: var(--divider-color, #e0e0e0);
   --gm-edge: var(--ha-color-border-neutral-loud, var(--secondary-text-color));
   --gm-link: color-mix(in srgb, var(--primary-color) 60%, var(--primary-text-color));
+  --gm-direct: color-mix(in srgb, var(--error-color, #db4437) 85%, var(--primary-text-color));
   --gm-soft: var(--ha-color-fill-primary-normal-resting, color-mix(in srgb, var(--primary-color) 14%, transparent));
   --gm-quiet: var(--ha-color-fill-neutral-normal-resting, var(--secondary-background-color, rgba(127, 127, 127, 0.14)));
 }
@@ -3215,7 +3231,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .e.dev { stroke: var(--primary-color); stroke-width: 4; opacity: 0.4; }
 .e.lit { stroke: var(--gm-link); stroke-width: 2; opacity: 1; }
 .e.dev.lit { stroke: var(--primary-color); stroke-width: 4; }
-.e.idea { stroke-dasharray: 6 4; }
+.e.direct, .e.direct.lit { stroke: var(--gm-direct); }
+.e.direct { opacity: 0.7; }
+.e.direct.lit { opacity: 1; }
 .e.dim { opacity: 0.13; }
 .cols { display: flex; flex-direction: column; gap: ${sp(5)}; }
 .area-block { padding: ${sp(4)} ${sp(5)} ${sp(5)}; border: 1px solid var(--gm-line); border-radius: ${br("lg")}; background: color-mix(in srgb, var(--gm-quiet) 45%, transparent); }

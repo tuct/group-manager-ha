@@ -59,13 +59,15 @@ The cards of remotes, automations, lights and switches show only the name, the i
 
 - A thin line: Home Assistant sends the commands.
 - A thick line: the devices do it. This also works without Home Assistant.
-- A dashed line: a direct connection that a suggested group can replace. The line goes through the card of the suggested group, which has a dashed border.
+- A red line: a direct connection, without a group. If a suggested group can replace the connection, the line goes through the card of that group. This card has a dashed border. If you dismiss the suggestion, the line is gray.
 
 Groups that no remote, automation or script controls are at the end of their area, with the mark **No remote or automation**. A crossed-out icon shows a remote, light or switch that is not available. Items that are not available are at the end of their list.
 
 The mark **Direct** with a remote icon shows a light or switch that a remote controls directly, or through an automation. We recommend a group between a remote and its lights. To replace, add or remove a light later, you change only the group. The remote and the automations stay the same. Group Manager suggests a group for each of these lights and switches. Refer to [Create a group from a suggestion](#create-a-group-from-a-suggestion).
 
-The mark **Direct** with a robot icon shows a light or switch that an automation controls directly. A group is optional here, but it can make later changes easier. The mark does not show for scripts, for automations that are not available, and for automations that select their targets when they run.
+The mark **Direct** with a robot icon shows a light or switch that an automation controls directly. A group is optional here, but it can make later changes easier. The mark does not show for scripts and for automations that are not available.
+
+Some automations select their lights with a template. Group Manager cannot change a template. After you create the group, put its entity ID in the template. The preview shows these automations below **Change these yourself**.
 
 The mark **Can be a light** shows a switch that you can show as a light.
 

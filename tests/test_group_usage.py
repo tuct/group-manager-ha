@@ -143,6 +143,7 @@ async def house(hass: HomeAssistant, hass_ws_client, group_setup: None, tmp_path
         {"id": "on", "alias": "On", **base, "actions": [on("light.a", brightness_pct=45), B]},
         {"id": "one", "alias": "One", **base, "actions": [{**step, "entity_id": registry_id}]},
         {"id": "odd", "alias": "Odd", **base, "actions": [A, act("light.turn_off", "light.b")]},
+        {"id": "tpl", "alias": "Template", **base, "actions": [on("{{ 'light.a' }}")]},
         {"id": "none", "alias": "None", **base, "actions": [on("light.x")]},
     ]
     in_yaml = {"id": "y", "alias": "In YAML", **base, "actions": [A, B]}
@@ -211,6 +212,7 @@ async def test_choices(hass: HomeAssistant, house: Any) -> None:
         "On": ([True], []),
         "One": ([False], []),
         "Odd": ([], ["apart"]),
+        "Template": ([], ["template"]),
         "Home": ([False, False], []),
         "Wheel · CH 1": ([False], []),
         "In YAML": ([], ["yaml"]),

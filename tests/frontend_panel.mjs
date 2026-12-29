@@ -771,15 +771,16 @@ test("a light that a remote controls without a group: a mark on the card, and ad
   const alone = control("Night", ["light.c"]);
   const p = controlled([remote, auto, template, old, alone]);
   for (const id of ["light.a", "light.b", "light.c"]) p._hass.states[id] = { entity_id: id, state: "on", attributes: {} };
-  assert.deepEqual([...p._directs()], [["light.b", ["Dial"]], ["light.a", ["Wheel"]]]);
+  assert.deepEqual([...p._directs()], [["light.b", ["Dial"]], ["light.c", ["Dial"]], ["light.a", ["Wheel"]]]);
   const map = p._map();
   const card = (key) => p._cardHtml(map.all.get(key), null, null);
   assert.match(card("light.a"), /Direct remote/);
-  assert.doesNotMatch(card("light.c") + card(COUNTER.id), /Direct remote/);
+  assert.doesNotMatch(card(COUNTER.id), /Direct remote/);
   assert.match(p._lightHtml("light.a"), /Wheel controls this light without a group<[\s\S]*data-action="create-for" data-id="light\.a"/);
-  assert.doesNotMatch(p._lightHtml("light.c"), /We recommend a group/);
+  assert.doesNotMatch(p._lightHtml("light.a"), /template/);
+  assert.match(p._lightHtml("light.c"), /We recommend a group[\s\S]*Template selects the light with a template/);
   p._search = "direct remote";
-  assert.deepEqual(names(p._shown(map, "light")).sort(), ["a", "b"]);
+  assert.deepEqual(names(p._shown(map, "light")).sort(), ["a", "b", "c"]);
 });
 
 test("a light that an automation controls without a group: a mark on the card, and softer advice on its page", () => {
@@ -788,13 +789,13 @@ test("a light that an automation controls without a group: a mark on the card, a
     control("Sunrise", ["light.a"]),
     control("Dialed", ["light.b"], { triggers: [WHEEL] }),
     control("Other", ["light.b"]),
-    control("Template", ["light.c"], { certain: false }),
+    control("Template", ["light.d"], { certain: false }),
     control("Script", ["light.c"], { kind: "script" }),
     control("Broken", ["light.c"]),
   ]);
-  for (const id of ["light.a", "light.b", "light.c"]) p._hass.states[id] = { entity_id: id, state: "on", attributes: {} };
+  for (const id of ["light.a", "light.b", "light.c", "light.d"]) p._hass.states[id] = { entity_id: id, state: "on", attributes: {} };
   p._hass.states["automation.broken"] = { entity_id: "automation.broken", state: "unavailable", attributes: {} };
-  assert.deepEqual([...p._automated()], [["light.a", ["Sunset", "Sunrise"]], ["light.b", ["Other"]]]);
+  assert.deepEqual([...p._automated()], [["light.a", ["Sunset", "Sunrise"]], ["light.b", ["Other"]], ["light.d", ["Template"]]]);
   const map = p._map();
   const card = (key) => p._cardHtml(map.all.get(key), null, null);
   assert.match(card("light.a"), /Direct automation/);
@@ -804,8 +805,13 @@ test("a light that an automation controls without a group: a mark on the card, a
   assert.doesNotMatch(card("light.b"), /Direct automation/);
   assert.match(p._lightHtml("light.a"), /Sunset and Sunrise control this light without a group<[\s\S]*not each automation[\s\S]*data-action="create-for" data-id="light\.a"/);
   assert.match(p._lightHtml("light.b"), /Wheel controls this light without a group<[\s\S]*We recommend a group/);
+  // a template that selects the light is direct too, but the user must change it
+  assert.match(card("light.d"), /Direct automation/);
+  assert.match(p._lightHtml("light.d"), /Template selects the light with a template/);
+  // only lines past the groups are direct
+  assert.deepEqual(p._shownEdges(map).filter((e) => e.direct).map((e) => e.b).sort(), ["light.a", "light.a", "light.b", "light.b", "light.c", "light.c", "light.d"]);
   p._search = "direct automation";
-  assert.deepEqual(names(p._shown(map, "light")), ["a"]);
+  assert.deepEqual(p._shown(map, "light").map((n) => n.key).sort(), ["light.a", "light.d"]);
 });
 
 test("a light that is controlled without a group: a suggested group, that can be dismissed", () => {
@@ -823,8 +829,11 @@ test("a light that is controlled without a group: a suggested group, that can be
   html = p._suggestionHtml("direct:light.a,light.b");
   assert.match(html, /Wheel controls these lights without a group<[\s\S]*We recommend a group[\s\S]*Controlled by[\s\S]*create-suggested/);
   assert.match(p._lightHtml("light.c"), /without a group<[\s\S]*data-action="dismiss" data-id="direct:light\.c"/);
-  // dismissed: behind the button, and no advice on the page of the light
+  const red = () => p._shownEdges(p._map()).filter((e) => e.direct).map((e) => e.b);
+  assert.ok(red().includes("light.c"));
+  // dismissed: behind the button, no advice on the page of the light, and the line is not red
   p._data.dismissed = ["direct:light.c"];
+  assert.ok(!red().includes("light.c") && red().includes("light.d"));
   assert.doesNotMatch(p._lightHtml("light.c"), /without a group</);
   assert.doesNotMatch(p._colsHtml(p._map()), /data-id="direct:light\.c"/);
   assert.match(p._dismissedHtml(), /Show dismissed suggestions \(1\)/);
@@ -1356,10 +1365,10 @@ test("the lines: behind the suggested group that can take them over, the others 
   const box = (col, y, extra = {}) => ({ area: 0, col, x: col * 500, y, w: 280, h: 60, ...extra });
   const takes = (l) => l.a === "on" && l.b !== "other";
   const boxes = new Map([["on", box(0, 0)], ["off", box(0, 100)], ["idea", box(1, 0, { takes })], ["l1", box(2, 0)], ["l2", box(2, 100)], ["other", box(2, 200)]]);
-  const link = (a, b, state = "dim") => ({ a, b, state });
+  const link = (a, b, state = "dim") => ({ a, b, state, direct: true });
   const lines = linePaths([link("on", "l1"), link("on", "l2", "lit"), link("on", "other"), link("off", "l1")], boxes);
   // one line to the group, one to each member; it is lit if one of its connections is
-  assert.deepEqual(lines.map((l) => l.cls), ["e idea lit", "e idea dim", "e idea lit", "e dim", "e dim"]);
+  assert.deepEqual(lines.map((l) => l.cls), ["e direct lit", "e direct dim", "e direct lit", "e direct dim", "e direct dim"]);
   assert.match(lines[0].d, / 500 30$/);
   assert.match(lines[1].d, /^M780 27 /);
   assert.match(lines[2].d, /^M780 33 /);

@@ -177,6 +177,22 @@ def test_some(actions: Any, expected: Any, extra: set[str]) -> None:
     assert used.extra == extra
 
 
+def test_controls_in_template() -> None:
+    """A template that selects a device, or an entity by its registry id."""
+    lamp, entry, other = "a" * 32, "b" * 32, "c" * 32
+    resolver = Resolver(
+        entity=lambda e: "light.a" if e == entry else None,
+        device=lambda d: ["light.a"] if d == lamp else [],
+    )
+    for key, expected in ((lamp, True), (entry, True), (other, False)):
+        actions = [
+            {"action": "light.toggle", "target": {"device_id": f"{{% if x %}}{key}{{% endif %}}"}}
+        ]
+        assert controls(actions, {"light.a"}, resolver) is expected
+        assert controls(actions, {"light.a"}, resolver, templates_only=True) is expected
+    assert not controls([A], {"light.a"}, RESOLVER, templates_only=True)
+
+
 def test_group_of_one() -> None:
     """A group of one light: nothing else follows, so it is a use of all members."""
     assert use_group({"actions": [A]}, GROUP, {"light.a"}, RESOLVER).config == {"actions": [ALL]}

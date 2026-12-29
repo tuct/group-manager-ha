@@ -45,6 +45,7 @@ _STORAGE_VERSION = 1
 
 # why the user must change a place
 LEFT_APART = "apart"  # its actions differ, or something is between them
+LEFT_TEMPLATE = "template"  # a template selects the lights when it runs
 LEFT_BLUEPRINT = "blueprint"
 LEFT_YAML = "yaml"  # the editor of Home Assistant cannot save it
 LEFT_CARD = "card"  # a card selects its entity with a template
@@ -315,8 +316,10 @@ class GroupUsage:
                     "extra": self._names(used.extra),
                 }
             )
-        if controls(actions_of(use(ALL, SOME).config), members, resolver):
-            item.left = [LEFT_APART]
+        rest = actions_of(use(ALL, SOME).config)
+        if controls(rest, members, resolver):
+            template = controls(rest, members, resolver, templates_only=True)
+            item.left = [LEFT_TEMPLATE if template else LEFT_APART]
         return _changed(item, place.config, use(*chosen).config)
 
     def _dashboard(

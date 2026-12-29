@@ -38,6 +38,9 @@ _QUESTIONS = frozenset({"if", "conditions", "while", "until", "wait_template", "
 _NO_EFFECT = frozenset({"notify", "persistent_notification", "logbook", "system_log", "tts"})
 
 
+_ID = re.compile(r"\b[0-9a-f]{32}\b")  # of a device, or of an entity in the registry
+
+
 @dataclass(slots=True)
 class Used:
     """A configuration with the group in it, and what is different."""
@@ -90,9 +93,12 @@ def use_group(
     return worker.used
 
 
-def controls(actions: Any, members: Collection[str], resolver: Resolver) -> bool:
+def controls(
+    actions: Any, members: Collection[str], resolver: Resolver, *, templates_only: bool = False
+) -> bool:
     """An action names one of these entities, in any way; conditions and messages do not count."""
     ids = "|".join(re.escape(m) for m in sorted(members, key=len, reverse=True))
+    members = frozenset(members)
     in_text = re.compile(rf"(?:(?<=\bstates\.)|(?<![\w.]))(?:{ids})(?!\w)")
 
     def named(value: Any) -> bool:
@@ -102,8 +108,14 @@ def controls(actions: Any, members: Collection[str], resolver: Resolver) -> bool
             return any(named(v) for k, v in value.items() if k not in _QUESTIONS)
         if isinstance(value, (list, tuple)):
             return any(named(v) for v in value)
-        return isinstance(value, str) and (
-            in_text.search(value) is not None or resolver.entity(value) in members
+        if not isinstance(value, str) or (templates_only and "{" not in value):
+            return False
+        if in_text.search(value) is not None or resolver.entity(value) in members:
+            return True
+        # a template can also select a device, or an entity by its registry id
+        return "{" in value and any(
+            resolver.entity(key) in members or not members.isdisjoint(resolver.device(key))
+            for key in _ID.findall(value)
         )
 
     return named(actions)
