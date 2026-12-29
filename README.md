@@ -62,11 +62,11 @@ The cards of remotes, automations, lights and switches show only the name, the i
 
 Groups that no remote, automation or script controls are at the end of their area, with the mark **No remote or automation**. A crossed-out icon shows a remote, light or switch that is not available. Items that are not available are at the end of their list.
 
-The mark **Direct** with a remote icon shows a light or switch that a remote controls directly, or through an automation. We recommend a group between a remote and its lights. To replace, add or remove a light later, you change only the group. The remote and the automations stay the same. To make the group, open the light and select **Create group**.
-
-A light icon in the second line of a switch shows that the switch can be a light.
+The mark **Direct** with a remote icon shows a light or switch that a remote controls directly, or through an automation. We recommend a group between a remote and its lights. To replace, add or remove a light later, you change only the group. The remote and the automations stay the same. Group Manager suggests a group for each of these lights and switches. Refer to [Create a group from a suggestion](#create-a-group-from-a-suggestion).
 
 The mark **Direct** with a robot icon shows a light or switch that an automation controls directly. A group is optional here, but it can make later changes easier. The mark does not show for scripts, for automations that are not available, and for automations that select their targets when they run.
+
+The mark **Can be a light** shows a switch that you can show as a light.
 
 A dashboard icon or a screen icon on a card shows that the item is on a dashboard or on a Tessera touch screen. Point to the icon to see the names. The page of the item also shows them.
 
@@ -164,19 +164,24 @@ There is no hint for these groups:
 
 ### Create a group from a suggestion
 
-Some automations and scripts switch two or more lights or switches together. Group Manager finds them and suggests a group.
+Group Manager suggests a group in these two conditions:
 
-1. Go to **Suggested** below the groups. The suggestions with the most automations are first.
-2. Select **Open details** on a suggestion. The page shows the members and the automations that use them.
+- Automations and scripts switch two or more lights or switches together.
+- A remote or an automation controls a light or switch directly, without a group. The group can have only one member. You can add more members later.
+
+1. Find a card with the text **Suggested group**. It is below the groups of the area.
+2. Select **Open details** on a suggestion. The page shows the members and what controls them.
 3. Select **Create group**. The form contains the members, and a name if Group Manager finds one.
 4. Select **Create**.
 5. A preview opens. It shows each place that uses the lights. Select the places that use the group. Refer to [Select where a group is used](#select-where-a-group-is-used).
 
 If a group with the same members exists, the suggestion shows that group. Select **Show preview** to use it.
 
-To hide a suggestion, select **Dismiss** on its page. To see it again, select **Show dismissed suggestions** below the groups.
+To ignore a suggestion, select the **X** on its card, or **Dismiss** on its page. To see it again, select **Show dismissed suggestions** below the groups.
 
-Group Manager suggests a group only in these conditions:
+A direct light or switch gets its own suggestion. If the same buttons of a remote control some lights in the same way, they get one suggestion together. Lights and switches that are in a different suggestion, or not available, get none.
+
+Group Manager suggests a group for items that are switched together only in these conditions:
 
 - The actions are in the same sequence, with no delay, wait or condition between them.
 - The actions have the same command and the same data, for example the same color.
@@ -253,7 +258,7 @@ A lamp on a smart plug is a switch in Home Assistant. A light group cannot conta
 
 Group Manager does this for you. It also uses the new light in the places that use the switch.
 
-1. Type "can be a light" in the search field to find these switches. They have a light icon in the second line.
+1. Type "can be a light" in the search field to find these switches. They have the mark **Can be a light**.
 2. Select a switch, and select **Open details**.
 3. Select **Show as light**. A page opens and shows each place that uses the switch. Nothing changes yet. Select **Show changes** to see the lines before and after the change.
 4. If the switch is in a switch group, select if you want to convert the group. A light group with the same name then replaces it.

@@ -254,6 +254,7 @@ async def test_suggestion(hass: HomeAssistant, hass_ws_client, hass_storage, gro
         )
         event = (await client.receive_json())["event"]
         assert event["suggestions"][0]["dismissed"] is dismissed
+        assert event["dismissed"] == [found["id"]] * dismissed
         assert (await client.receive_json())["success"]
         assert hass_storage[f"{DOMAIN}.dismissed"]["data"]["ids"] == [found["id"]] * dismissed
         # a reload reads the stored ones

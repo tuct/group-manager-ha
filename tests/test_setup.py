@@ -51,6 +51,7 @@ async def test_websocket(hass: HomeAssistant, hass_ws_client, group_setup: None)
     assert first == {
         "groups": [],
         "suggestions": [],
+        "dismissed": [],
         "controls": [],
         "screens": [],
         "networks": {},

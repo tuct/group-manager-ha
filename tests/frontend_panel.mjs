@@ -808,6 +808,33 @@ test("a light that an automation controls without a group: a mark on the card, a
   assert.deepEqual(names(p._shown(map, "light")), ["a"]);
 });
 
+test("a light that is controlled without a group: a suggested group, that can be dismissed", () => {
+  const wheel = control("Wheel", ["light.a", "light.b"], { kind: "bilresa", buttons: ["Button 1"] });
+  const p = controlled([wheel, control("Night", ["light.c", "light.d", "light.sofa", "light.gone"])]);
+  for (const id of ["light.a", "light.b", "light.c", "light.d", "light.sofa"]) p._hass.states[id] = { entity_id: id, state: "on", attributes: {} };
+  p._hass.states["light.gone"] = { entity_id: "light.gone", state: "unavailable", attributes: {} };
+  p._data.suggestions = [suggestion("", ["light.sofa", "light.floor"], ["automation.tv"])];
+  const ids = () => p._directIdeas().map((s) => s.id);
+  // one button for two lights is one group; an automation can use its lights at different times
+  assert.deepEqual(ids(), ["direct:light.a,light.b", "direct:light.c", "direct:light.d"]);
+  let html = p._colsHtml(p._map());
+  assert.match(html, /a and b<\/span>\s*<span class="sub">Suggested group · direct control by Wheel</);
+  assert.match(html, /data-action="dismiss" data-id="direct:light\.c" aria-label="Dismiss the suggestion for c"/);
+  html = p._suggestionHtml("direct:light.a,light.b");
+  assert.match(html, /Wheel controls these lights without a group<[\s\S]*We recommend a group[\s\S]*Controlled by[\s\S]*create-suggested/);
+  assert.match(p._lightHtml("light.c"), /without a group<[\s\S]*data-action="dismiss" data-id="direct:light\.c"/);
+  // dismissed: behind the button, and no advice on the page of the light
+  p._data.dismissed = ["direct:light.c"];
+  assert.doesNotMatch(p._lightHtml("light.c"), /without a group</);
+  assert.doesNotMatch(p._colsHtml(p._map()), /data-id="direct:light\.c"/);
+  assert.match(p._dismissedHtml(), /Show dismissed suggestions \(1\)/);
+  assert.match(p._suggestionHtml("direct:light.c"), />Restore</);
+  // other buttons do not switch the lights together
+  wheel.does["light.b"] = wheel.does["light.b"].map((x) => ({ ...x, part: "Button 2" }));
+  p._data = { ...p._data };
+  assert.deepEqual(ids(), ["direct:light.a", "direct:light.b", "direct:light.c", "direct:light.d"]);
+});
+
 // ---- a switch as a light ----
 
 const SWITCHES = { "switch.p1": ["on", { friendly_name: "Desk lamp" }], "switch.p2": ["off", { friendly_name: "Pump" }], "switch.q1": ["off", { friendly_name: "Fan" }] };

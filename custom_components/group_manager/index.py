@@ -143,6 +143,7 @@ class GroupIndex:
         return {
             "groups": [g.as_dict() for g in groups],
             "suggestions": suggestions,
+            "dismissed": sorted(self._dismissed),
             "controls": [asdict(c) for c in controls],
             "screens": [asdict(s) for s in screens],
             "networks": matter_networks(self.hass),

@@ -15,6 +15,7 @@ const versionOf = (v) => String(v).replace(/-[0-9a-f]{10}$/, "");
 
 const ICONS = {
   menu: "M3,6H21V8H3V6M3,11H21V13H3V11M3,16H21V18H3V16Z",
+  close: "M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z",
   back: "M20,11V13H8L13.5,18.5L12.08,19.92L4.16,12L12.08,4.08L13.5,5.5L8,11H20Z",
   plus: "M19,13H13V19H11V13H5V11H11V5H13V11H19V13Z",
   info: "M11,9H13V7H11M12,20C7.59,20 4,16.41 4,12C4,7.59 7.59,4 12,4C16.41,4 20,7.59 20,12C20,16.41 16.41,20 12,20M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M11,17H13V11H11V17Z",
@@ -866,7 +867,51 @@ class GroupManagerPanel extends HTMLElement {
   }
 
   _suggestion(id) {
-    return this._suggestions().find((s) => s.id === id) || null;
+    const own = (s) => s.id === id;
+    return this._suggestions().find(own) || this._directIdeas().find(own) || null;
+  }
+
+  // All suggested groups: what automations switch together, then what is controlled without a group.
+  _ideas() {
+    return [...this._suggestions(), ...this._directIdeas()];
+  }
+
+  // A group for each light or switch that a remote or an automation controls without one, if no
+  // other suggestion has it. Together only if the same buttons of the same remotes do the same.
+  _directIdeas() {
+    this._index();
+    const directs = this._directs();
+    const automated = this._automated();
+    const covered = new Set(this._suggestions().flatMap((s) => s.members.map((m) => m.entity_id)));
+    const dismissed = new Set(this._data?.dismissed || []);
+    const shown = new Set(this._lights().map((l) => l.entity_id)); // not the hidden ones
+    const sets = new Map();
+    for (const id of [...new Set([...directs.keys(), ...automated.keys()])].sort()) {
+      if (covered.has(id) || !shown.has(id) || this._state(id).state === "unavailable") continue;
+      const controls = (this._controls.get(id) || []).filter((c) => !c.warning);
+      const same = controls.length && controls.every((c) => this._hasButtons(c));
+      const key = same ? JSON.stringify([id.split(".")[0], this._areaOf(id), controls.map((c) => [c.id, c.does[id]])]) : id;
+      sets.set(key, [...(sets.get(key) || []), id]);
+    }
+    return [...sets.values()].map((ids) => {
+      const id = `direct:${ids.join(",")}`;
+      const group = (this._data.groups || []).find((g) => this._canUse(g) && g.members.length === ids.length && g.members.every((m) => ids.includes(m.entity_id)));
+      return {
+        id, domain: ids[0].split(".")[0], name: "", uses: [], existing: group?.id || null, dismissed: dismissed.has(id), remote: directs.has(ids[0]), by: directs.get(ids[0]) || automated.get(ids[0]),
+        members: ids.map((e) => this._membersByEntity.get(e) || { entity_id: e, name: this._name(e), protocol: this._talks(e).protocol }),
+      };
+    });
+  }
+
+  // why a group is better than direct control
+  _directAdvice({ remote, by, domain, members }) {
+    const { one, many } = DOMAINS[domain];
+    return [
+      `${listed(by)} ${by.length === 1 ? "controls" : "control"} ${members.length === 1 ? `this ${one}` : `these ${many}`} without a group`,
+      remote
+        ? `We recommend a group between a remote and its ${many}, also for one ${one}. To replace, add, or remove a ${one} later, you change only the group. The remote and the automations stay the same.`
+        : `A group can make later changes easier. To replace, add, or remove a ${one}, you change only the group, not each automation.`,
+    ];
   }
 
   _suggestionName(s) {
@@ -1117,7 +1162,7 @@ class GroupManagerPanel extends HTMLElement {
     for (const { col } of COLS) for (const n of this._shown(map, col)) at(n.section)[col].push(n);
     for (const n of this._others(map)) at(n.section).others.push(n);
     if (!this._connectedOnly())
-      for (const s of this._suggestions().filter((x) => !x.dismissed)) {
+      for (const s of this._ideas().filter((x) => !x.dismissed)) {
         const areas = new Set(s.members.map((m) => this._areaName(this._areaOf(m.entity_id))));
         at((areas.size === 1 && [...areas][0]) || NO_AREA).ideas.push(s);
       }
@@ -1226,7 +1271,7 @@ class GroupManagerPanel extends HTMLElement {
       const direct = (shape, label, quiet = "") => `<span class="tip${quiet}" role="img" aria-label="${label}, without a group" title="${label}, without a group">${icon(shape)}<span>Direct</span></span>`;
       const hints = how
         ? ""
-        : [n.gone && sub("Unavailable"), n.direct && direct(ICONS.remote, "Direct remote"), n.automated && direct(ICONS.robot, "Direct automation", " unused"), n.asLight && `<span class="tip" role="img" aria-label="Can be a light" title="Can be a light">${icon(ICONS.light)}</span>`].filter(Boolean).join("");
+        : [n.gone && sub("Unavailable"), n.direct && direct(ICONS.remote, "Direct remote"), n.automated && direct(ICONS.robot, "Direct automation", " unused"), n.asLight && `<span class="tip">${icon(ICONS.light)}<span>Can be a light</span></span>`].filter(Boolean).join("");
       const screens = this._screensHtml(n.screens);
       body = `<span class="text"><span class="row">${name}${conns}</span>${lines}${hints || screens ? `<span class="row"><span class="hints">${hints}</span>${screens}</span>` : ""}</span>`;
       small = ` light${hints || screens || lines ? "" : " one"}`;
@@ -1272,15 +1317,19 @@ class GroupManagerPanel extends HTMLElement {
 
   _ideaHtml(s) {
     const existing = this._existing(s);
-    return `<div class="item idea"><span class="name">${esc(this._suggestionName(s))}</span>
-      <span class="sub">${esc(existing ? `${existing.name} has the same members` : `${s.dismissed ? "Switched" : "Suggested group · switched"} together by ${this._usedBy(s)}`)}</span>
+    const how = s.by ? `${s.dismissed ? "Direct" : "Suggested group · direct"} control by ${listed(s.by)}` : `${s.dismissed ? "Switched" : "Suggested group · switched"} together by ${this._usedBy(s)}`;
+    const name = this._suggestionName(s);
+    return `<div class="item idea"><span class="name">${esc(name)}</span>
+      <span class="sub">${esc(existing ? `${existing.name} has the same members` : how)}</span>${
+        s.dismissed ? "" : `<button class="icon-btn" data-action="dismiss" data-id="${esc(s.id)}" aria-label="${esc(`Dismiss the suggestion for ${name}`)}" title="Dismiss">${icon(ICONS.close)}</button>`
+      }
       <div class="actions"><button class="btn plain" data-action="open" data-kind="suggestion" data-id="${esc(s.id)}">Open details</button>${
         existing || s.dismissed ? "" : `<button class="btn outlined" data-action="create-suggested" data-id="${esc(s.id)}">Create group</button>`
       }</div></div>`;
   }
 
   _dismissedHtml() {
-    const dismissed = this._suggestions().filter((s) => s.dismissed);
+    const dismissed = this._ideas().filter((s) => s.dismissed);
     if (!dismissed.length) return "";
     return `<button class="btn plain" data-action="dismissed-too" aria-expanded="${this._dismissedToo}">${this._dismissedToo ? "Hide" : "Show"} dismissed suggestions (${dismissed.length})</button>${
       this._dismissedToo ? `<div class="items">${dismissed.map((s) => this._ideaHtml(s)).join("")}</div>` : ""
@@ -1431,18 +1480,16 @@ class GroupManagerPanel extends HTMLElement {
 
   _lightHtml(entityId) {
     const l = this._light(entityId);
-    const { one, many } = DOMAINS[entityId.split(".")[0]];
+    const { one } = DOMAINS[entityId.split(".")[0]];
     const groups = l.controls.through.map((t) => t.group);
     const remotes = this._directs().get(entityId);
     const by = remotes || this._automated().get(entityId);
-    const advice = by
+    const idea = by && this._directIdeas().find((s) => s.members.some((m) => m.entity_id === entityId));
+    const advice = by && !idea?.dismissed
       ? alertBox(
           "info",
-          `${listed(by)} ${by.length === 1 ? "controls" : "control"} this ${one} without a group`,
-          remotes
-            ? `We recommend a group between a remote and its ${many}, also for one ${one}. To replace, add, or remove a ${one} later, you change only the group. The remote and the automations stay the same.`
-            : `A group can make later changes easier. To replace, add, or remove a ${one}, you change only the group, not each automation.`,
-          `<button class="btn plain" data-action="create-for" data-id="${esc(entityId)}">Create group</button>`,
+          ...this._directAdvice({ remote: !!remotes, by, domain: entityId.split(".")[0], members: [entityId] }),
+          `<div class="alert-actions"><button class="btn plain" data-action="create-for" data-id="${esc(entityId)}">Create group</button>${idea ? `<button class="btn plain" data-action="dismiss" data-id="${esc(idea.id)}">Dismiss</button>` : ""}</div>`,
         )
       : "";
     const row = (g) => `<button class="member" ${this._open("group", g.id)}><span class="m-name">${this._which("Group", g.name)}</span><span class="m-state sub">${KINDS[this._factsOf(g).kind].label}</span>${icon(ICONS.next)}</button>`;
@@ -2097,19 +2144,21 @@ class GroupManagerPanel extends HTMLElement {
     const s = this._suggestion(id);
     if (!s) return GONE;
     const existing = this._existing(s);
-    const { many, group } = DOMAINS[s.domain];
+    const { one, many, group } = DOMAINS[s.domain];
     const facts = this._facts(
       s.members.map((m) => m.entity_id),
       s.domain,
     );
-    const what = this._usedBy(s);
+    const what = s.by ? listed(s.by) : this._usedBy(s);
     const hint = existing
       ? alertBox(
           "info",
           `${existing.name} has the same members`,
-          `Use ${existing.name} in ${what} in place of the separate ${many}. You see a preview first.`,
+          `Use ${existing.name} in ${what} in place of the ${s.members.length === 1 ? one : `separate ${many}`}. You see a preview first.`,
           `<div class="alert-actions"><button class="btn outlined" ${this._open("use-group", existing.id)}>Show preview</button><button class="btn plain" ${this._open("group", existing.id)}>Show ${esc(existing.name)}</button></div>`,
         )
+      : s.by
+      ? alertBox("info", ...this._directAdvice(s))
       : alertBox(
           "info",
           `${capital(what)} ${s.uses.length === 1 ? "switches" : "switch"} these ${many} together`,
@@ -2126,10 +2175,10 @@ class GroupManagerPanel extends HTMLElement {
         : `<button class="member" data-action="more-info" data-entity="${esc(u.entity_id)}"><span class="m-name">${which}</span></button>`;
     };
     return `${this._head(this._suggestionName(s), [`Suggested ${group.toLowerCase()}`, ...facts.protocols])}
-      <div class="two"><div>${hint}${dims}${existing ? "" : this._alsoControls(s)}
+      <div class="two"><div>${hint}${dims}${existing || s.by ? "" : this._alsoControls(s)}
       ${existing ? "" : `<div class="kind-box ${facts.kind}"><strong>${esc(facts.label)}</strong><div>${esc(facts.text)}</div></div>`}
       <h3>${plural(s.members.length, "member")}</h3>${s.members.map((m) => this._memberRow(m)).join("")}</div>
-      <div><h3>Used by</h3>${s.uses.map(use).join("")}</div></div>
+      ${s.by ? this._controlsHtml(s.members[0].entity_id, DOMAINS[s.domain].one) : `<div><h3>Used by</h3>${s.uses.map(use).join("")}</div>`}</div>
       <div class="actions"><button class="btn plain" data-action="dismiss" data-id="${esc(s.id)}">${s.dismissed ? "Restore" : "Dismiss"}</button>${
         existing ? "" : `<button class="btn accent" data-action="create-suggested" data-id="${esc(s.id)}">Create group</button>`
       }</div>`;
@@ -3173,6 +3222,8 @@ h3.section, h4.section { margin: ${sp(4)} ${sp(1)} ${sp(2)}; font-size: ${fs("m"
 .item.light .hints { display: flex; gap: ${sp(3)}; min-width: 0; }
 .item.light .hints > span { margin: 0; min-width: 0; flex-wrap: nowrap; white-space: nowrap; }
 .item.light .hints > span > span { overflow: hidden; text-overflow: ellipsis; }
+/* the icons stand on the line of the text */
+.item.light .hints svg { position: relative; top: -2px; }
 .item.light .conns { flex-wrap: nowrap; max-width: none; }
 .item > button:focus-visible { outline-offset: -3px; border-radius: ${br("lg")}; }
 .item.near { border-color: var(--primary-color); }
@@ -3197,6 +3248,9 @@ h3.section, h4.section { margin: ${sp(4)} ${sp(1)} ${sp(2)}; font-size: ${fs("m"
 .alert-actions { display: flex; flex-wrap: wrap; gap: ${sp(2)}; }
 .bad { color: color-mix(in srgb, var(--error-color, #db4437) 80%, var(--primary-text-color)); }
 .idea { padding: ${sp(3)}; }
+.idea > .name { display: block; padding-inline-end: ${sp(8)}; }
+.idea > .icon-btn { position: absolute; top: 0; inset-inline-end: 0; width: 40px; height: 40px; margin: 0; color: var(--secondary-text-color); }
+.idea > .icon-btn svg { width: 20px; height: 20px; }
 .idea .actions { justify-content: flex-start; gap: ${sp(2)}; }
 .page { background: var(--gm-card); border: 1px solid var(--ha-card-border-color, var(--gm-line));
   border-radius: var(--ha-card-border-radius, 12px); padding: ${sp(6)}; }
