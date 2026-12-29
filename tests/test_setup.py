@@ -10,6 +10,7 @@ from custom_components.group_manager.const import CONF_Z2M_BASE_TOPIC, DOMAIN
 from homeassistant.config_entries import SOURCE_USER
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers import area_registry as ar, entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from .conftest import add_entity, setup_group_manager
@@ -87,6 +88,34 @@ async def test_websocket(hass: HomeAssistant, hass_ws_client, group_setup: None)
     await client.send_json_auto_id({"type": "group_manager/helper/delete", "entry_id": entry_id})
     assert (await client.receive_json())["success"]
     assert hass.config_entries.async_get_entry(entry_id) is None
+
+
+async def test_websocket_create_like(hass: HomeAssistant, hass_ws_client) -> None:
+    """A group around another group gets the area of that group."""
+    add_entity(hass, "deconz", "light.sofa")
+    add_entity(hass, "matter", "light.desk")
+    registry = er.async_get(hass)
+    area = ar.async_get(hass).async_create("Living room")
+    registry.async_update_entity("light.sofa", area_id=area.id)
+    await setup_group_manager(hass)
+    client = await hass_ws_client(hass)
+    for name, like, expected in (
+        ("Sofa all", "light.sofa", area.id),
+        ("Desk all", "light.desk", None),
+    ):
+        await client.send_json_auto_id(
+            {
+                "type": "group_manager/helper/create",
+                "domain": "light",
+                "name": name,
+                "entities": ["light.sofa", "light.desk"],
+                "like": like,
+            }
+        )
+        created = await client.receive_json()
+        assert created["success"], created
+        (entity,) = er.async_entries_for_config_entry(registry, created["result"]["entry_id"])
+        assert entity.area_id == expected
 
 
 async def test_websocket_not_loaded(hass: HomeAssistant, hass_ws_client) -> None:

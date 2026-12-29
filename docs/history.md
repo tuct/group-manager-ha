@@ -23,6 +23,11 @@ The first version.
 - **Can be lights**: Group Manager can show a switch as a light and use the light in automations, scripts, scenes, dashboards and IKEA BILRESA bindings. It can convert a full switch group, and it can go back.
 - One suggestion in place of two when only some of the lights have a brightness.
 - After you create a group, a preview shows each place that uses its lights: automations, scripts, dashboard cards and IKEA BILRESA remotes. You select where the group is used, and you can change each place back later.
+- **Add lights** to a group, also to a native Zigbee group: Group Manager makes a hybrid group around it, uses it where the native group was used, and shows a preview first. **Undo** puts everything back.
+- **Keep the lights together**: when a remote controls a part of a hybrid group directly, the other lights follow with the same state, brightness and color.
+- Group Manager finds automations that make lights follow a group, and suggests to add these lights to the group. It can turn off the automations that the group replaces.
+- A suggestion that fits a group offers **Add to …**.
+- The form uses a native group in place of its lights.
 - **Show changes** shows the lines before and after a change.
 - Remotes, automations and scripts show their area. **Set areas** suggests an area for each item that has none, from what is connected to it, and sets many areas together. You can change the area of one item on its page or on the start page.
 - A switch that is shown as a light has its own icon, and the connection of the switch.

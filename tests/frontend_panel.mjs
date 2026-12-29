@@ -1432,3 +1432,271 @@ test("a selection does not move the areas", () => {
   p._only = true;
   assert.deepEqual(order(), ["Attic", "Office", "No area"]);
 });
+
+// ---- add lights to a group, and keep a hybrid group together ----
+
+const FOLLOW = suggestion("", ["switch.p1", "switch.p2"], ["automation.on", "automation.off"], {
+  id: "follow:light.counter:switch.p1,switch.p2",
+  follow: { leader: "light.counter", name: "Counter", replaces: ["automation.off", "automation.on"], missing: ["light.gone"] },
+});
+const DIMMER = control("Dimmer", ["light.counter"], { id: "deconz:1", kind: "deconz", entity_id: null, buttons: ["On button"], does: { "light.counter": [{ part: "On button", press: "press", does: ["on"] }] } });
+const PART_USE = use("cook", { choices: [pick("automation:cook#all", { lights: ["Counter"] })] });
+const LEFT_USE = { ...use("Dimmer"), kind: "remote", key: "d", choices: [], left: ["device"], change: false };
+const SHOW = item("automation", "evening", { change: true, before: { id: "evening", a: 1 }, after: { id: "evening", a: 2 } });
+// answers of the backend for the whole way; fail: the type of a command that fails once
+function adding({ groups = [COUNTER], links = {}, fail = "", api = {} } = {}) {
+  const uses = ({ selected }) => ({ items: [{ ...PART_USE, change: !selected || selected.length > 0 }, LEFT_USE], back: [], names: {} });
+  const back = { ...SHOW, before: SHOW.after, after: SHOW.before };
+  const x = changing(
+    {
+      preview: { ...review([SHOW]), names: {} },
+      start: (m) => ({ record: "r", lights: { "switch.p1": "light.p1", "switch.p2": "light.p2" }, items: [m.record ? back : SHOW] }),
+      finish: { left: [], kept_groups: [] },
+      "group_manager/use_group/preview": uses,
+      "group_manager/use_group/start": uses,
+      "group_manager/helper/create": { entry_id: "new" },
+    },
+    { "config/automation/config/evening": SHOW.before, "config/automation/config/cook": PART_USE.before, ...api },
+  );
+  const { p, sent } = x;
+  p._data = { ...p._data, groups, links, controls: [DIMMER], suggestions: [FOLLOW] };
+  p._hass.states["light.counter"] = { entity_id: "light.counter", state: "on", attributes: { friendly_name: "Counter" } };
+  p._hass.callService = async (...args) => sent.push(["service", ...args]);
+  const real = p._hass.connection.sendMessagePromise;
+  p._hass.connection.sendMessagePromise = async (m) => {
+    if (m.type !== fail) return real(m);
+    fail = "";
+    throw { message: "No connection" };
+  };
+  p._ask = (q, act) => Object.assign(p, { asked: q, act });
+  return x;
+}
+async function added(id, options) {
+  const x = adding(options);
+  x.p._visit("add-to", id);
+  x.p._pageHtml();
+  await settled();
+  return x;
+}
+const WHOLE = "light.counter|switch.p1,switch.p2";
+const types = (sent) => sent.map((m) => (Array.isArray(m) ? m.slice(0, 3).join(" ") : m.type.replace("group_manager/", "")));
+
+test("lights that follow a group: the suggestion is to add them to it", () => {
+  const { p } = adding();
+  const card = p._ideaHtml(FOLLOW);
+  assert.match(card, /2 switches follow Counter<[\s\S]*Through 2 automations[\s\S]*data-kind="add-to" data-id="light\.counter\|switch\.p1,switch\.p2">Add to Counter</);
+  assert.doesNotMatch(card, /create-suggested/);
+  const html = p._suggestionHtml(FOLLOW.id);
+  assert.match(html, /2 automations make these switches follow Counter[\s\S]*btn accent" data-action="open" data-kind="add-to"/);
+  assert.doesNotMatch(html, /create-suggested/);
+  // a hybrid group that Counter leads is there already: add them to that one
+  const hybrid = helper("Mix", ["light.counter", "light.desk"]);
+  p._data.groups = [COUNTER, hybrid];
+  p._data.links = { [hybrid.id]: { enabled: true, leaders: ["light.counter"], chosen: false } };
+  assert.equal(p._fits(FOLLOW).target, "light.mix");
+});
+
+test("other suggestions that fit a group: it is in the set, all its lights are, or it has the same buttons", () => {
+  const fits = (ids, groups, extra = {}) => {
+    const p = suggesting([], groups);
+    return p._fits(suggestion("", ids, ["automation.on"], extra));
+  };
+  const pair = helper("Pair", ["light.a", "light.b"]);
+  assert.deepEqual(fits(["light.counter", "light.desk"], [COUNTER]), { target: "light.counter", ids: ["light.desk"] });
+  assert.deepEqual(fits(["light.a", "light.b", "light.desk"], [pair]), { target: "light.pair", ids: ["light.desk"] });
+  assert.equal(fits(["light.a", "light.desk"], [pair]), null);
+  assert.equal(fits(["light.counter", "light.pair", "light.desk"], [COUNTER, pair]), null); // two groups
+  assert.equal(fits(["light.a", "light.b"], [pair], { existing: pair.id }), null);
+  assert.equal(fits(["light.a", "light.b", "light.desk"], [{ ...pair, warnings: ["other_members"] }]), null);
+  // the group that can be edited comes first
+  const native2 = native("Two", ["light.a", "light.b"]);
+  assert.equal(fits(["light.a", "light.b", "light.desk"], [native2, pair]).target, "light.pair");
+  const p = suggesting([], [pair]);
+  const does = [{ part: "On button", press: "press", does: ["on"] }];
+  p._data.controls = [{ ...DIMMER, does: { "light.pair": does, "light.desk": does, "light.sofa": [{ ...does[0], press: "hold" }] } }];
+  const direct = (id) => p._fits(suggestion("", [id], [], { remote: true, by: ["Dimmer"] }));
+  assert.deepEqual(direct("light.desk"), { target: "light.pair", ids: ["light.desk"] });
+  assert.equal(direct("light.sofa"), null);
+  const html = p._suggestionHtml.call(Object.assign(p, { _suggestion: () => suggestion("Trio", ["light.a", "light.b", "light.desk"], ["automation.on"]) }), "x");
+  assert.match(html, /light\.pair fits[\s\S]*btn outlined" data-action="create-suggested"[^>]*>Create new group[\s\S]*btn accent"[^>]*>Add to light\.pair</);
+});
+
+test("the preview: a new group around a native one, with each step, and nothing is changed", async () => {
+  const { p, sent } = await added(WHOLE);
+  assert.deepEqual(types(sent).sort(), ["show_as/preview", "use_group/preview"]);
+  const asked = sent.find((m) => m.type.endsWith("use_group/preview"));
+  assert.deepEqual([asked.group, asked.part, asked.name, asked.skip], ["", "light.counter", "Counter all", FOLLOW.follow.replaces]);
+  const html = p._pageHtml();
+  assert.match(html, /Add 2 switches to Counter</);
+  assert.match(html, /Counter is a native group, so it can contain only lights of its own Zigbee network\. Group Manager makes a new group with Counter and Desk lamp and Pump in it/);
+  assert.match(html, /data-add="name" required value="Counter all"[\s\S]*Hybrid · 3 commands[\s\S]*Native part: one command[\s\S]*New: a switch, shown as a light/);
+  assert.match(html, /data-action="add-keep" data-id="" checked[\s\S]*Necessary for Dimmer[\s\S]*only while Group Manager is installed/);
+  assert.match(html, /data-action="add-off" data-id="automation\.off" checked[\s\S]*light\.gone does not exist any more/);
+  assert.match(html, /Will use the new group<[\s\S]*data-id="automation:cook#all" checked[\s\S]*Will use the new lights<[\s\S]*evening[\s\S]*Works without a change<[\s\S]*Dimmer/);
+  p._askAdd();
+  assert.equal(p.asked.title, "Add 2 switches to Counter?");
+  assert.equal(p.asked.text, "2 places will change. 2 automations will be turned off, not deleted. You can undo this.");
+  // without the link, the automations are still necessary, and so is a change of the remote
+  p._change.keep = false;
+  p._change.off = new Set();
+  const without = p._pageHtml();
+  assert.match(without, /data-action="add-off" data-id="automation\.off"\s+disabled>[\s\S]*Only possible if/);
+  assert.match(without, /Change these yourself<[\s\S]*Dimmer/);
+  p._change.name = " ";
+  p._askAdd();
+  assert.match(p._pageHtml(), /Enter a name for the group/);
+});
+
+test("the whole way, in order, and all of it back", async () => {
+  const api = {};
+  const { p, sent, toasts } = await added(WHOLE, { api });
+  sent.length = 0;
+  await p._runAdd(p._change);
+  assert.equal(p._change.error, "");
+  assert.deepEqual(types(sent), [
+    "show_as/preview", "use_group/preview", "show_as/start", "GET config/automation/config/evening ", "POST config/automation/config/evening [object Object]", "show_as/finish",
+    "helper/create", "link/set", "use_group/start", "GET config/automation/config/cook ", "POST config/automation/config/cook [object Object]", "service automation turn_off",
+  ]);
+  const by = (type) => sent.find((m) => m.type === `group_manager/${type}`);
+  assert.deepEqual([by("helper/create").entities, by("helper/create").domain, by("helper/create").like], [["light.counter", "light.p1", "light.p2"], "light", "light.counter"]);
+  assert.deepEqual(by("link/set"), { type: "group_manager/link/set", group: "helper:new", enabled: true });
+  assert.deepEqual([by("use_group/start").group, by("use_group/start").part, by("use_group/start").selected], ["helper:new", "light.counter", ["automation:cook#all"]]);
+  assert.equal(toasts[0].message, "2 switches added to Counter all");
+  assert.match(p._pageHtml(), /Counter all now controls all of them[\s\S]*data-action="undo-add"/);
+
+  sent.length = 0;
+  p._hass.callApi = async (method, path, body) => (method === "GET" ? structuredClone(path.endsWith("cook") ? PART_USE.after : SHOW.after) : sent.push([method, path, body]));
+  await toasts[0].undo();
+  assert.equal(p._change.error, "");
+  assert.deepEqual(types(sent), ["service automation turn_on", "POST config/automation/config/cook [object Object]", "helper/delete", "show_as/start", "POST config/automation/config/evening [object Object]", "show_as/finish"]);
+  assert.deepEqual(posts(sent), [PART_USE.before, SHOW.before]);
+  assert.match(p._pageHtml(), /Change undone[\s\S]*Everything is as before/);
+});
+
+test("a step that fails: the automations stay on, and Try again goes on from there", async () => {
+  const { p, sent } = await added(WHOLE, { fail: "group_manager/link/set" });
+  await p._runAdd(p._change);
+  assert.equal(p._change.error, "No connection");
+  assert.equal(types(sent).some((t) => t.startsWith("service")), false);
+  assert.match(p._pageHtml(), /The change stopped[\s\S]*data-action="retry-add"/);
+  sent.length = 0;
+  await p._runAdd(p._change);
+  assert.deepEqual(types(sent).filter((t) => !/^(GET|POST)/.test(t)), ["link/set", "use_group/start", "service automation turn_off"]);
+});
+
+test("undo stops where a place still uses the group", async () => {
+  const { p, sent } = await added(WHOLE);
+  await p._runAdd(p._change);
+  sent.length = 0;
+  p._hass.callApi = async () => ({ id: "cook", a: 9 }); // somebody changed it
+  await p._undoAdd(p._change);
+  assert.match(p._pageHtml(), /Could not undo everything[\s\S]*cook still uses the group, so the group stays/);
+  assert.equal(types(sent).includes("helper/delete"), false);
+});
+
+test("something changed since the preview: nothing is done", async () => {
+  const { p, sent } = await added(WHOLE);
+  p._change.use = { ...p._change.use, items: [] };
+  await p._runAdd(p._change);
+  assert.equal(types(sent).some((t) => /start|create/.test(t)), false);
+  assert.match(p._pageHtml(), /Something changed since you opened this page/);
+});
+
+test("a group that can be edited gets the lights itself; a light can lead without a group", async () => {
+  const pair = helper("Pair", ["light.a", "light.b"]);
+  const { p, sent } = await added("light.pair|light.desk", { groups: [COUNTER, pair], links: { [pair.id]: { enabled: false, leaders: [], chosen: false } } });
+  p._data.controls = [control("Evening", ["light.pair"])];
+  p._indexed = null;
+  assert.match(p._pageHtml(), /Pair then also controls light\.desk\.[\s\S]*Also controls the new lights<[\s\S]*Evening/);
+  assert.doesNotMatch(p._pageHtml(), /add-keep|data-add="name"/);
+  await p._runAdd(p._change);
+  const update = sent.find((m) => m.type?.endsWith("helper/update"));
+  assert.deepEqual([update.entry_id, update.entities, update.hide_members], ["Pair", ["light.a", "light.b", "light.desk"], true]);
+  sent.length = 0;
+  await p._undoAdd(p._change);
+  assert.deepEqual(sent.map((m) => m.entities), [["light.a", "light.b"]]);
+
+  const single = { ...FOLLOW, members: [member("light.desk")], follow: { ...FOLLOW.follow, leader: "light.sofa", name: "sofa" } };
+  const x = adding();
+  x.p._data.suggestions = [single];
+  x.p._visit("add-to", "light.sofa|light.desk");
+  x.p._pageHtml();
+  await settled();
+  await x.p._runAdd(x.p._change);
+  assert.deepEqual(x.sent.find((m) => m.type?.endsWith("link/set")).leaders, ["light.sofa"]);
+});
+
+test("select a group for a light, or lights for a group", () => {
+  const { p } = adding({ groups: [COUNTER, PLUGS, helper("Pair", ["light.a", "light.b"])] });
+  assert.match(p._lightHtml("switch.p1"), /data-kind="add-to" data-id="\|switch\.p1">Add to group</);
+  p._visit("add-to", "|switch.q1");
+  let html = p._pageHtml();
+  assert.match(html, /Add Fan to a group<[\s\S]*data-id="light\.counter"[\s\S]*Native[\s\S]*data-id="light\.pair"[\s\S]*data-id="switch\.plugs"[\s\S]*Create new group/);
+  p._change.search = "pair";
+  assert.doesNotMatch(p._pageHtml(), /data-id="light\.counter"/);
+  assert.match(p._detailHtml(COUNTER.id), /data-kind="add-to" data-id="light\.counter\|">Add lights</);
+  p._visit("add-to", "light.counter|");
+  html = p._pageHtml();
+  assert.match(html, /Add lights to Counter<[\s\S]*Desk lamp[\s\S]*Switch, shown as a light · Zigbee[\s\S]*data-action="add-next" disabled/);
+  p._change.picked.add("switch.p1");
+  assert.match(p._pageHtml(), /data-action="add-next" >/);
+  p._picked("light.counter", ["switch.p1"]);
+  assert.deepEqual(p._page, { kind: "add-to", id: "light.counter|switch.p1" });
+  // a switch cannot lead lights
+  p._visit("add-to", "switch.p1|light.a");
+  assert.match(p._pageHtml(), /Desk lamp is a switch\. Show it as a light first/);
+});
+
+test("a light on the same Zigbee network can go in the native group itself", async () => {
+  const { p } = await added("light.counter|light.d", { groups: [COUNTER] });
+  p._hass.entities["light.d"] = { platform: "deconz", device_id: "light.d" };
+  assert.match(p._pageHtml(), /d is on the same Zigbee network\. Add it to Counter in deCONZ \(Phoscon\) instead/);
+});
+
+test("the page of a hybrid group: keep it together, and change what leads", async () => {
+  const mix = helper("Mix", ["light.counter", "light.desk"]);
+  const { p, sent, toasts } = adding({ groups: [COUNTER, mix], links: { [mix.id]: { enabled: false, leaders: ["light.counter"], chosen: false } } });
+  assert.match(p._detailHtml(mix.id), /Keep the lights together[\s\S]*aria-checked="false"[\s\S]*Dimmer controls only Counter\. Turn this on/);
+  await p._setLink(mix, true, null);
+  assert.deepEqual(sent.at(-1), { type: "group_manager/link/set", group: mix.id, enabled: true });
+  p._data.links = { [mix.id]: { enabled: true, leaders: ["light.counter"], chosen: false } };
+  p._leadersOpen = mix.id;
+  assert.match(p._detailHtml(mix.id), /desk follows Counter, also when a remote controls it directly[\s\S]*data-entity="light\.counter" checked[\s\S]*data-entity="light\.desk" >/);
+  p._data.links = { [mix.id]: { enabled: false, leaders: [], chosen: false } };
+  assert.match(p._detailHtml(mix.id), /Does a remote control one of these lights directly\?/);
+  assert.equal(p._linkHtml(COUNTER), "");
+  p._hass.connection.sendMessagePromise = async () => { throw { message: "Nope" }; };
+  await p._setLink(mix, true, null);
+  assert.equal(toasts.at(-1).message, "Could not change Mix: Nope");
+});
+
+test("the lines: what follows is connected to the part that leads, and to its remote", () => {
+  const mix = helper("Mix", ["light.counter", "light.desk"]);
+  const p = panel([COUNTER, mix], { "light.a": ON, "light.desk": ON, "light.counter": ON });
+  p._data.controls = [DIMMER];
+  p._data.links = { [mix.id]: { enabled: true, leaders: ["light.counter"], chosen: false } };
+  const map = p._map();
+  const [edge] = p._shownEdges(map).filter((e) => e.link);
+  assert.deepEqual([edge.a, edge.b, edge.direct], [COUNTER.id, "light.desk", false]);
+  assert.ok(p._path(map.edges, "deconz:1").near.has("light.desk"));
+  assert.match(linePaths([edge], new Map([[edge.a, { area: 0, col: 1, x: 0, y: 0, w: 9, h: 9 }], [edge.b, { area: 0, col: 2, x: 99, y: 0, w: 9, h: 9 }]]))[0].cls, /link/);
+  p._data.links[mix.id].enabled = false;
+  assert.equal(p._shownEdges(p._map()).some((e) => e.link), false);
+});
+
+test("an automation that is off is not direct control", () => {
+  const p = panel([], { "light.a": ON, "automation.cook": ["off"] });
+  p._data.controls = [control("Cook", ["light.a"])];
+  assert.equal(p._automated().size, 0);
+  assert.deepEqual(p._shownEdges(p._map()).map((e) => e.direct), [false]);
+});
+
+test("the form uses a native group in place of its lights, if the user does not want them separate", () => {
+  const p = moving(panel());
+  p._edit(null, { name: "New", entities: ["light.a", "light.b", "light.c", "light.desk"] });
+  const d = p._draft;
+  assert.deepEqual(p._formEntities(d), ["light.counter", "light.desk"]);
+  d.separate = true;
+  assert.deepEqual(p._formEntities(d), d.entities);
+  assert.deepEqual(p._formEntities({ domain: "light", entities: ["light.a", "light.b", "light.c"] }), ["light.a", "light.b", "light.c"]); // that is the same group
+});

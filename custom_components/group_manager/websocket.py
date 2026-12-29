@@ -21,11 +21,12 @@ import probatio
 from homeassistant.components import websocket_api
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import config_validation as cv, entity_registry as er
 
 from . import helpers_flow
 from .const import DOMAIN, GROUP_DOMAINS
 from .controls import ReadError, ZhaReader
+from .model import area_of
 
 if TYPE_CHECKING:
     from .index import GroupIndex
@@ -103,6 +104,8 @@ _MEMBERS = probatio.All(cv.ensure_list, [cv.entity_id])
         probatio.Required("entities"): _MEMBERS,
         probatio.Optional("hide_members", default=False): bool,
         probatio.Optional("all", default=False): bool,
+        # the new group gets the area of this entity
+        probatio.Optional("like"): cv.entity_id,
     }
 )
 @websocket_api.async_response
@@ -122,6 +125,10 @@ async def ws_helper_create(
     except helpers_flow.HelperError as err:
         connection.send_error(msg["id"], err.code, str(err))
         return
+    registry = er.async_get(hass)
+    if "like" in msg and (area := area_of(hass, registry.async_get(msg["like"]))):
+        for entity in er.async_entries_for_config_entry(registry, entry_id):
+            registry.async_update_entity(entity.entity_id, area_id=area)
     _refresh(hass)
     connection.send_result(msg["id"], {"entry_id": entry_id})
 

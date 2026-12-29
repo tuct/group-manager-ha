@@ -59,6 +59,7 @@ The cards of remotes, automations, lights and switches show only the name, the i
 
 - A thin line: Home Assistant sends the commands.
 - A thick line: the devices do it. This also works without Home Assistant.
+- A dashed line: these lights follow a native group or a light. Refer to [Add lights to a group](#add-lights-to-a-group).
 - A red line: a direct connection, without a group. If a suggested group can replace the connection, the line goes through the card of that group. This card has a dashed border. If you dismiss the suggestion, the line is gray.
 
 Groups that no remote, automation or script controls are at the end of their area, with the mark **No remote or automation**. A crossed-out icon shows a remote, light or switch that is not available. Items that are not available are at the end of their list.
@@ -67,7 +68,7 @@ The mark **1 member not found** shows a group with a light or switch that Home A
 
 The mark **Direct** with a remote icon shows a light or switch that a remote controls directly, or through an automation. We recommend a group between a remote and its lights. To replace, add or remove a light later, you change only the group. The remote and the automations stay the same. Group Manager suggests a group for each of these lights and switches. Refer to [Create a group from a suggestion](#create-a-group-from-a-suggestion).
 
-The mark **Direct** with a robot icon shows a light or switch that an automation controls directly. A group is optional here, but it can make later changes easier. The mark does not show for scripts and for automations that are not available.
+The mark **Direct** with a robot icon shows a light or switch that an automation controls directly. A group is optional here, but it can make later changes easier. The mark does not show for scripts, and for automations that are off or not available.
 
 Some automations select their lights with a template. Group Manager cannot change a template. After you create the group, put its entity ID in the template. The preview shows these automations below **Change these yourself**.
 
@@ -87,6 +88,7 @@ Each item has a page with its details. The page of a group shows:
 - The members, with their state and protocol.
 - **Controlled by**: the automations, scripts and remotes that control the group. For a remote, it shows what each button does.
 - **Also on**: the dashboards and Tessera screens with this group, and the view or page.
+- **Keep the lights together**, for a group with a part that a remote can control directly.
 - **Can be hybrid** or **Can be native**, when the group can need fewer commands.
 
 The page also suggests new groups for lights and switches that your automations switch together.
@@ -137,6 +139,8 @@ The search field finds names, areas, kinds, sources and connections. Examples ar
 
 The form shows the number of commands while you select the members. A native group counts as one member.
 
+If you select all lights of a native group and other lights, Group Manager uses the native group in place of its lights. To prevent this, select **Keep the lights separate**.
+
 Group Manager makes a normal Group helper. It is the same helper as the one from *Settings > Helpers*.
 
 ### Change or delete a group
@@ -166,6 +170,50 @@ There is no hint for these groups:
 
 - Groups with only Matter members. Home Assistant has no native Matter groups yet.
 - Groups of switches on deCONZ. deCONZ has groups for lights only.
+
+### Add lights to a group
+
+You can add lights with any connection to a group, also to a Zigbee group. For example, you can add a Matter light or a smart plug to a deCONZ group.
+
+A native group can contain only lights of its own Zigbee network. For other lights, Group Manager makes a new hybrid group. It contains the native group and the other lights. The native group stays, and needs only one command.
+
+The hybrid group is a normal light in Home Assistant. You can use it on dashboards, in automations, in scenes and with voice assistants.
+
+1. Open the page of a native group and select **Add lights**. Or open the page of a light and select **Add to group**.
+2. Select the lights or the group.
+3. Read the preview. It shows each automation, dashboard and remote that changes.
+4. Optional: change the name of the new group, and clear the uses that must stay as they are.
+5. Select **Create group** or **Add to …**, and confirm.
+
+Group Manager shows a switch as a light before it adds the switch to a light group.
+
+To go back, select **Undo**.
+
+Group Manager also finds automations that make lights follow a group. For example, one automation turns on two plugs when the sofa group turns on, and a second automation turns them off. It suggests to add these plugs to the group. The preview can turn off these automations, because the group replaces them. Group Manager does not delete them.
+
+### Keep the lights of a hybrid group together
+
+Some remotes control a Zigbee group or a light directly, without Home Assistant. Such a remote does not reach the other lights of a hybrid group.
+
+With **Keep the lights together**, Group Manager switches the other lights too. They get the same state, brightness and color. Lights that cannot dim only turn on and off.
+
+| Remote | What it controls | Without Home Assistant |
+|---|---|---|
+| It works through Home Assistant, for example IKEA BILRESA | The hybrid group, with all lights | Does not work |
+| It controls a native group directly | The native group. The other lights follow | The native group works |
+| It controls one light directly, for example with a Matter binding | That light. The other lights follow | That light works |
+
+1. Open the page of the group.
+2. Turn on **Keep the lights together**.
+3. Optional: select **Change leading lights**, and select what the remote controls directly.
+
+Group Manager finds native groups, and lights that a Zigbee remote controls directly. It does not find Matter bindings. Select these lights yourself.
+
+These limits apply:
+
+- This works only while Home Assistant and Group Manager operate. If you remove Group Manager, the other lights do not follow any more.
+- The other lights do not follow scenes, because a scene sets each light.
+- When only some lights of a native group are on, the other lights do not turn on.
 
 ### Create a group from a suggestion
 
