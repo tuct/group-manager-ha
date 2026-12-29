@@ -19,13 +19,15 @@ The first version.
 - The mark **Direct** with a remote icon shows lights and switches that a remote controls directly. The page of the item recommends a group.
 - The mark **Direct** with a robot icon shows lights and switches that an automation controls directly.
 - Lights and switches with the mark **Direct** also get a suggested group. You can dismiss each suggestion on its card. Red lines show direct connections. They go through the card if the group can replace them, and are gray if you dismiss the suggestion. This includes lights that an automation selects with a template.
-- A suggestion tells you if the same automations also control lights or switches that the group cannot contain.
+- A suggestion tells you if the same automations also control the other type, and offers one light group for all of them.
 - **Can be lights**: Group Manager can show a switch as a light and use the light in automations, scripts, scenes, dashboards and IKEA BILRESA bindings. It can convert a full switch group, and it can go back.
 - One suggestion in place of two when only some of the lights have a brightness.
 - After you create a group, a preview shows each place that uses its lights: automations, scripts, dashboard cards and IKEA BILRESA remotes. You select where the group is used, and you can change each place back later.
 - **Add lights** to a group, also to a native Zigbee group: Group Manager makes a hybrid group around it, uses it where the native group was used, and shows a preview first. **Undo** puts everything back.
 - **Keep the lights together**: when a remote controls a part of a hybrid group directly, the other lights follow with the same state, brightness and color.
 - Group Manager finds automations that make lights follow a group, and suggests to add these lights to the group. It can turn off the automations that the group replaces.
+- The form of a light group also shows switches. Group Manager shows a selected switch as a light when you save, and names the places that change first.
+- A group with a member that does not exist any more: the page tells you, and the next save removes the member.
 - A hybrid group and its native group are one card while the lights are kept together.
 - The entity ID of a new group starts with `light.group_` or `switch.group_`.
 - Before you delete a hybrid group, its native group can take its place again.

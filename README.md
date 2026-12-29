@@ -64,7 +64,7 @@ The cards of remotes, automations, lights and switches show only the name, the i
 
 Groups that no remote, automation or script controls are at the end of their area, with the mark **No remote or automation**. A crossed-out icon shows a remote, light or switch that is not available. Items that are not available are at the end of their list.
 
-The mark **1 member not found** shows a group with a light or switch that Home Assistant does not have any more. Open the group, select **Edit group**, and remove this member.
+The mark **1 member not found** shows a group with a light or switch that Home Assistant does not have any more. Open the group, select **Edit group**, and select **Save**. This removes the member. If you added the device again, it has a new entity ID. Then select its new light or switch before you save.
 
 The mark **Direct** with a remote icon shows a light or switch that a remote controls directly, or through an automation. We recommend a group between a remote and its lights. To replace, add or remove a light later, you change only the group. The remote and the automations stay the same. Group Manager suggests a group for each of these lights and switches. Refer to [Create a group from a suggestion](#create-a-group-from-a-suggestion).
 
@@ -133,11 +133,13 @@ The search field finds names, areas, kinds, sources and connections. Examples ar
 1. Select **Create group**.
 2. Type a name.
 3. Select **Light group** or **Switch group**.
-4. Select the members. Use the search field to find them.
+4. Select the members. Use the search field to find them. A light group can also contain switches, for example smart plugs.
 5. Optional: select **Hide the members** or **On only when all members are on**.
 6. Select **Create**.
 
 The form shows the number of commands while you select the members. A native group counts as one member.
+
+If you select a switch for a light group, Group Manager shows the switch as a light first. If other places use the switch, a question names these places before anything changes. Refer to [Show a switch as a light](#show-a-switch-as-a-light).
 
 If you select all lights of a native group and other lights, Group Manager uses the native group in place of its lights. To prevent this, select **Keep the lights separate**.
 
@@ -251,9 +253,9 @@ Group Manager suggests a group for items that are switched together only in thes
 - The actions are in the same sequence, with no delay, wait or condition between them.
 - The actions have the same command and the same data, for example the same color.
 - The lights have one brightness, or only some of them have a brightness. The page tells you, because a group gives the brightness to all its lights. Lights that cannot dim only turn on.
-- The members are all lights or all switches. A Group helper cannot contain the two types.
+- The members are all lights or all switches.
 
-A group contains only lights or only switches. If the same automations also control the other type, the suggestion tells you. To put a switch in a light group, refer to [Show a switch as a light](#show-a-switch-as-a-light).
+If the same automations also control the other type, the suggestion tells you. Select **Create one group** to put all of them in one light group.
 
 Group Manager ignores these actions:
 
@@ -319,7 +321,7 @@ Home Assistant removes comments from its YAML files when it saves a change.
 
 ### Show a switch as a light
 
-A lamp on a smart plug is a switch in Home Assistant. A light group cannot contain a switch. Home Assistant can show the switch as a light. It then makes a new light entity and hides the switch.
+A lamp on a smart plug is a switch in Home Assistant. A light group in Home Assistant cannot contain a switch. But Home Assistant can show the switch as a light. It then makes a new light entity and hides the switch.
 
 Group Manager does this for you. It also uses the new light in the places that use the switch.
 
