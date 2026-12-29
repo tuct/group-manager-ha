@@ -301,11 +301,23 @@ export function nearOrder(areas, links) {
   return [...parts.flat(), ...areas.filter((a) => a === NO_AREA)];
 }
 
-// The line for each connection. boxes: where the cards are, {col, x, y, w, h} by key.
+// The line for each connection. boxes: where the cards are, {col, x, y, w, h} by key. A suggested
+// group also has takes(link): this connection goes through the card, as it will through the group.
 export function linePaths(links, boxes) {
   const mid = (b) => b.y + b.h / 2;
   const curve = (x1, y1, x2, y2) => ` C${(x1 + x2) / 2} ${y1} ${(x1 + x2) / 2} ${y2} ${x2} ${y2}`;
-  const seen = links.filter((l) => boxes.has(l.a) && boxes.has(l.b));
+  const ideas = [...boxes].filter(([, g]) => g.takes);
+  const parts = new Map(); // one line to a suggested group, and one from it to each member
+  const strong = ["dim", "", "lit"];
+  for (const l of links.filter((x) => boxes.has(x.a) && boxes.has(x.b))) {
+    const [idea] = ideas.find(([, g]) => g.takes(l)) || [];
+    for (const part of idea ? [{ ...l, b: idea, idea }, { ...l, a: idea, idea }] : [l]) {
+      const key = JSON.stringify([part.a, part.b]);
+      const same = parts.get(key);
+      parts.set(key, same ? { ...part, dev: same.dev && part.dev, state: strong[Math.max(strong.indexOf(same.state), strong.indexOf(part.state))] } : part);
+    }
+  }
+  const seen = [...parts.values()];
   const from = new Map(); // the lines of one card start below each other
   for (const l of seen) from.set(l.a, [...(from.get(l.a) || []), l]);
   for (const list of from.values()) list.sort((p, q) => mid(boxes.get(p.b)) - mid(boxes.get(q.b)));
@@ -323,7 +335,7 @@ export function linePaths(links, boxes) {
       const { x: left, w } = groups[0];
       d += `${curve(x, y, left, way)} H${left + w}${curve(left + w, way, b.x, mid(b))}`;
     } else d += curve(x, y, b.x, mid(b));
-    return { d, cls: ["e", l.dev && "dev", l.state].filter(Boolean).join(" ") };
+    return { d, cls: ["e", l.dev && "dev", l.idea && "idea", l.state].filter(Boolean).join(" ") };
   });
 }
 
@@ -970,7 +982,7 @@ class GroupManagerPanel extends HTMLElement {
             <div class="bar-slot" role="status"></div>
             <div class="areas-slot"></div>
             <div class="errors-slot"></div>
-            <div class="legend muted" hidden><span><svg class="line"><path class="e lit" d="M0 4H32"></path></svg>Home Assistant sends the commands</span><span><svg class="line"><path class="e dev lit" d="M0 4H32"></path></svg>The devices do it, also without Home Assistant</span></div>
+            <div class="legend muted" hidden><span><svg class="line"><path class="e lit" d="M0 4H32"></path></svg>Home Assistant sends the commands</span><span><svg class="line"><path class="e dev lit" d="M0 4H32"></path></svg>The devices do it, also without Home Assistant</span><span class="for-ideas"><svg class="line"><path class="e idea lit" d="M0 4H32"></path></svg>Direct, a suggested group can replace it</span></div>
             <div class="board"><svg class="lines" aria-hidden="true"></svg><div class="cols"></div></div>
           </main>
           <main class="page" hidden><div class="detail"></div><div class="editor"></div></main>
@@ -1319,7 +1331,7 @@ class GroupManagerPanel extends HTMLElement {
     const existing = this._existing(s);
     const how = s.by ? `${s.dismissed ? "Direct" : "Suggested group · direct"} control by ${listed(s.by)}` : `${s.dismissed ? "Switched" : "Suggested group · switched"} together by ${this._usedBy(s)}`;
     const name = this._suggestionName(s);
-    return `<div class="item idea"><span class="name">${esc(name)}</span>
+    return `<div class="item idea" data-idea="${esc(s.id)}"><span class="name">${esc(name)}</span>
       <span class="sub">${esc(existing ? `${existing.name} has the same members` : how)}</span>${
         s.dismissed ? "" : `<button class="icon-btn" data-action="dismiss" data-id="${esc(s.id)}" aria-label="${esc(`Dismiss the suggestion for ${name}`)}" title="Dismiss">${icon(ICONS.close)}</button>`
       }
@@ -1357,9 +1369,16 @@ class GroupManagerPanel extends HTMLElement {
       const gap = cols.length === 3 ? cols[1].offsetLeft - cols[0].offsetLeft - cols[0].offsetWidth : 0;
       // lists that are below each other, or too near, have no lines
       if (gap >= 60 && cols[2].offsetLeft > cols[1].offsetLeft) {
+        const ideas = new Map(this._ideas().map((s) => [s.id, s]));
         blocks.forEach((block, area) => {
           for (const list of block.querySelectorAll("[data-col]"))
             for (const n of list.querySelectorAll("[data-key]")) boxes.set(n.dataset.key, { area, col: Number(list.dataset.col), x: n.offsetLeft, y: n.offsetTop, w: n.offsetWidth, h: n.offsetHeight });
+          for (const n of block.querySelectorAll("[data-idea]")) {
+            const s = ideas.get(n.dataset.idea);
+            // only the automations that switch the members together can use such a group
+            const takes = (l) => s.members.some((m) => m.entity_id === l.b) && (!!s.by || s.uses.some((u) => u.entity_id === l.a));
+            if (s) boxes.set(`idea:${s.id}`, { area, col: 1, takes, x: n.offsetLeft, y: n.offsetTop, w: n.offsetWidth, h: n.offsetHeight });
+          }
         });
         lines = linePaths(links, boxes);
       }
@@ -1371,6 +1390,7 @@ class GroupManagerPanel extends HTMLElement {
       svg.innerHTML = html;
     }
     this.shadowRoot.querySelector(".legend").hidden = !lines.length;
+    this.shadowRoot.querySelector(".for-ideas").hidden = !lines.some((l) => l.cls.includes("idea"));
   }
 
   // ---- the pages of one item ----
@@ -3187,6 +3207,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .bar-slot { position: sticky; top: var(--header-height, 56px); z-index: 2; background: var(--primary-background-color); border-radius: 0 0 ${br("lg")} ${br("lg")}; }
 .legend { display: flex; flex-wrap: wrap; gap: ${sp(1)} ${sp(6)}; padding: 0 ${sp(1)}; font-size: ${fs("s")}; }
 .legend span { display: inline-flex; align-items: center; gap: ${sp(2)}; }
+.legend [hidden] { display: none; }
 .legend .line { width: 32px; height: 8px; }
 .board { position: relative; }
 .lines { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
@@ -3194,6 +3215,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .e.dev { stroke: var(--primary-color); stroke-width: 4; opacity: 0.4; }
 .e.lit { stroke: var(--gm-link); stroke-width: 2; opacity: 1; }
 .e.dev.lit { stroke: var(--primary-color); stroke-width: 4; }
+.e.idea { stroke-dasharray: 6 4; }
 .e.dim { opacity: 0.13; }
 .cols { display: flex; flex-direction: column; gap: ${sp(5)}; }
 .area-block { padding: ${sp(4)} ${sp(5)} ${sp(5)}; border: 1px solid var(--gm-line); border-radius: ${br("lg")}; background: color-mix(in srgb, var(--gm-quiet) 45%, transparent); }
@@ -3247,7 +3269,7 @@ h3.section, h4.section { margin: ${sp(4)} ${sp(1)} ${sp(2)}; font-size: ${fs("m"
 .hint { padding: 0 ${sp(1)} ${sp(2)}; font-size: ${fs("s")}; }
 .alert-actions { display: flex; flex-wrap: wrap; gap: ${sp(2)}; }
 .bad { color: color-mix(in srgb, var(--error-color, #db4437) 80%, var(--primary-text-color)); }
-.idea { padding: ${sp(3)}; }
+.item.idea { padding: ${sp(3)}; border: 1px dashed var(--gm-edge); }
 .idea > .name { display: block; padding-inline-end: ${sp(8)}; }
 .idea > .icon-btn { position: absolute; top: 0; inset-inline-end: 0; width: 40px; height: 40px; margin: 0; color: var(--secondary-text-color); }
 .idea > .icon-btn svg { width: 20px; height: 20px; }

@@ -59,6 +59,7 @@ The cards of remotes, automations, lights and switches show only the name, the i
 
 - A thin line: Home Assistant sends the commands.
 - A thick line: the devices do it. This also works without Home Assistant.
+- A dashed line: a direct connection that a suggested group can replace. The line goes through the card of the suggested group, which has a dashed border.
 
 Groups that no remote, automation or script controls are at the end of their area, with the mark **No remote or automation**. A crossed-out icon shows a remote, light or switch that is not available. Items that are not available are at the end of their list.
 

@@ -18,7 +18,7 @@ The first version.
 - Icons on a card show that the item is on a dashboard or on a Tessera touch screen. The page of the item shows the names, below **Also on**.
 - The mark **Direct** with a remote icon shows lights and switches that a remote controls directly. The page of the item recommends a group.
 - The mark **Direct** with a robot icon shows lights and switches that an automation controls directly.
-- Lights and switches with the mark **Direct** also get a suggested group. You can dismiss each suggestion on its card.
+- Lights and switches with the mark **Direct** also get a suggested group. You can dismiss each suggestion on its card. Dashed lines through the card show the connections that the group can replace.
 - A suggestion tells you if the same automations also control lights or switches that the group cannot contain.
 - **Can be lights**: Group Manager can show a switch as a light and use the light in automations, scripts, scenes, dashboards and IKEA BILRESA bindings. It can convert a full switch group, and it can go back.
 - One suggestion in place of two when only some of the lights have a brightness.

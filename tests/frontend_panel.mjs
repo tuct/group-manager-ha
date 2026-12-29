@@ -1352,6 +1352,21 @@ test("the lines: past the groups of the same area, not through another area", ()
   assert.match(other, / 500 396 H780/); // between the two areas
 });
 
+test("the lines: behind the suggested group that can take them over, the others past it", () => {
+  const box = (col, y, extra = {}) => ({ area: 0, col, x: col * 500, y, w: 280, h: 60, ...extra });
+  const takes = (l) => l.a === "on" && l.b !== "other";
+  const boxes = new Map([["on", box(0, 0)], ["off", box(0, 100)], ["idea", box(1, 0, { takes })], ["l1", box(2, 0)], ["l2", box(2, 100)], ["other", box(2, 200)]]);
+  const link = (a, b, state = "dim") => ({ a, b, state });
+  const lines = linePaths([link("on", "l1"), link("on", "l2", "lit"), link("on", "other"), link("off", "l1")], boxes);
+  // one line to the group, one to each member; it is lit if one of its connections is
+  assert.deepEqual(lines.map((l) => l.cls), ["e idea lit", "e idea dim", "e idea lit", "e dim", "e dim"]);
+  assert.match(lines[0].d, / 500 30$/);
+  assert.match(lines[1].d, /^M780 27 /);
+  assert.match(lines[2].d, /^M780 33 /);
+  assert.match(lines[3].d, / 500 64 H780/);
+  assert.match(lines[4].d, / 500 64 H780/);
+});
+
 test("each area has its own button for the others, also an area with only others", () => {
   const p = moving(panel([KITCHEN], { "light.a": ["on"], "light.lonely": ["on"], "light.shed": ["on"] }));
   p._hass.areas.shed = { name: "Shed" };
