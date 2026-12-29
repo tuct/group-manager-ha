@@ -81,10 +81,20 @@ NOTIFY = {"action": "notify.phone", "data": {"message": "x"}}
         pytest.param(
             [on("light.a", brightness_pct=5), on("light.b", brightness_pct=5)], [AB], id="="
         ),
-        pytest.param([on("light.a", brightness_pct=5), B], [], id="other data"),
+        pytest.param([on("light.a", brightness_pct=5), B], [AB], id="one with brightness"),
         pytest.param(
-            [device_on("reg_a", brightness_pct=5), device_on("reg_b")], [], id="other data 2"
+            [device_on("reg_a", brightness_pct=5), device_on("reg_b")], [AB], id="the same, device"
         ),
+        pytest.param(
+            [on("light.a", brightness_pct=5), on("light.b", brightness_pct=9)], [], id="two levels"
+        ),
+        pytest.param(
+            [on("light.a", brightness_pct=5), on("light.b", brightness_pct=9), C, on("light.d")],
+            [{"light.c", "light.d"}],
+            id="two levels, and two lights with none",
+        ),
+        pytest.param([on("light.a", brightness_pct=0), B], [], id="off by brightness"),
+        pytest.param([on("light.a", color_name="red"), B], [], id="other data"),
         pytest.param([A, {**B, "action": "light.turn_off"}], [], id="other command"),
         pytest.param([A, DELAY, B], [], id="delay"),
         pytest.param([A, {"wait_template": "{{ x }}"}, B], [], id="wait"),
@@ -124,7 +134,16 @@ NOTIFY = {"action": "notify.phone", "data": {"message": "x"}}
 )
 def test_switched_together(actions: Any, expected: list[set[str]]) -> None:
     """Each rule for "together"."""
-    assert switched_together(actions, RESOLVER) == {frozenset(e) for e in expected}
+    assert set(switched_together(actions, RESOLVER)) == {frozenset(e) for e in expected}
+
+
+def test_brightness_of_some() -> None:
+    """The brightness is there only if some of the lights do not get it."""
+    dim = on("light.a", brightness=115)
+    assert switched_together([dim, B], RESOLVER) == {frozenset(AB): "45%"}
+    assert switched_together([dim, on("light.b", brightness=115)], RESOLVER) == {
+        frozenset(AB): None
+    }
 
 
 def test_candidates() -> None:
@@ -217,6 +236,7 @@ async def test_suggestion(hass: HomeAssistant, hass_ws_client, hass_storage, gro
                 "entity_id": f"automation.outdoor_auto_{verb}",
                 "name": f"Outdoor - auto {verb}",
                 "edit_url": f"/config/automation/edit/{key}",
+                "brightness": None,
             }
             for verb, key in (("off", 2), ("on", 1))
         ],
@@ -285,7 +305,12 @@ async def test_follows_scripts(hass: HomeAssistant, hass_ws_client) -> None:
     [found] = (await client.receive_json())["event"]["suggestions"]
     assert found["name"] == "Hall"
     assert found["uses"] == [
-        {"entity_id": "script.film", "name": "Film", "edit_url": "/config/script/edit/film"}
+        {
+            "entity_id": "script.film",
+            "name": "Film",
+            "edit_url": "/config/script/edit/film",
+            "brightness": None,
+        }
     ]
     changed = {"script": {"film": {"alias": "Film", "sequence": [A]}}}
     with patch("homeassistant.config.load_yaml_config_file", return_value=changed):

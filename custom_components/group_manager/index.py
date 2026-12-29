@@ -80,8 +80,8 @@ class GroupIndex:
         )
 
     @callback
-    def snapshot(self) -> dict[str, Any]:
-        """All groups, the groups to suggest, what controls them, and what failed."""
+    def groups(self) -> tuple[list[Group], list[dict[str, str]]]:
+        """All groups, and the sources that failed."""
         groups: list[Group] = []
         errors: list[dict[str, str]] = []
         for source in self.sources:
@@ -91,6 +91,12 @@ class GroupIndex:
                 _LOGGER.exception("Group source %s failed", source.name)
                 errors.append({"source": source.name, "error": str(err) or type(err).__name__})
         groups.sort(key=lambda g: (g.name.casefold(), g.id))
+        return groups, errors
+
+    @callback
+    def snapshot(self) -> dict[str, Any]:
+        """All groups, the groups to suggest, what controls them, and what failed."""
+        groups, errors = self.groups()
         suggestions: list[dict[str, Any]] = []
         try:
             suggestions = async_suggestions(self.hass, groups, self._dismissed)

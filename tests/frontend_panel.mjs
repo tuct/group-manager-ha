@@ -944,3 +944,90 @@ test("a suggestion with lights and switches offers to show the switches as light
   p._data.controls = ["on", "off"].map((x) => ({ id: x, entity_id: `automation.${x}`, kind: "automation", name: x, certain: true, does: { "light.a": [], "switch.p1": [] } }));
   assert.match(p._suggestionHtml(OUTDOOR.id), /data-kind="as-light" data-id="switch\.p1,switch\.p2"/);
 });
+
+test("a light that is a switch: a bulb with a plug, and the protocol of the switch", () => {
+  const p = panel([], { "light.relay": ["on", { friendly_name: "Relay" }], "switch.p1": ["on"], "light.a": ["on"], "light.b": ["on"] });
+  p._hass.entities["light.relay"] = { platform: "switch_as_x", device_id: "switch.p1" };
+  p._data.show_as = { switches: [], lights: [{ switch: "switch.p1", entity_id: "light.relay", record: "r" }] };
+  const map = p._map();
+  const card = p._cardHtml(map.all.get("light.relay"), null, null);
+  assert.match(card, /class="what" role="img" aria-label="Switch as light"[\s\S]*scale\(\.62\)[\s\S]*aria-label="Zigbee"/);
+  assert.doesNotMatch(card, /switch_as_x/);
+  assert.doesNotMatch(p._cardHtml(map.all.get("light.a"), null, null), /scale\(/);
+  assert.match(p._lightHtml("light.relay"), /Zigbee · Switch as light/);
+  assert.match(p._memberRow({ ...member("light.relay"), protocol: "zigbee" }), /Zigbee · Switch as light/);
+  // no native Zigbee group can contain it
+  assert.equal(p._facts(["light.relay", "light.a"], "light").advice, null);
+  p._search = "switch as light";
+  assert.deepEqual(names(p._shown(map, "light")), ["Relay"]);
+});
+
+// ---- a group in place of its members ----
+
+const LAMPS = helper("Lamps", ["light.a", "light.b"]);
+const lamps = (uses) => suggestion("Lamps", ["light.a", "light.b"], uses, { existing: LAMPS.id });
+const use = (key, extra = {}) => ({ kind: "automation", key, name: key, url: `/config/automation/edit/${key}`, change: true, notes: [], actions: 2, places: 1, brightness: null, before: { id: key, a: 1 }, after: { id: key, a: 2 }, ...extra });
+function using(items, api) {
+  const x = changing({ "group_manager/use_group": () => ({ items }) }, api);
+  x.p._data.groups = [LAMPS];
+  x.p._data.suggestions = [lamps(["automation.on", "automation.off"])];
+  return x;
+}
+const stored = () => ({ "config/automation/config/on": { a: 1, id: "on" }, "config/automation/config/off": { id: "off", a: 1 } });
+
+test("a brightness for only some of the lights: the suggestion says it", () => {
+  const p = suggesting([OUTDOOR]);
+  assert.doesNotMatch(p._suggestionHtml(OUTDOOR.id), /brightness/);
+  p._data.suggestions = [{ ...OUTDOOR, uses: [{ ...OUTDOOR.uses[0], brightness: "45%" }, OUTDOOR.uses[1]] }];
+  assert.match(p._suggestionHtml(OUTDOOR.id), /on turns on some of the lights with 45% brightness\. With a group, all lights get it/);
+});
+
+test("the page of a group offers to use it, until nothing switches the members separately", () => {
+  const { p } = using([]);
+  assert.match(p._detailHtml(LAMPS.id), /2 automations control these lights without this group[\s\S]*data-kind="use-group" data-id="helper:Lamps"/);
+  p._data.suggestions[0].dismissed = true;
+  assert.doesNotMatch(p._detailHtml(LAMPS.id), /without this group/);
+});
+
+test("the group is used: review, save through the editor, undo", async () => {
+  const items = [use("on", { notes: ["brightness"], brightness: "45%" }), use("off"), use("odd", { change: false, notes: ["apart"], before: null, after: null })];
+  const api = stored();
+  const { p, sent, toasts } = using(items, api);
+  p._visit("use-group", LAMPS.id);
+  assert.match(p._pageHtml(), /Looking for each use/);
+  await settled();
+  assert.deepEqual(p._title(), ["Group", "Lamps", "Use in automations"]);
+  assert.match(p._pageHtml(), /Will use the group<[\s\S]*1 action for the group replaces 2 actions[\s\S]*45% brightness[\s\S]*Change these yourself<[\s\S]*odd[\s\S]*another action is between/);
+  assert.equal(sent.some((m) => m[0] === "POST"), false);
+  await p._runUse(p._change);
+  assert.deepEqual(sent.filter((m) => m[0] === "POST").map((m) => m[2]), [items[0].after, items[1].after]);
+  assert.equal(toasts[0].message, "Lamps is now used in 2 automations");
+  assert.match(p._pageHtml(), /now used in 2 automations[\s\S]*Changed[\s\S]*data-action="undo-use"/);
+  // somebody changed one of them since then: it stays
+  api["config/automation/config/on"] = items[0].after;
+  api["config/automation/config/off"] = { id: "off", a: 3 };
+  sent.length = 0;
+  await toasts[0].undo();
+  assert.deepEqual(sent.filter((m) => m[0] === "POST").map((m) => m[2]), [items[0].before]);
+  assert.match(p._pageHtml(), /Could not undo 1 change[\s\S]*Undone[\s\S]*Not undone/);
+});
+
+test("the group is not used where something changed since the review", async () => {
+  const items = [use("on"), use("off")];
+  const { p, sent } = using(items, { ...stored(), "config/automation/config/on": { id: "on", a: 9 } });
+  p._visit("use-group", LAMPS.id);
+  p._pageHtml();
+  await settled();
+  await p._runUse(p._change);
+  assert.deepEqual(sent.filter((m) => m[0] === "POST").map((m) => m[2].id), ["off"]);
+  assert.match(p._pageHtml(), /1 place did not change[\s\S]*data-action="reload-use"/);
+
+  const late = using(items, stored());
+  late.p._visit("use-group", LAMPS.id);
+  late.p._pageHtml();
+  await settled();
+  items.pop();
+  await late.p._runUse(late.p._change);
+  assert.equal(late.sent.some((m) => m[0] === "POST"), false);
+  assert.match(late.p._pageHtml(), /Something changed since you opened this page/);
+});

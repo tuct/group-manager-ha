@@ -93,7 +93,7 @@ async def async_usages(
     without: Collection[str] = (),
 ) -> list[Usage]:
     """Each place that uses the old entities. without: config entries to leave out."""
-    files = await hass.async_add_executor_job(_read_files, hass)
+    files = await hass.async_add_executor_job(read_files, hass)
     found = [
         *_edited(hass, entities, files),
         *await _async_dashboards(hass, entities),
@@ -165,7 +165,7 @@ def _worth(usage: Usage) -> bool:
 # ---- automations, scripts and scenes ----
 
 
-def _read_files(hass: HomeAssistant) -> dict[str, dict[str, dict[str, Any]]]:
+def read_files(hass: HomeAssistant) -> dict[str, dict[str, dict[str, Any]]]:
     """What the editor can change, by id, the way the editor reads it."""
     result: dict[str, dict[str, dict[str, Any]]] = {}
     for domain, path in _FILES.items():

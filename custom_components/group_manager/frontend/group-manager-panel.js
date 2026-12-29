@@ -32,6 +32,7 @@ const ICONS = {
   group: "M15,12C13.89,12 13,12.89 13,14A2,2 0 0,0 15,16A2,2 0 0,0 17,14C17,12.89 16.1,12 15,12M12,20A8,8 0 0,1 4,12A8,8 0 0,1 12,4A8,8 0 0,1 20,12A8,8 0 0,1 12,20M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M14,9C14,7.89 13.1,7 12,7C10.89,7 10,7.89 10,9A2,2 0 0,0 12,11A2,2 0 0,0 14,9M9,12A2,2 0 0,0 7,14A2,2 0 0,0 9,16A2,2 0 0,0 11,14C11,12.89 10.1,12 9,12Z",
   light: "M12,2A7,7 0 0,0 5,9C5,11.38 6.19,13.47 8,14.74V17A1,1 0 0,0 9,18H15A1,1 0 0,0 16,17V14.74C17.81,13.47 19,11.38 19,9A7,7 0 0,0 12,2M9,21A1,1 0 0,0 10,22H14A1,1 0 0,0 15,21V20H9V21Z",
   switch: "M18.4 1.6C18 1.2 17.5 1 17 1H7C6.5 1 6 1.2 5.6 1.6C5.2 2 5 2.5 5 3V21C5 21.5 5.2 22 5.6 22.4C6 22.8 6.5 23 7 23H17C17.5 23 18 22.8 18.4 22.4C18.8 22 19 21.5 19 21V3C19 2.5 18.8 2 18.4 1.6M16 7C16 7.6 15.6 8 15 8H9C8.4 8 8 7.6 8 7V5C8 4.4 8.4 4 9 4H15C15.6 4 16 4.4 16 5V7Z",
+  plug: "M16,7V3H14V7H10V3H8V7H8C7,7 6,8 6,9V14.5L9.5,18V21H14.5V18L18,14.5V9C18,8 17,7 16,7Z",
   zigbee: "M4.06,6.15C3.97,6.17 3.88,6.22 3.8,6.28C2.66,7.9 2,9.87 2,12A10,10 0 0,0 12,22C15,22 17.68,20.68 19.5,18.6L17,18.85C14.25,19.15 11.45,19.19 8.66,18.96C7.95,18.94 7.24,18.76 6.59,18.45C5.73,18.06 5.15,17.23 5.07,16.29C5.06,16.13 5.12,16 5.23,15.87L7.42,13.6L15.03,5.7V5.6H10.84C8.57,5.64 6.31,5.82 4.06,6.15M20.17,17.5C20.26,17.47 20.35,17.44 20.43,17.39C21.42,15.83 22,14 22,12A10,10 0 0,0 12,2C9.22,2 6.7,3.13 4.89,4.97H5.17C8.28,4.57 11.43,4.47 14.56,4.65C15.5,4.64 16.45,4.82 17.33,5.17C18.25,5.53 18.89,6.38 19,7.37C19,7.53 18.93,7.7 18.82,7.82L9.71,17.19L9,17.95V18.06H13.14C15.5,18 17.84,17.81 20.17,17.5Z",
   matter: "M8.925 9.888Q7.5 9.275 6.4 8.2l1.8-1.075q.6.5 1.3.825t1.5.45V3.1l1-.6l1 .6v5.3q.8-.125 1.5-.45t1.3-.825L17.6 8.2q-1.1 1.075-2.525 1.688T12 10.5t-3.075-.612m1.85 9.987l-1.85-.975q.05-.225.063-.45T9 18q0-.575-.1-1.137T8.6 15.8l-4.575 2.75L3 18v-1.175L7.55 14.1q-.5-.575-1.15-1.025T5 12.35v-2.1q2.6.675 4.3 2.813T11 18q0 .5-.05.963t-.175.912m2.45 0q-.125-.45-.175-.913T13 18q0-2.8 1.7-4.937T19 10.25v2.1q-.75.275-1.4.725T16.45 14.1L21 16.825V18l-1.025.55L15.4 15.8q-.2.5-.3 1.063T15 18q0 .225.013.45t.062.45z",
   thread: "m 17.126982,8.0730792 c 0,-0.7297242 -0.593746,-1.32357 -1.323637,-1.32357 -0.729454,0 -1.323199,0.5938458 -1.323199,1.32357 v 1.3234242 l 1.323199,1.458e-4 c 0.729891,0 1.323637,-0.5937006 1.323637,-1.32357 z M 11.999709,0 C 5.3829818,0 0,5.3838955 0,12.001455 0,18.574352 5.3105455,23.927406 11.865164,24 V 12.012075 l -3.9275642,-2.91e-4 c -1.1669814,0 -2.1169453,0.949979 -2.1169453,2.118323 0,1.16718 0.9499639,2.116868 2.1169453,2.116868 v 2.615717 c -2.6093089,0 -4.732218,-2.12327 -4.732218,-4.732585 0,-2.61048 2.1229091,-4.7343308 4.732218,-4.7343308 l 3.9275642,5.82e-4 v -1.323279 c 0,-2.172296 1.766691,-3.9395777 3.938181,-3.9395777 2.171928,0 3.9392,1.7672817 3.9392,3.9395777 0,2.1721498 -1.767272,3.9395768 -3.9392,3.9395768 l -1.323199,-1.45e-4 V 23.744102 C 19.911127,22.597726 24,17.768833 24,12.001455 24,5.3838955 18.616727,0 11.999709,0 Z",
@@ -51,7 +52,8 @@ const SOURCES = {
   matter_helper: { label: "Matter Binding Helper", where: "Matter Binding Helper" },
 };
 
-const PROTOCOLS = { zigbee: "Zigbee", matter: "Matter", group: "Group", unknown: "Unknown", mqtt: "MQTT", esphome: "ESPHome", hue: "Hue" };
+const PROTOCOLS = { zigbee: "Zigbee", matter: "Matter", group: "Group", unknown: "Unknown", mqtt: "MQTT", esphome: "ESPHome", hue: "Hue", switch_as_x: "Switch as light" };
+const AS_LIGHT = "Switch as light"; // a light that Home Assistant makes from a switch
 
 // how a device is connected: the name, and its icons
 const CONNECTIONS = {
@@ -121,6 +123,8 @@ const NO_AREA = "No area";
 const UNAVAILABLE = "Unavailable"; // the last section of the lights and switches
 // an icon with a line through it; the wide line below makes a gap
 const crossedOut = (path) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"></path><path class="gap" d="M3 3L21 21"></path><path class="slash" d="M3 3L21 21"></path></svg>`;
+// a bulb with a small plug: a switch that is shown as a light
+const plugLight = () => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS.light}" transform="translate(-3 0)"></path><g transform="translate(10.5 9.5) scale(.62)"><path class="gap" d="${ICONS.plug}"></path><path d="${ICONS.plug}"></path></g></svg>`;
 const GONE = '<p class="muted">This is not in Home Assistant any more.</p>';
 
 // what a selection does is kept in this browser
@@ -143,6 +147,12 @@ const LEFT = {
   dynamic: "A template selects the entity. Check the template.",
   action: "An action can need this type of entity. Check the action.",
   mixed: "A trigger or condition also names other entities, or an area. Divide it in two.",
+};
+// why an automation does not get the group (use_group.py)
+const APART = {
+  blueprint: "It uses a blueprint. Select the group in its settings, if the blueprint accepts it.",
+  yaml: "It is in a YAML file. Change it there.",
+  apart: "Its actions are different, or another action is between them. Check if the group can replace them.",
 };
 // every value the same; the order of keys does not matter
 const same = (a, b) => {
@@ -335,11 +345,18 @@ class GroupManagerPanel extends HTMLElement {
     return this._membersByEntity.get(entityId);
   }
 
+  // the switch that Home Assistant shows as this light
+  _switchOf(entityId) {
+    this._index();
+    return this._switches.get(entityId);
+  }
+
   _index() {
     if (this._indexed === this._data && this._groupsByEntity) return;
     this._indexed = this._data;
     this._groupsByEntity = new Map();
     this._membersByEntity = new Map();
+    this._switches = new Map((this._data?.show_as?.lights || []).map((x) => [x.entity_id, x.switch])); // the switch behind a light
     this._parents = new Map(); // the groups that an entity is a member of
     this._controls = new Map(); // what controls an entity, by itself
     this._screens = new Map(); // the dashboards and Tessera screens that an entity is on
@@ -536,7 +553,7 @@ class GroupManagerPanel extends HTMLElement {
       .map((l) => ({ ...l, gone: this._state(l.entity_id).state === "unavailable" }))
       .map((l) => ({
         col: "light", key: l.entity_id, name: l.name, what: l.entity_id.startsWith("switch.") ? "Switch" : "Light", icon: l.entity_id.startsWith("switch.") ? "switch" : "light", section: l.gone ? UNAVAILABLE : l.area || NO_AREA, words: l.area,
-        connections: [this._connection(l.entity_id)], count: 0, groups: l.controls.through.length, gone: l.gone, screens: this._screensOf(l.entity_id), direct: directs.has(l.entity_id), asLight: asLights.has(l.entity_id),
+        plug: !!this._switchOf(l.entity_id), connections: [this._connection(l.entity_id)], count: 0, groups: l.controls.through.length, gone: l.gone, screens: this._screensOf(l.entity_id), direct: directs.has(l.entity_id), asLight: asLights.has(l.entity_id),
       }))
       .sort(byArea);
     const all = new Map([...controls, ...groups, ...lights].map((n) => [n.key, n]));
@@ -603,6 +620,9 @@ class GroupManagerPanel extends HTMLElement {
   // What an entity talks over, and the Zigbee network it is on. Only members of
   // one network can be one native group.
   _talks(entityId) {
+    // the light of a switch talks as the switch does, but no native group can contain it
+    const behind = this._switchOf(entityId);
+    if (behind) return { protocol: this._talks(behind).protocol, app: null, network: null };
     const reg = this._hass?.entities?.[entityId];
     const platform = reg?.platform;
     const device = reg?.device_id ? this._hass?.devices?.[reg.device_id] : undefined;
@@ -866,6 +886,7 @@ class GroupManagerPanel extends HTMLElement {
       return node ? [node.what, node.name] : ["Remote"];
     }
     if (kind === "as-light" || kind === "as-switch") return [kind === "as-light" ? "Show as light" : "Show as switch", this._changeName()].filter(Boolean);
+    if (kind === "use-group") return ["Group", this._groupById(id)?.name, "Use in automations"].filter(Boolean);
     if (kind === "suggestion") {
       const s = this._suggestion(id);
       return ["Suggested group", ...(s ? [this._suggestionName(s)] : [])];
@@ -913,7 +934,7 @@ class GroupManagerPanel extends HTMLElement {
       if (n.key === this._sel && !this._narrow) return true;
       if (n.old || (near && !near.has(n.key)) || others?.has(n)) return false;
       if (!q || (near && this._narrow)) return true;
-      const words = [n.name, n.key, n.section, n.what, KINDS[n.kind]?.label, n.words, n.faster && "can be faster", n.direct && "remote without a group", n.asLight && "can be a light", ...n.connections.map((c) => this._connectionOf(c).label), ...(n.screens || []).map((s) => `${SCREENS[s.screen.kind]} ${s.screen.name}`)];
+      const words = [n.name, n.key, n.section, n.what, KINDS[n.kind]?.label, n.words, n.faster && "can be faster", n.direct && "remote without a group", n.asLight && "can be a light", n.plug && AS_LIGHT, ...n.connections.map((c) => this._connectionOf(c).label), ...(n.screens || []).map((s) => `${SCREENS[s.screen.kind]} ${s.screen.name}`)];
       return words.filter(Boolean).join(" ").toLowerCase().includes(q);
     });
   }
@@ -1045,7 +1066,8 @@ class GroupManagerPanel extends HTMLElement {
 
   _cardHtml(n, path, how) {
     const mark = !path ? "" : n.key === this._sel ? " sel" : path.near.has(n.key) ? " near" : " dim";
-    const what = n.gone ? `${n.what}, unavailable` : n.what;
+    const type = n.plug ? AS_LIGHT : n.what;
+    const what = n.gone ? `${type}, unavailable` : type;
     const controls = n.count ? plural(n.count, "control") : "No controls";
     let line;
     if (how) line = how.map((text) => `<span class="sub">${esc(text)}</span>`).join("");
@@ -1059,7 +1081,7 @@ class GroupManagerPanel extends HTMLElement {
       line = `<span class="sub">${n.kind ? `<span class="kind ${n.kind}">${KINDS[n.kind].label}</span>` : ""}<span>${esc(words)}</span></span>`;
     }
     return `<div class="item${mark}" data-key="${esc(n.key)}"><button data-action="pick" data-id="${esc(n.key)}" aria-pressed="${n.key === this._sel}">
-      <span class="what${n.gone ? " gone" : ""}" role="img" aria-label="${esc(what)}" title="${esc(what)}">${n.gone ? crossedOut(ICONS[n.icon]) : icon(ICONS[n.icon])}</span>
+      <span class="what${n.gone ? " gone" : ""}" role="img" aria-label="${esc(what)}" title="${esc(what)}">${n.gone ? crossedOut(ICONS[n.icon]) : n.plug ? plugLight() : icon(ICONS[n.icon])}</span>
       <span class="text"><span class="name">${esc(n.name)}</span>${line}${n.faster && !how ? `<span class="tip">${icon(ICONS.info)}Can be faster</span>` : ""}${n.col === "group" && !n.count && !how ? `<span class="tip unused">${crossedOut(ICONS.remote)}No remote or automation</span>` : ""}${n.direct && !how ? `<span class="tip">${icon(ICONS.remote)}Remote without a group</span>` : ""}${n.asLight && !how ? `<span class="tip">${icon(ICONS.light)}Can be a light</span>` : ""}</span>
       <span class="side"><span class="conns">${n.connections.map((c) => this._connectionHtml(c)).join("")}</span>${this._screensHtml(n.screens)}</span></button></div>`;
   }
@@ -1153,6 +1175,7 @@ class GroupManagerPanel extends HTMLElement {
     if (kind === "light") return this._state(id) ? this._lightHtml(id) : GONE;
     if (kind === "suggestion") return this._suggestionHtml(id);
     if (kind === "as-light" || kind === "as-switch") return this._changeHtml(kind, id);
+    if (kind === "use-group") return this._useGroupHtml(id);
     const node = this._controlNodes().find((n) => n.key === id);
     if (!node) return GONE;
     return node.remote ? this._remoteHtml(node) : this._automationHtml(node);
@@ -1257,7 +1280,7 @@ class GroupManagerPanel extends HTMLElement {
         )
       : "";
     const row = (g) => `<button class="member" ${this._open("group", g.id)}><span class="m-name">${this._which("Group", g.name)}</span><span class="m-state sub">${KINDS[this._factsOf(g).kind].label}</span>${icon(ICONS.next)}</button>`;
-    return `${this._head(l.name, [l.area || NO_AREA, this._connectionOf(this._connection(entityId)).label], entityId, this._toggle(l))}
+    return `${this._head(l.name, [l.area || NO_AREA, this._connectionOf(this._connection(entityId)).label, this._switchOf(entityId) && AS_LIGHT], entityId, this._toggle(l))}
       ${this._asLightHtml(entityId)}${advice}
       <div class="two"><div class="stack">${this._controlsHtml(entityId, one, l.controls)}${this._alsoOnHtml(entityId, groups)}</div>
       <div class="stack"><div><h3>In ${plural(groups.length, "group")}</h3>${groups.length ? groups.map(row).join("") : `<p class="muted">This ${one} is not in a group.</p>`}</div></div></div>
@@ -1647,6 +1670,147 @@ class GroupManagerPanel extends HTMLElement {
       <div class="actions">${actions}</div>`;
   }
 
+  // ---- a group in place of its members, in automations and scripts ----
+
+  // On the page of a group: the automations that still switch its members one by one.
+  _useGroupBox(g) {
+    const s = this._suggestions().find((x) => x.existing === g.id && !x.dismissed);
+    if (!s) return "";
+    const what = this._usedBy(s);
+    return alertBox(
+      "info",
+      `${capital(what)} ${s.uses.length === 1 ? "controls" : "control"} these ${DOMAINS[g.domain].many} without this group`,
+      "Group Manager can use the group there. You see each change before it is made.",
+      `<button class="btn outlined" ${this._open("use-group", g.id)}>Review changes</button>`,
+    );
+  }
+
+  _readUse(id) {
+    return this._hass.connection.sendMessagePromise({ type: "group_manager/use_group", group: id });
+  }
+
+  // phase: loading, review, saving or done; undone: the last run put everything back
+  async _loadUse(id) {
+    const c = { kind: "use-group", id, phase: "loading", review: null, progress: {}, error: "", notice: "", undone: false };
+    this._change = c;
+    try {
+      c.review = await this._readUse(id);
+    } catch (err) {
+      c.error = reason(err);
+    }
+    c.phase = "review";
+    if (this._change === c) this._renderLive();
+  }
+
+  _askUse() {
+    const c = this._change;
+    const name = this._groupById(c.id)?.name;
+    const count = c.review.items.filter((i) => i.change).length;
+    this._ask({ title: `Use ${name} in ${this._inPlaces(c.review.items.filter((i) => i.change))}?`, text: `${count === 1 ? "Its" : "Their"} separate actions are replaced. You can undo this on the next page.`, label: "Use group", tone: "accent" }, () => this._runUse(c));
+  }
+
+  _inPlaces(items) {
+    const n = (kind) => items.filter((i) => i.kind === kind).length;
+    return listed(["automation", "script"].filter(n).map((kind) => plural(n(kind), kind)));
+  }
+
+  async _runUse(c) {
+    if (this._change !== c || c.phase !== "review") return;
+    Object.assign(c, { phase: "saving", progress: {}, error: "", notice: "" });
+    this._renderLive();
+    try {
+      const review = await this._readUse(c.id);
+      if (!same(review, c.review)) {
+        Object.assign(c, { review, phase: "review", notice: "Something changed since you opened this page. Check the list again." });
+        this._renderLive();
+        return;
+      }
+    } catch (err) {
+      Object.assign(c, { error: reason(err), phase: "review" });
+      this._renderLive();
+      return;
+    }
+    await this._saveUse(c, c.review.items.filter((i) => i.change));
+    const done = this._savedUse(c);
+    const name = this._groupById(c.id)?.name;
+    if (done.length) this._toast(`${name} is now used in ${this._inPlaces(done)}`, () => this._undoUse(c));
+    else if (this._page?.id !== c.id) this._toast(`Could not use ${name} in the automations. Open its page and try again.`);
+  }
+
+  async _saveUse(c, items) {
+    for (const item of items) {
+      const key = `${item.kind}:${item.key}`;
+      c.progress[key] = { state: "saving" };
+      this._renderLive();
+      try {
+        await this._saveItem(item, c);
+        c.progress[key] = { state: "saved" };
+      } catch (err) {
+        c.progress[key] = { state: "failed", text: reason(err) };
+      }
+    }
+    c.phase = "done";
+    this._renderLive();
+  }
+
+  _savedUse(c) {
+    return c.review.items.filter((i) => c.progress[`${i.kind}:${i.key}`]?.state === "saved");
+  }
+
+  // Put back what the run saved; what somebody changed since then stays.
+  async _undoUse(c) {
+    if (c.phase !== "done" || c.undone || this._change?.phase === "saving") return;
+    const items = this._savedUse(c).map((i) => ({ ...i, before: i.after, after: i.before }));
+    Object.assign(c, { phase: "saving", progress: {}, undone: true });
+    if (this._page?.kind === "use-group" && this._page.id === c.id) this._change = c;
+    await this._saveUse(c, items);
+    const failed = this._failed(c).length;
+    this._toast(failed ? `Could not undo ${plural(failed, "change")}` : "Change undone");
+  }
+
+  _useGroupHtml(id) {
+    const g = this._groupById(id);
+    if (!g) return GONE;
+    if (this._change?.kind !== "use-group" || this._change.id !== id) this._loadUse(id);
+    const c = this._change;
+    if (!c.review) return c.error ? alertBox("error", "Could not check the automations", c.error, '<button class="btn plain" data-action="reload-use">Try again</button>') : '<p class="muted" role="status">Looking for each use…</p>';
+    const { items } = c.review;
+    const { many } = DOMAINS[g.domain];
+    const change = items.filter((i) => i.change);
+    const left = items.filter((i) => i.notes.some((n) => APART[n]));
+    const failed = this._failed(c);
+    const saved = this._savedUse(c);
+    const states = { saving: "Saving…", saved: c.undone ? "Undone" : "Changed", failed: c.undone ? "Not undone" : "Not changed" };
+    const row = (i) => {
+      const p = c.progress[`${i.kind}:${i.key}`];
+      const lines = [
+        `${plural(i.places, "action")} for the group ${i.places === 1 ? "replaces" : "replace"} ${plural(i.actions, "action")}.`,
+        i.notes.includes("brightness") && `The group turns on with ${i.brightness ? `${i.brightness} brightness` : "the brightness that only some of the lights have now"}. Lights that cannot dim only turn on.`,
+        i.notes.includes("toggle") && `The group toggles all ${many} to the same state.`,
+        p?.text,
+      ];
+      return this._itemRow(i, lines.filter(Boolean), p ? `<span class="m-state${p.state === "failed" ? " bad" : ""}">${states[p.state]}</span>` : "");
+    };
+    let head = "";
+    let actions;
+    if (c.phase === "done") {
+      if (failed.length) head = alertBox("warning", c.undone ? `Could not undo ${plural(failed.length, "change")}` : `${plural(failed.length, "place")} did not change`, c.undone ? "Check the list below." : `${failed.length === 1 ? "It continues" : "They continue"} to work as before. Check the list again, or change ${failed.length === 1 ? "it" : "them"} yourself.`);
+      else head = alertBox("info", c.undone ? "Change undone" : `${g.name} is now used in ${this._inPlaces(saved)}`, c.undone ? "The automations are as before." : `To change these ${many} later, change only the group.`);
+      actions = `${saved.length && !c.undone ? '<button class="btn plain" data-action="undo-use">Undo</button>' : ""}${failed.length ? '<button class="btn plain" data-action="reload-use">Check again</button>' : ""}<button class="btn accent" data-action="back">Close</button>`;
+    } else {
+      head = `${c.notice ? alertBox("warning", "", c.notice) : ""}${c.error ? alertBox("error", "", c.error) : ""}`;
+      actions = `<button class="btn plain" data-action="back">Cancel</button><button class="btn accent" data-action="run-use" ${c.phase !== "review" || !change.length ? "disabled" : ""}>${c.phase === "saving" ? "Changing…" : "Use group"}</button>`;
+    }
+    const part = (title, text, list, html) => (list.length ? `<div><h3>${title}</h3>${text ? `<p class="muted">${text}</p>` : ""}${list.map(html).join("")}</div>` : "");
+    const names = esc(listed(g.members.map((m) => this._name(m.entity_id))));
+    return `<div class="d-head"><div class="d-title"><h2>Use ${esc(g.name)} in automations</h2></div></div>
+      <div aria-live="polite">${head}</div>
+      ${c.phase === "done" ? "" : `<p>Group Manager uses the group ${esc(g.name)} in place of the separate actions for ${names}.</p>`}
+      <div class="two"><div class="stack">${change.length ? part(c.phase === "done" ? "Changes" : "Will use the group", c.phase === "done" ? "" : "Group Manager changes these.", change, row) : '<div><h3>Will use the group</h3><p class="muted">No automation or script found that Group Manager can change.</p></div>'}</div>
+      <div class="stack">${part("Change these yourself", `They continue to control the ${many} separately.`, left, (i) => this._itemRow(i, Object.keys(APART).filter((n) => i.notes.includes(n)).map((n) => APART[n])))}</div></div>
+      <div class="actions">${actions}</div>`;
+  }
+
   _suggestionHtml(id) {
     const s = this._suggestion(id);
     if (!s) return GONE;
@@ -1661,14 +1825,18 @@ class GroupManagerPanel extends HTMLElement {
       ? alertBox(
           "info",
           `${existing.name} has the same members`,
-          `Use ${existing.name} in ${what} in place of the separate ${many}.`,
-          `<button class="btn plain" ${this._open("group", existing.id)}>Show ${esc(existing.name)}</button>`,
+          `Use ${existing.name} in ${what} in place of the separate ${many}. You see each change before it is made.`,
+          `<div class="alert-actions"><button class="btn outlined" ${this._open("use-group", existing.id)}>Review changes</button><button class="btn plain" ${this._open("group", existing.id)}>Show ${esc(existing.name)}</button></div>`,
         )
       : alertBox(
           "info",
           `${capital(what)} ${s.uses.length === 1 ? "switches" : "switch"} these ${many} together`,
-          `Create a group. Then use it there in place of the separate ${many}. Group Manager does not change your automations and scripts.`,
+          `Create a group. Then Group Manager can use it there in place of the separate ${many}. You see each change before it is made.`,
         );
+    const levels = s.uses.filter((u) => u.brightness);
+    const dims = levels.length
+      ? alertBox("info", "Only some of the lights have a brightness", `${levels.map((u) => `${u.name} turns on some of the lights with ${u.brightness} brightness.`).join(" ")} With a group, all lights get it. Lights that cannot dim only turn on.`)
+      : "";
     const use = (u) => {
       const which = this._which(u.entity_id.startsWith("script.") ? "Script" : "Automation", u.name);
       return u.edit_url
@@ -1676,7 +1844,7 @@ class GroupManagerPanel extends HTMLElement {
         : `<button class="member" data-action="more-info" data-entity="${esc(u.entity_id)}"><span class="m-name">${which}</span></button>`;
     };
     return `${this._head(this._suggestionName(s), [`Suggested ${group.toLowerCase()}`, ...facts.protocols])}
-      <div class="two"><div>${hint}${existing ? "" : this._alsoControls(s)}
+      <div class="two"><div>${hint}${dims}${existing ? "" : this._alsoControls(s)}
       ${existing ? "" : `<div class="kind-box ${facts.kind}"><strong>${esc(facts.label)}</strong><div>${esc(facts.text)}</div></div>`}
       <h3>${plural(s.members.length, "member")}</h3>${s.members.map((m) => this._memberRow(m)).join("")}</div>
       <div><h3>Used by</h3>${s.uses.map(use).join("")}</div></div>
@@ -1711,7 +1879,7 @@ class GroupManagerPanel extends HTMLElement {
     return `${this._head(g.name, [src.label, this._areaName(g.area_id) || NO_AREA, facts.protocols.join(" + ")], g.entity_id, this._toggle(g))}
       <div class="two"><div>
       <div class="kind-box ${facts.kind}"><strong>${esc(facts.label)}</strong><div>${esc(facts.text)}</div></div>
-      ${a ? alertBox("info", a.title, a.text, swap) : ""}
+      ${this._useGroupBox(g)}${a ? alertBox("info", a.title, a.text, swap) : ""}
       ${(g.warnings || []).map((w) => alertBox("warning", "", WARNINGS[w] || w)).join("")}
       <h3>${plural(g.members.length, "member")}</h3>${g.members.map((m) => this._memberRow(m)).join("")}</div>
       <div class="stack">${g.entity_id ? this._controlsHtml(g.entity_id, "group") + this._alsoOnHtml(g.entity_id, this._controlsOf(g.entity_id).through.map((t) => t.group)) : ""}</div></div>
@@ -1724,7 +1892,7 @@ class GroupManagerPanel extends HTMLElement {
     const names = { on: "On", off: "Off", unavailable: "Unavailable", unknown: "Unknown" };
     const state = st ? this._hass.formatEntityState?.(st) || names[st.state] || st.state : "Unavailable";
     const what = group ? "Group" : capital(DOMAINS[m.entity_id.split(".")[0]]?.one || "entity");
-    const type = group ? KINDS[this._factsOf(group).kind].label : this._protocolLabel(m.protocol);
+    const type = group ? KINDS[this._factsOf(group).kind].label : [this._protocolLabel(m.protocol), this._switchOf(m.entity_id) && m.protocol !== "switch_as_x" && AS_LIGHT].filter(Boolean).join(" · ");
     // a member opens on this page; one that is not there now, in Home Assistant's dialog
     const open = group ? this._open("group", group.id) : st ? this._open("light", m.entity_id) : `data-action="more-info" data-entity="${esc(m.entity_id)}"`;
     return `<button class="member" ${open}><span class="m-name">${this._which(what, this._name(m.entity_id))}</span>
@@ -1963,6 +2131,16 @@ class GroupManagerPanel extends HTMLElement {
         this._loadChange(this._change.kind, this._change.id);
         this._renderLive();
         break;
+      case "run-use":
+        this._askUse();
+        break;
+      case "undo-use":
+        await this._undoUse(this._change);
+        break;
+      case "reload-use":
+        this._loadUse(this._change.id);
+        this._renderLive();
+        break;
       case "group-lights":
         this._edit(null, { domain: "light", entities: id.split(",") });
         break;
@@ -2089,6 +2267,7 @@ class GroupManagerPanel extends HTMLElement {
   _isGone(page) {
     if (!page || !this._data) return false;
     if (page.kind === "group") return page.id !== this._pending && !this._groupById(page.id);
+    if (page.kind === "use-group") return !this._groupById(page.id);
     return page.kind === "suggestion" && !this._suggestion(page.id);
   }
 

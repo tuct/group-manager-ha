@@ -3,17 +3,19 @@
 The first part reads one configuration and finds the sets of entities that it
 switches together; it knows Home Assistant only through a Resolver. The second
 part (async_suggestions) reads the automations and scripts that are loaded.
-Group Manager never changes them: the panel links to them.
+This part only reads; use_group.py puts a group in place of the members.
 
 Switched together means: in one sequence, with the same command (on, off,
 toggle) and the same data, and with no delay, wait or condition in between.
+One brightness for some of the lights is no difference: a group turns on with
+it, and lights that cannot dim ignore it. Two brightnesses are one.
 An action whose entities are not fixed (a template) or that has a grouping
 already (an area, floor or label) does not count.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from dataclasses import asdict, dataclass, field
 from itertools import combinations
 import json
@@ -60,30 +62,47 @@ class Resolver:
 class _Together:
     """The entities of one sequence, by command and data, until something ends the sets."""
 
-    found: list[frozenset[str]]
-    open: dict[tuple[str, str], set[str]] = field(default_factory=dict)
+    found: Found
+    # for each command: the entities by brightness, None for no brightness
+    open: dict[tuple[str, str], dict[str | None, set[str]]] = field(default_factory=dict)
 
-    def add(self, key: tuple[str, str], entities: set[str]) -> None:
-        self.open.setdefault(key, set()).update(entities)
+    def add(self, key: tuple[str, str], level: str | None, entities: set[str]) -> None:
+        self.open.setdefault(key, {}).setdefault(level, set()).update(entities)
 
     def end(self) -> None:
-        self.found += [frozenset(entities) for entities in self.open.values()]
+        for by_level in self.open.values():
+            for domain in GROUP_DOMAINS:
+                self._add(
+                    {
+                        level: own
+                        for level, entities in by_level.items()
+                        if (own := {e for e in entities if e.split(".", 1)[0] == domain})
+                    }
+                )
         self.open.clear()
 
+    def _add(self, by_level: dict[str | None, set[str]]) -> None:
+        levels = [level for level in by_level if level is not None]
+        if len(levels) == 1:
+            entities = frozenset().union(*by_level.values())
+            self.found[entities] = levels[0] if None in by_level else self.found.get(entities)
+            return
+        for entities in by_level.values():
+            self.found.setdefault(frozenset(entities), None)
 
-def switched_together(actions: Any, resolver: Resolver) -> set[frozenset[str]]:
+
+# the sets, each with the brightness that only some of its lights get
+type Found = dict[frozenset[str], str | None]
+
+
+def switched_together(actions: Any, resolver: Resolver) -> Found:
     """The sets of two or more entities of one domain that these actions switch together."""
-    found: list[frozenset[str]] = []
+    found: Found = {}
     _sequence(actions, resolver, found)
-    by_domain = {
-        frozenset(e for e in entities if e.split(".", 1)[0] == domain)
-        for entities in found
-        for domain in GROUP_DOMAINS
-    }
-    return {entities for entities in by_domain if len(entities) > 1}
+    return {entities: level for entities, level in found.items() if len(entities) > 1}
 
 
-def _sequence(actions: Any, resolver: Resolver, found: list[frozenset[str]]) -> None:
+def _sequence(actions: Any, resolver: Resolver, found: Found) -> None:
     together = _Together(found)
     for step in as_list(actions):
         _step(step, resolver, together)
@@ -127,8 +146,10 @@ def _branches(step: dict[str, Any], resolver: Resolver, together: _Together) -> 
         _sequence(step.get(key), resolver, together.found)
 
 
-def _command(step: dict[str, Any], resolver: Resolver) -> tuple[tuple[str, str], set[str]] | None:
-    """An on, off or toggle action: its command with its data, and its entities."""
+def _command(
+    step: dict[str, Any], resolver: Resolver
+) -> tuple[tuple[str, str], str | None, set[str]] | None:
+    """An on, off or toggle action: its command with its data, brightness, and entities."""
     name = step.get("action") or step.get("service")
     if isinstance(name, str):
         domain, _, verb = name.partition(".")
@@ -149,7 +170,23 @@ def _command(step: dict[str, Any], resolver: Resolver) -> tuple[tuple[str, str],
         return None
     domains = GROUP_DOMAINS if domain == "homeassistant" else (domain,)
     entities = {e for e in entities if e.split(".", 1)[0] in domains}
-    return (verb, json.dumps(data, sort_keys=True, default=str)), entities
+    level, data = split_brightness(verb, data)
+    return (verb, json.dumps(data, sort_keys=True, default=str)), level, entities
+
+
+def split_brightness(verb: str, data: dict[str, Any]) -> tuple[str | None, dict[str, Any]]:
+    """The brightness that lights turn on with ("45%", or a template), and the other data."""
+    if verb != "turn_on":
+        return None, data
+    for key, full in (("brightness_pct", 100), ("brightness", 255)):
+        if not (value := data.get(key)):  # 0 turns a light off
+            continue
+        try:
+            level = f"{round(float(value) / full * 100)}%"
+        except (TypeError, ValueError):
+            level = str(value)
+        return level, {k: v for k, v in data.items() if k != key}
+    return None, data
 
 
 def _targets(places: list[dict[str, Any]], resolver: Resolver) -> set[str]:
@@ -193,7 +230,7 @@ def as_list(value: Any) -> list[Any]:
 
 
 def candidates(
-    switched: dict[str, set[frozenset[str]]],
+    switched: Mapping[str, Collection[frozenset[str]]],
 ) -> list[tuple[frozenset[str], list[str]]]:
     """The sets worth a group, each with who switches it; the most used and largest first.
 
@@ -260,7 +297,7 @@ def async_suggestions(
 ) -> list[dict[str, Any]]:
     """The groups to suggest, for the panel."""
     resolver = make_resolver(hass)
-    switched: dict[str, set[frozenset[str]]] = {}
+    switched: dict[str, Found] = {}
     urls: dict[str, str | None] = {}
     for entity_id, config, edit_url in loaded_configurations(hass):
         try:
@@ -282,7 +319,13 @@ def async_suggestions(
         domain = members[0].split(".", 1)[0]
         suggestion_id = f"{domain}:{','.join(members)}"
         uses = [
-            {"entity_id": s, "name": entity_name(hass, s), "edit_url": urls[s]} for s in sources
+            {
+                "entity_id": s,
+                "name": entity_name(hass, s),
+                "edit_url": urls[s],
+                "brightness": some_brightness(switched[s], entities),
+            }
+            for s in sources
         ]
         result.append(
             {
@@ -296,6 +339,12 @@ def async_suggestions(
             }
         )
     return result
+
+
+def some_brightness(found: Found, entities: frozenset[str]) -> str | None:
+    """The brightness that only some of these lights get now; none if a template has it."""
+    levels = {level for f, level in found.items() if entities <= f and level and "{" not in level}
+    return levels.pop() if len(levels) == 1 else None
 
 
 @callback

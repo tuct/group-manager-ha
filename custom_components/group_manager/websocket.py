@@ -25,6 +25,7 @@ from homeassistant.helpers import config_validation as cv
 from . import helpers_flow
 from .const import DOMAIN, GROUP_DOMAINS
 from .controls import ReadError, ZhaReader
+from .use_group import async_use_group
 
 if TYPE_CHECKING:
     from .index import GroupIndex
@@ -40,6 +41,7 @@ def async_register(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_helper_update)
     websocket_api.async_register_command(hass, ws_helper_delete)
     websocket_api.async_register_command(hass, ws_suggestion_dismiss)
+    websocket_api.async_register_command(hass, ws_use_group)
     websocket_api.async_register_command(hass, ws_show_as_preview)
     websocket_api.async_register_command(hass, ws_show_as_start)
     websocket_api.async_register_command(hass, ws_show_as_finish)
@@ -212,6 +214,30 @@ async def ws_zha_read_bindings(
         return
     index.async_schedule()
     connection.send_result(msg["id"], {"targets": count})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): "group_manager/use_group",
+        probatio.Required("group"): str,
+    }
+)
+@websocket_api.async_response
+async def ws_use_group(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """The automations and scripts with a group in place of its members. It changes nothing."""
+    if (index := _index(hass)) is None:
+        connection.send_error(msg["id"], ERR_NOT_LOADED, "Group Manager is not set up")
+        return
+    group = next((g for g in index.groups()[0] if g.id == msg["group"]), None)
+    try:
+        items = await async_use_group(hass, group)
+    except helpers_flow.HelperError as err:
+        connection.send_error(msg["id"], err.code, str(err))
+        return
+    connection.send_result(msg["id"], {"items": items})
 
 
 def _show_as_command(step: str) -> dict[Any, Any]:

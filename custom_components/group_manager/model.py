@@ -21,6 +21,10 @@ _ZIGBEE_PLATFORMS = frozenset({"zha", "deconz"})
 Z2M_ID_PREFIX = "zigbee2mqtt_"
 
 
+# the integration of "Show as": a switch that is shown as a light, for example
+SWITCH_AS_X = "switch_as_x"
+
+
 @dataclass(slots=True)
 class Member:
     """One member of a group."""
@@ -87,6 +91,15 @@ def device_name(device: dr.DeviceEntry) -> str:
 
 
 @callback
+def shown_switch(hass: HomeAssistant, entry: er.RegistryEntry) -> er.RegistryEntry | None:
+    """The switch behind an entity of Home Assistant's "Show as"."""
+    registry = er.async_get(hass)
+    config = hass.config_entries.async_get_entry(entry.config_entry_id or "")
+    switch = registry.async_get(config.options.get("entity_id", "")) if config else None
+    return switch if switch and switch.platform != SWITCH_AS_X else None
+
+
+@callback
 def member_protocol(hass: HomeAssistant, entry: er.RegistryEntry | None) -> str:
     """What a member talks over: zigbee, matter, group, or its integration's domain."""
     if entry is None:
@@ -98,6 +111,8 @@ def member_protocol(hass: HomeAssistant, entry: er.RegistryEntry | None) -> str:
         return PROTOCOL_MATTER
     if platform == "group":
         return PROTOCOL_GROUP
+    if platform == SWITCH_AS_X and (switch := shown_switch(hass, entry)):
+        return member_protocol(hass, switch)
     if platform == "mqtt" and entry.device_id:
         device = dr.async_get(hass).async_get(entry.device_id)
         if device and any(

@@ -166,20 +166,23 @@ Some automations and scripts switch two or more lights or switches together. Gro
 2. Select **Open details** on a suggestion. The page shows the members and the automations that use them.
 3. Select **Create group**. The form contains the members, and a name if Group Manager finds one.
 4. Select **Create**.
-5. Select an automation below **Used by**. Home Assistant opens the automation.
-6. Replace the separate actions with one action for the new group.
-7. Do steps 5 and 6 again for each automation.
+5. Select **Review changes** on the page of the new group. The page shows each automation and script that can use the group. Nothing changes yet.
+6. Read the list **Change these yourself**. Group Manager does not change these automations.
+7. Select **Use group**, and confirm.
 
-Group Manager does not change your automations. The suggestion stays on the page until no automation switches the members separately.
+One action for the group then replaces the separate actions. To go back, select **Undo**. The suggestion stays on the page until no automation switches the members separately.
 
-If a group with the same members exists, the page shows that group. Use it in your automations.
+If a group with the same members exists, the suggestion shows that group. Select **Review changes** to use it.
+
+Group Manager changes an automation only if its actions control all members of the group, with no other action between them. A notification or an action for a different light can be between them. It does not change automations from blueprints or YAML files. Home Assistant removes comments from its YAML files when it saves a change.
 
 To hide a suggestion, select **Dismiss** on its page. To see it again, select **Show dismissed suggestions** below the groups.
 
 Group Manager suggests a group only in these conditions:
 
 - The actions are in the same sequence, with no delay, wait or condition between them.
-- The actions have the same command and the same data, for example the same brightness.
+- The actions have the same command and the same data, for example the same color.
+- The lights have one brightness, or only some of them have a brightness. The page tells you, because a group gives the brightness to all its lights. Lights that cannot dim only turn on.
 - The members are all lights or all switches. A Group helper cannot contain the two types.
 
 A group contains only lights or only switches. If the same automations also control the other type, the suggestion tells you. To put a switch in a light group, refer to [Show a switch as a light](#show-a-switch-as-a-light).
@@ -218,6 +221,8 @@ Home Assistant removes comments from `automations.yaml`, `scripts.yaml` and `sce
 To go back, select **Undo** in the message, or select **Show as switch** on the page of the light. The light stays until nothing uses it.
 
 If a switch does not control a lamp, select **Dismiss** on its page.
+
+On the start page, a light bulb with a plug is the icon of a switch that is shown as a light. The icon at the top right shows the connection of the switch, for example Zigbee, Matter or ESPHome.
 
 ### Find what controls a light
 

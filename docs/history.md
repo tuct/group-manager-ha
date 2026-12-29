@@ -19,5 +19,8 @@ The first version.
 - The mark **Remote without a group** shows lights and switches that a remote controls directly. The page of the item recommends a group.
 - A suggestion tells you if the same automations also control lights or switches that the group cannot contain.
 - **Can be lights**: Group Manager can show a switch as a light and use the light in automations, scripts, scenes, dashboards and IKEA BILRESA bindings. It can convert a full switch group, and it can go back.
+- One suggestion in place of two when only some of the lights have a brightness.
+- **Review changes**: Group Manager can use a new group in the automations and scripts that switch its members separately.
+- A switch that is shown as a light has its own icon, and the connection of the switch.
 
 Tested with the automatic tests on Home Assistant 2026.10.4. Every module also imports on Home Assistant 2026.12.3. It runs on one real installation, with deCONZ and Matter. ZHA and Zigbee2MQTT are tested with simulated data only.
