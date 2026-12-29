@@ -814,6 +814,11 @@ test("a light that an automation controls without a group: a mark on the card, a
   assert.deepEqual(p._shown(map, "light").map((n) => n.key).sort(), ["light.a", "light.d"]);
 });
 
+test("a connection with its own icon: Tasmota", () => {
+  const p = panel([]);
+  assert.match(p._connectionHtml("tasmota"), /aria-label="Tasmota"[^>]*><svg[^>]*><path d="M12 0L0 12/);
+});
+
 test("a member that Home Assistant does not have any more: named on the card, with no connection", () => {
   const g = helper("Shelf", ["light.a", "light.deleted"]);
   const p = panel([g], { "light.a": ["on"] });

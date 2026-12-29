@@ -40,6 +40,7 @@ const ICONS = {
   wifi: "M12,21L15.6,16.2C14.6,15.45 13.35,15 12,15C10.65,15 9.4,15.45 8.4,16.2L12,21M12,3C7.95,3 4.21,4.34 1.2,6.6L3,9C5.5,7.12 8.62,6 12,6C15.38,6 18.5,7.12 21,9L22.8,6.6C19.79,4.34 16.05,3 12,3M12,9C9.3,9 6.81,9.89 4.8,11.4L6.6,13.8C8.1,12.67 9.97,12 12,12C14.03,12 15.9,12.67 17.4,13.8L19.2,11.4C17.19,9.89 14.7,9 12,9Z",
   ethernet: "M7,15H9V18H11V15H13V18H15V15H17V18H19V9H15V6H9V9H5V18H7V15M4.38,3H19.63C20.94,3 22,4.06 22,5.38V19.63A2.37,2.37 0 0,1 19.63,22H4.38C3.06,22 2,20.94 2,19.63V5.38C2,4.06 3.06,3 4.38,3Z",
   wled: "M15.332 3.667v3.334H22V3.667Zm0 3.334h-3.331v3.332H8.667v6.668h3.332v-3.334h3.332Zm-6.665 10H2v3.332h6.667Z",
+  tasmota: "M12 0L0 12l1.371 1.372L12 2.743l10.629 10.629L24 12 12 0zm0 8.463a7.41 7.41 0 0 0-2.64 14.334v-2.133a5.464 5.464 0 0 1 1.671-10.17V24h1.94V10.494a5.464 5.464 0 0 1 1.669 10.171v2.133A7.41 7.41 0 0 0 12 8.463z",
   esphome: "M11.999.311c-.384 0-.769.146-1.06.437l-9.878 9.88C.478 11.21 0 12.364 0 13.189v9c0 .825.675 1.5 1.5 1.5h5.899V8.755a.6.6 0 0 1 .6-.6h8a.6.6 0 0 1 .6.6v2.4a.6.6 0 0 1-.6.6h-5v1.2h5a.6.6 0 0 1 .6.6v2.4a.6.6 0 0 1-.6.6h-5v1.2h5a.6.6 0 0 1 .6.6v2.4a.6.6 0 0 1-.6.6h-5.6a.6.6 0 1 1 0-1.2h5v-1.2h-5a.6.6 0 0 1-.6-.6v-2.4a.6.6 0 0 1 .6-.6h5v-1.2h-5a.6.6 0 0 1-.6-.6v-2.4a.6.6 0 0 1 .6-.6h5v-1.2H8.6v14.334h13.9c.825 0 1.5-.675 1.5-1.5v-9c0-.825-.478-1.978-1.061-2.561l-9.88-9.88A1.5 1.5 0 0 0 12 .311",
   puzzle: "M20.5,11H19V7C19,5.89 18.1,5 17,5H13V3.5A2.5,2.5 0 0,0 10.5,1A2.5,2.5 0 0,0 8,3.5V5H4A2,2 0 0,0 2,7V10.8H3.5C5,10.8 6.2,12 6.2,13.5C6.2,15 5,16.2 3.5,16.2H2V20A2,2 0 0,0 4,22H7.8V20.5C7.8,19 9,17.8 10.5,17.8C12,17.8 13.2,19 13.2,20.5V22H17A2,2 0 0,0 19,20V16H20.5A2.5,2.5 0 0,0 23,13.5A2.5,2.5 0 0,0 20.5,11Z",
 };
@@ -65,6 +66,7 @@ const CONNECTIONS = {
   matter_ethernet: ["Matter over Ethernet", "matter", "ethernet"],
   wled: ["WLED", "wled"],
   esphome: ["ESPHome", "esphome"],
+  tasmota: ["Tasmota", "tasmota"],
 };
 
 // How a group switches its members. A native group is known to the devices
@@ -3277,9 +3279,11 @@ h3.section, h4.section { margin: ${sp(4)} ${sp(1)} ${sp(2)}; font-size: ${fs("m"
 .item.light .hints > span > span { overflow: hidden; text-overflow: ellipsis; }
 /* the icons stand on the line of the text */
 .item.light .hints svg { position: relative; top: -2px; }
-/* the connection: small, at the bottom right of the icon; the network of Matter is below Matter */
-.kinds { flex: none; display: flex; align-items: flex-end; gap: 2px; height: 24px; }
-.kinds .conns, .kinds .conn { display: flex; flex-direction: column; gap: 0; }
+/* the connection: small, at the top right of the icon; the width is for two, so the names are in line */
+.kinds { flex: none; display: flex; align-items: flex-start; width: 48px; height: 24px; }
+.kinds .conns { flex-wrap: nowrap; gap: 0; max-width: none; margin: -2px 0 0 -4px; }
+.kinds .conn { gap: 0; }
+.item > button:has(.kinds) { gap: ${sp(2)}; }
 .kinds .conn svg { width: 14px; height: 14px; }
 /* a group or a remote: its connections in place of an icon */
 .types { flex: none; width: 24px; }
