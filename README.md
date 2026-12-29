@@ -4,8 +4,8 @@
 
 # Group Manager
 
-**All remotes, groups, lights and switches in Home Assistant on one page.**
-See what controls each light, and make slow groups faster.
+**See what controls your lights, and keep it simple when they change.**
+All remotes, groups, lights and switches in Home Assistant on one page.
 
 <img src="https://raw.githubusercontent.com/tuct/group-manager-ha/main/images/overview.png?v=0.1.0-6" width="720" alt="The start page with example data. It has one block for each area, with remotes and automations, groups, and lights and switches. Lines connect the items. A remote in the kitchen is selected. The groups and lights that it controls in the kitchen and in the living room are highlighted">
 
