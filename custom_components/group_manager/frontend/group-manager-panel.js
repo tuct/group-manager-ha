@@ -26,6 +26,8 @@ const ICONS = {
   robot:
     "M12,2A2,2 0 0,1 14,4C14,4.74 13.6,5.39 13,5.73V7H14A7,7 0 0,1 21,14H22A1,1 0 0,1 23,15V18A1,1 0 0,1 22,19H21V20A2,2 0 0,1 19,22H5A2,2 0 0,1 3,20V19H2A1,1 0 0,1 1,18V15A1,1 0 0,1 2,14H3A7,7 0 0,1 10,7H11V5.73C10.4,5.39 10,4.74 10,4A2,2 0 0,1 12,2M7.5,13A2.5,2.5 0 0,0 5,15.5A2.5,2.5 0 0,0 7.5,18A2.5,2.5 0 0,0 10,15.5A2.5,2.5 0 0,0 7.5,13M16.5,13A2.5,2.5 0 0,0 14,15.5A2.5,2.5 0 0,0 16.5,18A2.5,2.5 0 0,0 19,15.5A2.5,2.5 0 0,0 16.5,13Z",
   script: "M17.8,20C17.4,21.2 16.3,22 15,22H5C3.3,22 2,20.7 2,19V18H5L14.2,18C14.6,19.2 15.7,20 17,20H17.8M19,2C20.7,2 22,3.3 22,5V6H20V5C20,4.4 19.6,4 19,4C18.4,4 18,4.4 18,5V18H17C16.4,18 16,17.6 16,17V16H5V5C5,3.3 6.3,2 8,2H19M8,6V8H15V6H8M8,10V12H14V10H8Z",
+  dashboard: "M13,3V9H21V3M13,21H21V11H13M3,21H11V15H3M3,13H11V3H3V13Z",
+  tessera: "M19,18H5V6H19M21,4H3C1.89,4 1,4.89 1,6V18A2,2 0 0,0 3,20H21A2,2 0 0,0 23,18V6C23,4.89 22.1,4 21,4M7,8H13V13H7V8M14,8H17V10H14V8M17,11V16H14V11H17M7,14H13V16H7V14Z",
   next: "M8.59,16.58L13.17,12L8.59,7.41L10,6L16,12L10,18L8.59,16.58Z",
   group: "M15,12C13.89,12 13,12.89 13,14A2,2 0 0,0 15,16A2,2 0 0,0 17,14C17,12.89 16.1,12 15,12M12,20A8,8 0 0,1 4,12A8,8 0 0,1 12,4A8,8 0 0,1 20,12A8,8 0 0,1 12,20M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M14,9C14,7.89 13.1,7 12,7C10.89,7 10,7.89 10,9A2,2 0 0,0 12,11A2,2 0 0,0 14,9M9,12A2,2 0 0,0 7,14A2,2 0 0,0 9,16A2,2 0 0,0 11,14C11,12.89 10.1,12 9,12Z",
   light: "M12,2A7,7 0 0,0 5,9C5,11.38 6.19,13.47 8,14.74V17A1,1 0 0,0 9,18H15A1,1 0 0,0 16,17V14.74C17.81,13.47 19,11.38 19,9A7,7 0 0,0 12,2M9,21A1,1 0 0,0 10,22H14A1,1 0 0,0 15,21V20H9V21Z",
@@ -78,6 +80,8 @@ const WARNINGS = {
 
 // what controls a light or group: an automation, or a remote's own binding;
 // byDevice: it also works without Home Assistant
+// where a light can also be controlled: by hand, on a screen
+const SCREENS = { dashboard: "Dashboard", tessera: "Tessera" };
 const CONTROLS = {
   automation: { icon: "robot", label: "Automation" },
   script: { icon: "script", label: "Script" },
@@ -131,6 +135,8 @@ const PARTS = {
   controls_automation: "automations and scripts",
   controls_bilresa: "IKEA BILRESA bindings",
   controls_deconz: "deCONZ rules",
+  screens_dashboard: "dashboards",
+  screens_tessera: "Tessera screens",
   controls_z2m: "Zigbee2MQTT bindings",
   controls_zha: "ZHA bindings",
 };
@@ -305,8 +311,11 @@ class GroupManagerPanel extends HTMLElement {
     this._membersByEntity = new Map();
     this._parents = new Map(); // the groups that an entity is a member of
     this._controls = new Map(); // what controls an entity, by itself
+    this._screens = new Map(); // the dashboards and Tessera screens that an entity is on
     const add = (map, key, value) => map.set(key, [...(map.get(key) || []), value]);
     for (const c of this._data?.controls || []) for (const id of Object.keys(c.does)) add(this._controls, id, c);
+    for (const screen of this._data?.screens || [])
+      for (const id of new Set(screen.places.flatMap((p) => p.entities))) add(this._screens, id, { screen, places: screen.places.filter((p) => p.entities.includes(id)) });
     for (const s of this._data?.suggestions || []) for (const m of s.members) this._membersByEntity.set(m.entity_id, m);
     for (const g of this._data?.groups || []) {
       if (g.entity_id) this._groupsByEntity.set(g.entity_id, g);
@@ -336,6 +345,17 @@ class GroupManagerPanel extends HTMLElement {
     const all = [...direct, ...through.flatMap((t) => t.controls)].filter((c) => !c.warning);
     const names = [...new Set([...all.filter(isRemote), ...all.filter((c) => !isRemote(c))].map((c) => c.name))];
     return { direct, through, names };
+  }
+
+  // A Tessera screen that Home Assistant cannot reach; a dashboard is always there.
+  _screenGone(screen) {
+    return this._state(screen.entity_id)?.state === "unavailable";
+  }
+
+  // The dashboards and Tessera screens that have this entity, with the places on them.
+  _screensOf(entityId) {
+    this._index();
+    return this._screens.get(entityId) || [];
   }
 
   _light(entityId) {
@@ -389,6 +409,18 @@ class GroupManagerPanel extends HTMLElement {
       }
     }
     return [...remotes.values()].map((x) => ({ ...x, uses: [...x.buttons.values()].flat() })).sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  // The lights and switches that a remote controls by themselves, not as a group, also through
+  // an automation that it starts: {entity id: [remote names]}.
+  _directs() {
+    const directs = new Map();
+    for (const x of this._remotes()) {
+      if (x.warning) continue;
+      const targets = x.uses.flatMap((u) => (u.target ? [u.target] : u.control.certain && !this._hasButtons(u.control) ? Object.keys(u.control.does) : []));
+      for (const id of new Set(targets)) if (!this._groupOf(id)) directs.set(id, [...(directs.get(id) || []), x.name]);
+    }
+    return directs;
   }
 
   _remoteOf(trigger, remotes) {
@@ -463,15 +495,16 @@ class GroupManagerPanel extends HTMLElement {
         return {
           col: "group", key: g.id, name: g.name, what: "Group", icon: "group", section: this._areaName(g.area_id) || NO_AREA, kind: facts.kind, faster: !!facts.advice,
           connections: [...new Set(facts.leaves.map((id) => this._connection(id)))].sort(), leaves: facts.leaves, members: g.members.map((m) => m.entity_id), byDevice: this._isNative(g),
-          count: 0, words: SOURCES[g.source]?.label || g.source,
+          count: 0, words: SOURCES[g.source]?.label || g.source, screens: this._screensOf(g.entity_id),
         };
       })
       .sort(byArea);
+    const directs = this._directs();
     const lights = this._lights()
       .map((l) => ({ ...l, gone: this._state(l.entity_id).state === "unavailable" }))
       .map((l) => ({
         col: "light", key: l.entity_id, name: l.name, what: l.entity_id.startsWith("switch.") ? "Switch" : "Light", icon: l.entity_id.startsWith("switch.") ? "switch" : "light", section: l.gone ? UNAVAILABLE : l.area || NO_AREA, words: l.area,
-        connections: [this._connection(l.entity_id)], count: 0, groups: l.controls.through.length, gone: l.gone,
+        connections: [this._connection(l.entity_id)], count: 0, groups: l.controls.through.length, gone: l.gone, screens: this._screensOf(l.entity_id), direct: directs.has(l.entity_id),
       }))
       .sort(byArea);
     const all = new Map([...controls, ...groups, ...lights].map((n) => [n.key, n]));
@@ -847,7 +880,7 @@ class GroupManagerPanel extends HTMLElement {
       if (n.key === this._sel && !this._narrow) return true;
       if (n.old || (near && !near.has(n.key)) || others?.has(n)) return false;
       if (!q || (near && this._narrow)) return true;
-      const words = [n.name, n.key, n.section, n.what, KINDS[n.kind]?.label, n.words, n.faster && "can be faster", ...n.connections.map((c) => this._connectionOf(c).label)];
+      const words = [n.name, n.key, n.section, n.what, KINDS[n.kind]?.label, n.words, n.faster && "can be faster", n.direct && "remote without a group", ...n.connections.map((c) => this._connectionOf(c).label), ...(n.screens || []).map((s) => `${SCREENS[s.screen.kind]} ${s.screen.name}`)];
       return words.filter(Boolean).join(" ").toLowerCase().includes(q);
     });
   }
@@ -943,6 +976,40 @@ class GroupManagerPanel extends HTMLElement {
     return `<span class="conn" role="img" aria-label="${esc(label)}" title="${esc(label)}">${icons.map((i) => icon(ICONS[i])).join("")}</span>`;
   }
 
+  // On a card: one icon for all dashboards, one for all Tessera screens. The page of the item names them too.
+  _screensHtml(screens = []) {
+    const marks = Object.keys(SCREENS).map((kind) => {
+      const on = screens.filter((s) => s.screen.kind === kind);
+      if (!on.length) return "";
+      const names = on.map(({ screen, places }) => screen.name + (kind === "dashboard" ? ` (${places.map((p) => p.name).join(", ")})` : this._screenGone(screen) ? " (unavailable)" : ""));
+      const label = `${SCREENS[kind]}: ${names.join(", ")}`;
+      const shape = on.every((s) => this._screenGone(s.screen)) ? crossedOut(ICONS[kind]) : icon(ICONS[kind]);
+      return `<span class="conn" role="img" aria-label="${esc(label)}" title="${esc(label)}">${shape}</span>`;
+    });
+    return marks.some(Boolean) ? `<span class="conns screens">${marks.join("")}</span>` : "";
+  }
+
+  // On the page of a group, light or switch: each dashboard and screen that has it, or a group that it is in.
+  _alsoOnHtml(entityId, groups = []) {
+    const rows = new Map();
+    for (const [id, group] of [[entityId, ""], ...groups.map((g) => [g.entity_id, g.name])])
+      for (const { screen, places } of this._screensOf(id)) {
+        const row = rows.get(screen.id) || { screen, url: places[0].url || screen.url, lines: [] };
+        row.lines.push((group ? `Group ${group}: ` : "") + listed(places.map((p) => p.name)));
+        rows.set(screen.id, row);
+      }
+    if (!rows.size) return "";
+    const order = Object.keys(SCREENS);
+    const html = [...rows.values()]
+      .sort((a, b) => order.indexOf(a.screen.kind) - order.indexOf(b.screen.kind) || this._screenGone(a.screen) - this._screenGone(b.screen) || a.screen.name.localeCompare(b.screen.name))
+      .map(({ screen, url, lines }) => {
+        const shape = this._screenGone(screen) ? crossedOut(ICONS[screen.kind]) : icon(ICONS[screen.kind]);
+        const body = `${shape}<span class="m-name">${this._which(SCREENS[screen.kind], screen.name)}${this._screenGone(screen) ? '<span class="line sub">Unavailable</span>' : ""}</span><span class="m-state">${lines.map((l) => `<span class="sub">${esc(l)}</span>`).join("")}</span>`;
+        return url ? `<a class="member" href="${esc(url)}" data-action="navigate">${body}${icon(ICONS.next)}</a>` : `<div class="member">${body}</div>`;
+      });
+    return `<div><h3>Also on</h3>${html.join("")}</div>`;
+  }
+
   _cardHtml(n, path, how) {
     const mark = !path ? "" : n.key === this._sel ? " sel" : path.near.has(n.key) ? " near" : " dim";
     const what = n.gone ? `${n.what}, unavailable` : n.what;
@@ -960,8 +1027,8 @@ class GroupManagerPanel extends HTMLElement {
     }
     return `<div class="item${mark}" data-key="${esc(n.key)}"><button data-action="pick" data-id="${esc(n.key)}" aria-pressed="${n.key === this._sel}">
       <span class="what${n.gone ? " gone" : ""}" role="img" aria-label="${esc(what)}" title="${esc(what)}">${n.gone ? crossedOut(ICONS[n.icon]) : icon(ICONS[n.icon])}</span>
-      <span class="text"><span class="name">${esc(n.name)}</span>${line}${n.faster && !how ? `<span class="tip">${icon(ICONS.info)}Can be faster</span>` : ""}${n.col === "group" && !n.count && !how ? `<span class="tip unused">${crossedOut(ICONS.remote)}No remote or automation</span>` : ""}</span>
-      <span class="conns">${n.connections.map((c) => this._connectionHtml(c)).join("")}</span></button></div>`;
+      <span class="text"><span class="name">${esc(n.name)}</span>${line}${n.faster && !how ? `<span class="tip">${icon(ICONS.info)}Can be faster</span>` : ""}${n.col === "group" && !n.count && !how ? `<span class="tip unused">${crossedOut(ICONS.remote)}No remote or automation</span>` : ""}${n.direct && !how ? `<span class="tip">${icon(ICONS.remote)}Remote without a group</span>` : ""}</span>
+      <span class="side"><span class="conns">${n.connections.map((c) => this._connectionHtml(c)).join("")}</span>${this._screensHtml(n.screens)}</span></button></div>`;
   }
 
   _usedFor(n) {
@@ -1146,10 +1213,20 @@ class GroupManagerPanel extends HTMLElement {
     const l = this._light(entityId);
     const { one } = DOMAINS[entityId.split(".")[0]];
     const groups = l.controls.through.map((t) => t.group);
+    const remotes = this._directs().get(entityId);
+    const advice = remotes
+      ? alertBox(
+          "info",
+          `${listed(remotes)} ${remotes.length === 1 ? "controls" : "control"} this ${one} without a group`,
+          `We recommend a group between a remote and its ${DOMAINS[entityId.split(".")[0]].many}, also for one ${one}. To replace, add, or remove a ${one} later, you change only the group. The remote and the automations stay the same.`,
+          `<button class="btn plain" data-action="create-for" data-id="${esc(entityId)}">Create group</button>`,
+        )
+      : "";
     const row = (g) => `<button class="member" ${this._open("group", g.id)}><span class="m-name">${this._which("Group", g.name)}</span><span class="m-state sub">${KINDS[this._factsOf(g).kind].label}</span>${icon(ICONS.next)}</button>`;
     return `${this._head(l.name, [l.area || NO_AREA, this._connectionOf(this._connection(entityId)).label], entityId, this._toggle(l))}
-      <div class="two">${this._controlsHtml(entityId, one, l.controls)}
-      <div><h3>In ${plural(groups.length, "group")}</h3>${groups.length ? groups.map(row).join("") : `<p class="muted">This ${one} is not in a group.</p>`}</div></div>
+      ${advice}
+      <div class="two"><div class="stack">${this._controlsHtml(entityId, one, l.controls)}${this._alsoOnHtml(entityId, groups)}</div>
+      <div class="stack"><div><h3>In ${plural(groups.length, "group")}</h3>${groups.length ? groups.map(row).join("") : `<p class="muted">This ${one} is not in a group.</p>`}</div></div></div>
       <div class="actions"><button class="btn outlined" data-action="more-info" data-entity="${esc(entityId)}">Open ${one} settings</button></div>`;
   }
 
@@ -1259,6 +1336,22 @@ class GroupManagerPanel extends HTMLElement {
     return listed([automations && plural(automations, "automation"), scripts && plural(scripts, "script")].filter(Boolean));
   }
 
+  // What the same automations also control, but a group of this domain cannot contain.
+  _alsoControls(s) {
+    const [other] = Object.keys(DOMAINS).filter((d) => d !== s.domain);
+    const of = s.uses.map((u) => new Set((this._data.controls || []).filter((c) => c.entity_id === u.entity_id && c.certain).flatMap((c) => Object.keys(c.does))));
+    const ids = [...(of[0] || [])].filter((id) => id.startsWith(`${other}.`) && of.every((set) => set.has(id)));
+    if (!ids.length) return "";
+    const what = ["automation", "script"].filter((d) => s.uses.some((u) => u.entity_id.startsWith(`${d}.`)));
+    const who = s.uses.length === 1 ? `This ${what[0]}` : `These ${what.map((d) => `${d}s`).join(" and ")}`;
+    const names = listed(ids.map((id) => this._name(id)));
+    return alertBox(
+      "info",
+      `${who} also ${s.uses.length === 1 ? "controls" : "control"} ${plural(ids.length, DOMAINS[other].one)}`,
+      `${names}. A ${DOMAINS[s.domain].group.toLowerCase()} cannot contain ${DOMAINS[other].many}. To have all of them in one group, set “Show as” to Light in the settings of each switch. Then create a light group.`,
+    );
+  }
+
   _suggestionHtml(id) {
     const s = this._suggestion(id);
     if (!s) return GONE;
@@ -1288,7 +1381,7 @@ class GroupManagerPanel extends HTMLElement {
         : `<button class="member" data-action="more-info" data-entity="${esc(u.entity_id)}"><span class="m-name">${which}</span></button>`;
     };
     return `${this._head(this._suggestionName(s), [`Suggested ${group.toLowerCase()}`, ...facts.protocols])}
-      <div class="two"><div>${hint}
+      <div class="two"><div>${hint}${existing ? "" : this._alsoControls(s)}
       ${existing ? "" : `<div class="kind-box ${facts.kind}"><strong>${esc(facts.label)}</strong><div>${esc(facts.text)}</div></div>`}
       <h3>${plural(s.members.length, "member")}</h3>${s.members.map((m) => this._memberRow(m)).join("")}</div>
       <div><h3>Used by</h3>${s.uses.map(use).join("")}</div></div>
@@ -1326,7 +1419,7 @@ class GroupManagerPanel extends HTMLElement {
       ${a ? alertBox("info", a.title, a.text, swap) : ""}
       ${(g.warnings || []).map((w) => alertBox("warning", "", WARNINGS[w] || w)).join("")}
       <h3>${plural(g.members.length, "member")}</h3>${g.members.map((m) => this._memberRow(m)).join("")}</div>
-      <div class="stack">${g.entity_id ? this._controlsHtml(g.entity_id, "group") : ""}</div></div>
+      <div class="stack">${g.entity_id ? this._controlsHtml(g.entity_id, "group") + this._alsoOnHtml(g.entity_id, this._controlsOf(g.entity_id).through.map((t) => t.group)) : ""}</div></div>
       <div class="actions">${actions}</div>`;
   }
 
@@ -1540,6 +1633,9 @@ class GroupManagerPanel extends HTMLElement {
         if (s) this._edit(null, { domain: s.domain, name: s.name, entities: s.members.map((m) => m.entity_id) });
         break;
       }
+      case "create-for":
+        this._edit(null, { domain: id.split(".")[0], entities: [id] });
+        break;
       case "dismiss": {
         const s = this._suggestion(id);
         if (s) await this._dismiss(s, !s.dismissed);
@@ -1967,6 +2063,8 @@ h3.section { margin: ${sp(4)} ${sp(1)} ${sp(2)}; font-size: ${fs("m")}; color: v
 .item .sub { display: flex; flex-wrap: wrap; align-items: center; gap: ${sp(1)} ${sp(2)}; margin-top: 2px; }
 .item.sel .native, .item.sel .software { background: var(--gm-card); }
 .conns { flex: none; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: ${sp(1)} ${sp(2)}; max-width: 76px; }
+.side { flex: none; align-self: stretch; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-end; gap: ${sp(1)}; }
+.screens { flex-wrap: nowrap; gap: ${sp(1)}; }
 .conn { display: inline-flex; gap: 2px; color: var(--secondary-text-color); }
 .conn svg { width: 20px; height: 20px; }
 .idea { padding: ${sp(3)}; }
@@ -1978,6 +2076,7 @@ h3.section { margin: ${sp(4)} ${sp(1)} ${sp(2)}; font-size: ${fs("m")}; color: v
 .two > div { display: flex; flex-direction: column; gap: ${sp(2)}; min-width: 0; }
 .stack > div > h3:first-child { margin-top: 0; }
 .stack > div { display: flex; flex-direction: column; gap: ${sp(2)}; }
+.stack > div + div { margin-top: ${sp(3)}; }
 .two .btn { align-self: flex-start; }
 .form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "name members" "options members"; grid-template-rows: auto 1fr; gap: ${sp(5)} ${sp(10)}; }
 .f-name { grid-area: name; }

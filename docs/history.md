@@ -15,5 +15,8 @@ The first version.
 - The search field finds names, areas, kinds, sources and connections.
 - The page follows the Home Assistant design guidelines, in light and dark, on a desktop and on a phone.
 - Each group, light and switch shows what controls it: automations, scripts, IKEA BILRESA bindings, deCONZ rules, and Zigbee bindings from Zigbee2MQTT and ZHA. For a remote, it shows what each button does.
+- Icons on a card show that the item is on a dashboard or on a Tessera touch screen. The page of the item shows the names, below **Also on**.
+- The mark **Remote without a group** shows lights and switches that a remote controls directly. The page of the item recommends a group.
+- A suggestion tells you if the same automations also control lights or switches that the group cannot contain.
 
 Tested with the automatic tests on Home Assistant 2026.10.4. Every module also imports on Home Assistant 2026.12.3. It runs on one real installation, with deCONZ and Matter. ZHA and Zigbee2MQTT are tested with simulated data only.

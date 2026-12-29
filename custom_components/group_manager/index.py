@@ -9,13 +9,15 @@ Group helpers that Group Manager writes itself.
 
 The snapshot also has the groups to suggest (suggestions.py). They follow the
 automations and scripts; the index keeps the ones the user dismissed. It has
-what controls each light and group (controls.py), and the network of each
-Matter device (networks.py).
+what controls each light and group (controls.py), the dashboards and Tessera
+screens they are on (screens.py), and the network of each Matter device
+(networks.py).
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+import asyncio
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import asdict
 import logging
 from typing import Any
@@ -32,6 +34,7 @@ from .const import DOMAIN, GROUP_DOMAINS, REFRESH_DELAY
 from .controls import Reader
 from .model import Control, Group
 from .networks import matter_networks
+from .screens import Screen, ScreenReader
 from .sources import Source
 from .suggestions import async_suggestions
 
@@ -50,12 +53,17 @@ class GroupIndex:
     """The groups of every source, for the panel."""
 
     def __init__(
-        self, hass: HomeAssistant, sources: list[Source], readers: Sequence[Reader] = ()
+        self,
+        hass: HomeAssistant,
+        sources: list[Source],
+        readers: Sequence[Reader] = (),
+        screen_readers: Sequence[ScreenReader] = (),
     ) -> None:
-        """Ask these sources for groups, and these readers for what controls them."""
+        """Ask the sources for groups, and the readers for what controls them and shows them."""
         self.hass = hass
         self.sources = sources
         self.readers = readers
+        self.screen_readers = screen_readers
         self._dismissed: set[str] = set()
         self._store: Store[dict[str, list[str]]] = Store(
             hass, _STORAGE_VERSION, f"{DOMAIN}.dismissed"
@@ -92,19 +100,31 @@ class GroupIndex:
                 _LOGGER.exception("Could not read what controls the lights: %s", reader.name)
                 errors.append({"source": reader.name, "error": str(err) or type(err).__name__})
         controls.sort(key=lambda c: (c.name.casefold(), c.id))
+        screens: list[Screen] = []
+        for screen_reader in self.screen_readers:
+            try:
+                screens += screen_reader.screens(self.hass)
+            except Exception as err:
+                # the reader logged it
+                errors.append({"source": screen_reader.name, "error": str(err)})
+        screens.sort(key=lambda s: (s.name.casefold(), s.id))
         return {
             "groups": [g.as_dict() for g in groups],
             "suggestions": suggestions,
             "controls": [asdict(c) for c in controls],
+            "screens": [asdict(s) for s in screens],
             "networks": matter_networks(self.hass),
             "errors": errors,
         }
 
     async def async_refresh(self) -> None:
         """Ask what nothing tells about changes; the panels follow if there are any."""
-        for part in (*self.sources, *self.readers):
-            if (refresh := getattr(part, "async_refresh", None)) and await refresh(self.hass):
-                self.async_schedule()
+        parts = (*self.sources, *self.readers, *self.screen_readers)
+        await asyncio.gather(*(self._async_refresh_part(part) for part in parts))
+
+    async def _async_refresh_part(self, part: Source | Reader | ScreenReader) -> None:
+        if (refresh := getattr(part, "async_refresh", None)) and await refresh(self.hass):
+            self.async_schedule()
 
     async def async_load(self) -> None:
         """Read which suggestions the user dismissed, and what the readers saved."""
@@ -140,6 +160,9 @@ class GroupIndex:
             bus.async_listen(_EVENT_AUTOMATION_RELOADED, self._on_event),
             async_dispatcher_connect(self.hass, SIGNAL_CONFIG_ENTRY_CHANGED, self._on_entry),
         ]
+        for reader in self.screen_readers:
+            if reader.event:
+                self._unsubs.append(bus.async_listen(reader.event, self._on_layout(reader)))
 
     @callback
     def async_stop(self) -> None:
@@ -168,6 +191,12 @@ class GroupIndex:
     def _notify(self) -> None:
         for listener in list(self._listeners):
             listener()
+
+    def _on_layout(self, reader: ScreenReader) -> Callable[[Event], Awaitable[None]]:
+        async def refresh(_event: Event) -> None:
+            await self._async_refresh_part(reader)
+
+        return refresh
 
     @callback
     def _on_event(self, _event: Event) -> None:

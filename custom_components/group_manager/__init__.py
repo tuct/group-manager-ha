@@ -2,8 +2,9 @@
 
 The sources (sources/) find the groups: Group helpers, YAML groups, deCONZ,
 ZHA and Zigbee2MQTT groups, and the Matter Binding Helper's Matter groups.
-The readers (controls.py) find what controls them. The index (index.py)
-collects both and follows changes. The sidebar panel
+The readers (controls.py) find what controls them, and on which dashboards and
+Tessera screens they are (screens.py). The index (index.py) collects all of it
+and follows changes. The sidebar panel
 (panel.py, frontend/) shows them through the WebSocket commands
 (websocket.py), and makes and changes Group helpers (helpers_flow.py).
 """
@@ -21,6 +22,7 @@ from .const import CONF_Z2M_BASE_TOPIC, DEFAULT_Z2M_BASE_TOPIC, DOMAIN
 from .controls import AutomationReader, BilresaReader, DeconzReader, Z2mReader, ZhaReader
 from .index import GroupIndex
 from .panel import async_register_panel, async_remove_panel
+from .screens import DashboardReader, TesseraReader
 from .sources.deconz import DeconzSource
 from .sources.helper import HelperSource
 from .sources.matter_helper import MatterHelperSource
@@ -59,6 +61,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: GroupManagerConfigEntry)
             Z2mReader(z2m),
             ZhaReader(hass),
         ],
+        [DashboardReader(), TesseraReader()],
     )
     await index.async_load()
     entry.runtime_data = index

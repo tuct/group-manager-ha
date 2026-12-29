@@ -709,3 +709,73 @@ test("a remote that is out of reach is last, with a crossed-out icon and a warni
   set("30", "40"); // one entity is there: the remote is there
   assert.deepEqual(p._controlNodes().map((n) => [n.name, n.gone]), [["A", false], ["B", false]]);
 });
+
+const DASHBOARD = { id: "dashboard:lovelace", kind: "dashboard", name: "Overview", url: "/lovelace", entity_id: null,
+  places: [{ name: "Home", url: "/lovelace/0", entities: ["light.counter"] }, { name: "Kitchen", url: "/lovelace/kitchen", entities: ["light.counter", "light.plain"] }] };
+const tessera = (name, entities) => ({ id: `tessera:text.${name}`, kind: "tessera", name, url: "/x_esp_screen_manager", entity_id: `text.${name}`, places: [{ name: "Page 1", url: null, entities }] });
+function screened(states = {}) {
+  const p = panel([COUNTER, KITCHEN], { "light.a": ["on"], "light.plain": ["on"], "light.counter": ["on"], "text.Hall": ["Synced"], "text.Desk": ["unavailable"], ...states });
+  p._data.screens = [DASHBOARD, tessera("Hall", ["light.counter"]), tessera("Desk", ["light.a", "light.counter"])];
+  return p;
+}
+
+test("dashboards and Tessera screens: an icon for each kind on the card, with the names", () => {
+  const p = screened();
+  const map = p._map();
+  const card = (key) => p._cardHtml(map.all.get(key), null, null);
+  assert.match(card(COUNTER.id), /aria-label="Dashboard: Overview \(Home, Kitchen\)"/);
+  assert.match(card(COUNTER.id), /aria-label="Tessera: Hall, Desk \(unavailable\)"/);
+  assert.doesNotMatch(card(COUNTER.id).split("screens")[1], /class="slash"/);
+  assert.match(card("light.a"), /Tessera: Desk \(unavailable\)[^>]*>.*class="slash"/);
+  assert.doesNotMatch(card(KITCHEN.id), /Dashboard|Tessera/);
+  // they are no controls
+  assert.equal(map.all.get(COUNTER.id).count, 0);
+});
+
+test("a light that is only on a dashboard stays folded, and the search finds dashboards", () => {
+  const p = screened();
+  assert.deepEqual(names(p._others(p._map())), ["light.plain"]);
+  p._search = "overview";
+  assert.deepEqual(names(p._shown(p._map(), "light")), ["light.plain"]);
+  assert.deepEqual(names(p._shown(p._map(), "group")), ["Counter"]);
+});
+
+test("also on: links to the first view and to Tessera, the offline screen last, and through a group", () => {
+  const p = screened();
+  let html = p._detailHtml(COUNTER.id);
+  assert.match(html, /Also on<[\s\S]*href="\/lovelace\/0"[\s\S]*Overview[\s\S]*Home and Kitchen[\s\S]*href="\/x_esp_screen_manager"[\s\S]*Hall[\s\S]*Desk[\s\S]*Unavailable/);
+  html = p._lightHtml("light.a");
+  assert.match(html, /Group Counter: Home and Kitchen/);
+  assert.match(html, /Desk[\s\S]*<span class="sub">Page 1<\/span><span class="sub">Group Counter: Page 1</);
+  assert.doesNotMatch(p._detailHtml(KITCHEN.id), /Also on/);
+});
+
+test("a suggestion says what the same automations also control, but a group cannot contain", () => {
+  const p = suggesting([OUTDOOR]);
+  const control = (id, does) => ({ id, entity_id: id, kind: "automation", name: id, certain: true, does: Object.fromEntries(does.map((e) => [e, []])) });
+  p._data.controls = [control("automation.on", ["light.a", "light.b", "switch.p1"]), control("automation.off", ["light.a", "switch.p1"])];
+  const html = p._suggestionHtml(OUTDOOR.id);
+  assert.match(html, /These automations also control 1 light</);
+  assert.match(html, /<div>a\. A switch group cannot contain lights\./);
+  p._data.controls.pop();
+  assert.doesNotMatch(p._suggestionHtml(OUTDOOR.id), /also control/);
+});
+
+test("a light that a remote controls without a group: a mark on the card, and advice on its page", () => {
+  const remote = control("Wheel", ["light.a", "light.counter"], { kind: "bilresa", buttons: ["Button 1"] });
+  const auto = control("Evening", ["light.b", "light.kitchen"], { triggers: [{ name: "Dial", part: "Button 1", press: "press", remote: true, device_id: null }] });
+  const template = control("Template", ["light.c"], { certain: false, triggers: auto.triggers });
+  const old = control("Old", ["light.c"], { kind: "bilresa", buttons: ["Button 1"], warning: "remote_missing" });
+  const alone = control("Night", ["light.c"]);
+  const p = controlled([remote, auto, template, old, alone]);
+  for (const id of ["light.a", "light.b", "light.c"]) p._hass.states[id] = { entity_id: id, state: "on", attributes: {} };
+  assert.deepEqual([...p._directs()], [["light.b", ["Dial"]], ["light.a", ["Wheel"]]]);
+  const map = p._map();
+  const card = (key) => p._cardHtml(map.all.get(key), null, null);
+  assert.match(card("light.a"), /Remote without a group/);
+  assert.doesNotMatch(card("light.c") + card(COUNTER.id), /Remote without a group/);
+  assert.match(p._lightHtml("light.a"), /Wheel controls this light without a group<[\s\S]*data-action="create-for" data-id="light\.a"/);
+  assert.doesNotMatch(p._lightHtml("light.c"), /without a group/);
+  p._search = "without a group";
+  assert.deepEqual(names(p._shown(map, "light")).sort(), ["a", "b"]);
+});

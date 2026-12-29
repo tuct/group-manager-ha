@@ -62,6 +62,10 @@ Lines connect the items:
 
 Groups that no remote, automation or script controls are at the end of their area, with the mark **No remote or automation**. A crossed-out icon shows a remote, light or switch that is not available. Remotes that are not available are below the other remotes. Lights and switches that are not available are at the end of the list.
 
+The mark **Remote without a group** shows a light or switch that a remote controls directly, or through an automation. We recommend a group between a remote and its lights. To replace, add or remove a light later, you change only the group. The remote and the automations stay the same. To make the group, open the light and select **Create group**.
+
+A small icon at the bottom right of a card shows that the item is on a dashboard or on a Tessera touch screen. Point to the icon to see the names. The page of the item also shows them.
+
 The last list shows only the lights and switches that are in a group or have a control. To see the others, select **Show … others** at the end of the list. The search field also finds them.
 
 A small window shows the lists without lines. A phone shows one list at a time.
@@ -73,6 +77,7 @@ Each item has a page with its details. The page of a group shows:
 - The source and the protocols of the members.
 - The members, with their state and protocol.
 - **Controlled by**: the automations, scripts and remotes that control the group. For a remote, it shows what each button does.
+- **Also on**: the dashboards and Tessera screens with this group, and the view or page.
 - **Can be hybrid** or **Can be native**, when the group can need fewer commands.
 
 The page also suggests new groups for lights and switches that your automations switch together.
@@ -177,6 +182,8 @@ Group Manager suggests a group only in these conditions:
 - The actions have the same command and the same data, for example the same brightness.
 - The members are all lights or all switches. A Group helper cannot contain the two types.
 
+A group contains only lights or only switches. If the same automations also control the other type, the suggestion tells you. To put a switch in a light group, set **Show as** to **Light** in the settings of the switch.
+
 Group Manager ignores these actions:
 
 - Actions that find their entities with a template.
@@ -189,10 +196,19 @@ Group Manager ignores these actions:
 2. Select **Open details**.
 3. Read **Controlled by**. It shows the automations, scripts and remotes that control the light itself.
 4. Read **Together with …**. It shows the automations, scripts and remotes that control a group with this light in it.
-5. Select a control to see its page.
-6. To change the control, use the button on its page. For a remote in deCONZ, use Phoscon.
+5. Read **Also on**. It shows the dashboards and Tessera screens with this light, or with a group of this light.
+6. Select a control to see its page.
+7. To change the control, use the button on its page. For a remote in deCONZ, use Phoscon.
 
 For a remote, each line shows one button and its actions. An example is "Button 1 · Press: turn on · Hold: brighten".
+
+Group Manager reads the cards, badges and actions of your dashboards. It does not include these items:
+
+- Dashboards that Home Assistant makes automatically, because they have no list of cards.
+- Cards that only show data, for example graphs.
+- Cards that find their entities with a template or an area.
+
+Tessera screens need the Tessera Screen Manager app on the same Home Assistant. Group Manager reads the screens each time that you open the page. A crossed-out icon shows a screen that is not available.
 
 ### Find what a remote does
 

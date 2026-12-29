@@ -1,0 +1,286 @@
+"""Where a light, switch or group can be controlled by hand: dashboards and Tessera screens.
+
+One reader for each kind. A reader only reads, and keeps what it read last: a
+layout is read when the page opens (index.py), not each time something changes.
+
+* DashboardReader: the cards, badges and actions of each dashboard that has a
+  list of cards. Dashboards that Home Assistant generates have none.
+* TesseraReader: the tiles of each Tessera touch screen. Only the Tessera app
+  knows them, and it answers only through the Supervisor (ingress).
+"""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Callable
+from dataclasses import dataclass, field
+import logging
+import os
+import re
+from typing import Any, Protocol
+from urllib.parse import quote
+
+from aiohttp import ClientSession
+from yarl import URL
+
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.hassio import is_hassio
+from homeassistant.helpers.importlib import async_import_module
+
+from .const import GROUP_DOMAINS
+
+_LOGGER = logging.getLogger(__name__)
+
+KIND_DASHBOARD = "dashboard"
+KIND_TESSERA = "tessera"
+
+_ENTITY_ID = re.compile(rf"(?:{'|'.join(GROUP_DOMAINS)})\.[a-z0-9_]+")
+# cards that show something, and have nothing to control it with
+_DISPLAY_CARDS = frozenset(
+    {"calendar", "gauge", "history-graph", "logbook", "map", "markdown", "sensor"}
+    | {"statistic", "statistics-graph"}
+)
+# an entity here decides if a card shows
+_RULES = frozenset({"conditions", "state_filter", "visibility"})
+
+_LOVELACE = "lovelace"
+_TESSERA_SLUG = "_esp_screen_manager"  # after the id of the app's repository
+_TESSERA_TIMEOUT = 15
+_INGRESS_PATH = "/api/hassio_ingress/"
+
+
+@dataclass(slots=True)
+class Place:
+    """A view of a dashboard, or a page of a Tessera screen."""
+
+    name: str
+    entities: list[str]
+    url: str | None = None
+
+
+@dataclass(slots=True)
+class Screen:
+    """A dashboard, or a Tessera screen."""
+
+    id: str  # unique on the page
+    kind: str  # dashboard or tessera
+    name: str
+    url: str
+    places: list[Place] = field(default_factory=list)  # only the ones with something to control
+    entity_id: str | None = None  # a Tessera screen: unavailable if the screen is
+
+
+class ScreenReader(Protocol):
+    """One kind of screen."""
+
+    name: str
+    event: str | None  # tells that a layout changed
+
+    def screens(self, hass: HomeAssistant) -> list[Screen]:
+        """What was read last (in the event loop)."""
+
+    async def async_refresh(self, hass: HomeAssistant) -> bool:
+        """Read the layouts; True if something is different."""
+
+
+def entities_in(layout: Any) -> set[str]:
+    """The lights and switches that this part of a layout can control."""
+    found: set[str] = set()
+    parts = [layout]
+    while parts:
+        part = parts.pop()
+        if isinstance(part, dict):
+            kind = part.get("type")
+            if not (isinstance(kind, str) and kind in _DISPLAY_CARDS):
+                parts += [value for key, value in part.items() if key not in _RULES]
+        elif isinstance(part, list):
+            parts += part
+        elif isinstance(part, str) and _ENTITY_ID.fullmatch(part):
+            found.add(part)
+    return found
+
+
+def _places(
+    parts: list[Any], word: str, content: Callable[[dict[str, Any]], Any]
+) -> list[tuple[int, dict[str, Any], Place]]:
+    """The views or pages with something to control. One with no title gets its number."""
+    return [
+        (
+            index,
+            part,
+            Place(str(part.get("title") or "").strip() or f"{word} {index + 1}", sorted(entities)),
+        )
+        for index, part in enumerate(parts)
+        if isinstance(part, dict) and (entities := entities_in(content(part)))
+    ]
+
+
+class DashboardReader:
+    """The dashboards."""
+
+    name = "screens_dashboard"
+    event: str | None = "lovelace_updated"
+
+    def __init__(self) -> None:
+        """Nothing read yet."""
+        self._screens: list[Screen] = []
+        self._error: Exception | None = None
+
+    @callback
+    def screens(self, hass: HomeAssistant) -> list[Screen]:
+        """The dashboards with something to control."""
+        if self._error is not None and not self._screens:
+            raise self._error
+        return self._screens
+
+    async def async_refresh(self, hass: HomeAssistant) -> bool:
+        """Read each dashboard. One that fails does not stop the others."""
+        before = (self._screens, repr(self._error))
+        dashboards = getattr(hass.data.get(_LOVELACE), "dashboards", None) or {}
+        found: list[Screen] = []
+        error: Exception | None = None
+        for path, dashboard in list(dashboards.items()):
+            if path is None and _LOVELACE in dashboards:
+                continue  # the old place of the default dashboard
+            try:
+                config = await dashboard.async_load(False)
+                screen = self._screen(path or _LOVELACE, dashboard.config, config)
+            except HomeAssistantError:
+                continue  # it has no cards yet: Home Assistant generates it
+            except Exception as err:
+                _LOGGER.exception("Could not read the dashboard %s", path)
+                error = err
+                continue
+            if screen.places:
+                found.append(screen)
+        self._screens, self._error = found, error
+        return before != (found, repr(error))
+
+    @staticmethod
+    def _screen(path: str, info: dict[str, Any] | None, config: dict[str, Any]) -> Screen:
+        title = (info or {}).get("title") or ("Overview" if path == _LOVELACE else path)
+        screen = Screen(f"{KIND_DASHBOARD}:{path}", KIND_DASHBOARD, str(title), f"/{path}")
+        views = config.get("views")
+        for index, view, place in _places(
+            views if isinstance(views, list) else [], "View", lambda view: view
+        ):
+            place.url = f"/{path}/{quote(str(view.get('path') or index))}"
+            screen.places.append(place)
+        return screen
+
+
+class TesseraReader:
+    """The Tessera touch screens."""
+
+    name = "screens_tessera"
+    event: str | None = None
+
+    def __init__(self) -> None:
+        """Nothing read yet."""
+        self._screens: list[Screen] = []
+        self._error: Exception | None = None
+
+    @callback
+    def screens(self, hass: HomeAssistant) -> list[Screen]:
+        """The screens with something to control; what is known also if the app does not answer."""
+        if self._error is not None and not self._screens:
+            raise self._error
+        return self._screens
+
+    async def async_refresh(self, hass: HomeAssistant) -> bool:
+        """Ask the app, if there is one."""
+        if not is_hassio(hass):
+            return False
+        before = (self._screens, repr(self._error))
+        try:
+            async with asyncio.timeout(_TESSERA_TIMEOUT):
+                answer = await self._async_ask(hass)
+            if answer is not None:
+                self._screens = _tessera_screens(*answer)
+            self._error = None
+        except Exception as err:
+            # not the message or the answer: they can have a key or a session
+            _LOGGER.warning("Could not read the Tessera screens: %s", type(err).__name__)
+            reason = "unknown answer" if isinstance(err, _UnknownAnswer) else "no answer"
+            self._error = HomeAssistantError(reason)
+        return before != (self._screens, repr(self._error))
+
+    async def _async_ask(self, hass: HomeAssistant) -> tuple[str, Any] | None:
+        """The app's own list of its screens, the way its page gets it; None if it does not run."""
+        session, base, headers = await _async_supervisor(hass)
+
+        async def ask(method: str, path: str) -> dict[str, Any]:
+            async with session.request(method, base.with_path(path), headers=headers) as response:
+                response.raise_for_status()
+                return (await response.json())["data"]
+
+        apps = [a for a in (await ask("GET", "/addons"))["addons"] if _is_tessera(a.get("slug"))]
+        if not apps:
+            self._screens = []
+            return None
+        app = next((a for a in apps if a.get("state") == "started"), None)
+        if app is None:
+            return None  # stopped, or in an update: keep what is known
+        slug = app["slug"]
+        entry = str((await ask("GET", f"/addons/{slug}/info"))["ingress_entry"])
+        if not entry.startswith(_INGRESS_PATH):
+            raise _UnknownAnswer
+        key = (await ask("POST", "/ingress/session"))["session"]
+        url = base.with_path(
+            f"/ingress/{entry.removeprefix(_INGRESS_PATH).strip('/')}/api/inventory"
+        ).with_query(light="1")
+        async with session.get(url, headers={"Cookie": f"ingress_session={key}"}) as response:
+            response.raise_for_status()
+            return slug, await response.json()
+
+
+class _UnknownAnswer(Exception):
+    """The app answered, but not in the form that is known."""
+
+
+def _is_tessera(slug: Any) -> bool:
+    return isinstance(slug, str) and slug.endswith(_TESSERA_SLUG)
+
+
+async def _async_supervisor(hass: HomeAssistant) -> tuple[ClientSession, URL, dict[str, str]]:
+    """How Home Assistant itself talks to the Supervisor."""
+    handler = await async_import_module(hass, "homeassistant.components.hassio.handler")
+    if (connect := getattr(handler, "get_supervisor_connection", None)) is not None:
+        connection = connect(hass)
+        return connection.session, connection.base_url, connection.auth_headers
+    # before Home Assistant 2026.12
+    client = hass.data["hassio"]
+    token = os.environ.get("SUPERVISOR_TOKEN", "")
+    return client.websession, client.base_url, {"Authorization": f"Bearer {token}"}
+
+
+def _tessera_screens(slug: str, answer: Any) -> list[Screen]:
+    """Only names and entity ids: the answer has much more, also keys."""
+    screens = answer.get("screens") if isinstance(answer, dict) else None
+    if not isinstance(screens, list):
+        raise _UnknownAnswer
+    found = []
+    for item in screens:
+        if not isinstance(item, dict) or not isinstance(entity_id := item.get("id"), str):
+            raise _UnknownAnswer
+        name = str(item.get("name") or entity_id)
+        screen = Screen(
+            f"{KIND_TESSERA}:{entity_id}", KIND_TESSERA, name, f"/{slug}", entity_id=entity_id
+        )
+        screen.places = [
+            place for _, _, place in _places(_pages(item), "Page", lambda page: page.get("tiles"))
+        ]
+        if screen.places:
+            found.append(screen)
+    return found
+
+
+def _pages(item: dict[str, Any]) -> list[Any]:
+    """The pages of a screen; a layout from before pages is one page."""
+    document = item.get("page_document")
+    layout = document.get("layout") if isinstance(document, dict) else None
+    if isinstance(layout, dict) and isinstance(pages := layout.get("pages"), list):
+        return pages
+    old = item.get("layout")
+    return [{"tiles": old.get("tiles")}] if isinstance(old, dict) else []
