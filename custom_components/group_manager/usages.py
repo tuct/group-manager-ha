@@ -117,10 +117,12 @@ async def async_usages(
 def make_entities(hass: HomeAssistant, ids: Mapping[str, str]) -> Entities:
     """What to replace, with the registry ids and what an area or a device reaches now."""
     registry = er.async_get(hass)
+    # The review comes before the new entity exists. A device step then gets the entity
+    # id, so that the review names each place that the change will save.
     registry_ids = {
-        a.id: b.id
+        a.id: b.id if (b := registry.async_get(new)) else new
         for old, new in ids.items()
-        if (a := registry.async_get(old)) and (b := registry.async_get(new))
+        if (a := registry.async_get(old))
     }
 
     def indirect(target: Mapping[str, Any]) -> set[str]:

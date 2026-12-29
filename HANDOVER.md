@@ -67,7 +67,7 @@ The structure is copied from `room-climate-ha`: a plain web component with no bu
 
 | What | Command | Result on 2026-12-29 |
 |---|---|---|
-| Backend | `pytest -q -p no:cacheprovider` | 164 passed, HA 2026.10.4 |
+| Backend | `pytest -q -p no:cacheprovider` | 165 passed, HA 2026.10.4 |
 | Panel | `node --test tests/frontend_panel.mjs` | 67 passed |
 | Lint | `ruff check .` and `ruff format --check .` | clean |
 

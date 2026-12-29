@@ -125,6 +125,26 @@ async def test_preview_changes_nothing(hass: HomeAssistant, editor: Editor) -> N
     assert len(hass.config_entries.async_entries()) == before
 
 
+async def test_preview_names_device_steps(hass: HomeAssistant, editor: Editor) -> None:
+    """The steps of the editor for devices name the registry id, not the entity id."""
+    show_as = await _setup(hass)
+    desk = er.async_get(hass).async_get(DESK)
+    step = {"type": "turn_off", "device_id": desk.device_id, "domain": "switch"}
+    device = automation("device", {**step, "entity_id": desk.id})
+    editor.write("automation", [*AUTOMATIONS, device])
+    preview = await show_as.async_preview([DESK], [])
+    assert _items(preview)["automation:device"] == (True, False, [])
+    result = await show_as.async_start([DESK], [])
+    # the change saves what the review showed, and nothing else
+    shown, saved = ({i["key"] for i in r["items"] if i["change"]} for r in (preview, result))
+    assert shown == saved == {"evening", "device", "film", "s1"}
+    light = er.async_get(hass).async_get(LIGHT)
+    editor.save(result["items"])
+    assert editor.read("automation")[-1]["actions"] == [
+        {**step, "domain": "light", "entity_id": light.id}
+    ]
+
+
 async def test_there_and_back(hass: HomeAssistant, editor: Editor, hass_storage) -> None:
     """A light in place of the switch everywhere, then everything as before."""
     show_as = await _setup(hass)
