@@ -176,6 +176,9 @@ const APART = {
 // what a BILRESA remote controls, by the way to use it
 const TARGETS = { target: "Turn or press", click_target: "Press", hold_target: "Hold", double_press_target: "Double press", triple_press_target: "Triple press" };
 
+// in place of the lights to add: a hybrid group with only this native group in it
+const ONLY = "only";
+
 // A configuration as lines of YAML, to read. names: entity ids for the registry ids in it.
 function toYaml(value, names = {}, pad = "") {
   const text = (v) => {
@@ -542,10 +545,10 @@ class GroupManagerPanel extends HTMLElement {
         add(this._parents, m.entity_id, g);
       }
     }
-    // A hybrid group that is kept together, and the native group in it, are one group for the user.
+    // A hybrid group that is kept together, or that has only a native group in it, is one group with it for the user.
     this._wholes = new Map(); // by the entity of the native group: the hybrid group
     for (const g of this._data?.groups || []) {
-      const native = this._data?.links?.[g.id]?.enabled && this._nativePart(g);
+      const native = (this._data?.links?.[g.id]?.enabled || g.members.length === 1) && this._nativePart(g);
       if (native && this._parents.get(native).length === 1) this._wholes.set(native, g);
     }
   }
@@ -1240,7 +1243,7 @@ class GroupManagerPanel extends HTMLElement {
     if (kind === "use-group") return ["Group", this._groupById(id)?.name, "Where it is used"].filter(Boolean);
     if (kind === "delete-group") return ["Group", this._groupById(id)?.name, "Delete"].filter(Boolean);
     if (kind === "own-group") return ["Group", this._groupById(id)?.name, "Change the type"].filter(Boolean);
-    if (kind === "add-to") return ["Group", id.split("|")[0] && this._name(id.split("|")[0]), id.split("|")[0] ? "Add lights" : "Add to a group"].filter(Boolean);
+    if (kind === "add-to") return ["Group", id.split("|")[0] && this._name(id.split("|")[0]), id.endsWith(`|${ONLY}`) ? "Create hybrid group" : id.split("|")[0] ? "Add lights" : "Add to a group"].filter(Boolean);
     if (kind === "suggestion") {
       const s = this._suggestion(id);
       return [s?.follow ? "Suggestion" : "Suggested group", ...(s ? [this._suggestionName(s)] : [])];
@@ -1881,7 +1884,7 @@ class GroupManagerPanel extends HTMLElement {
     // a remote that controls the native part of the group
     const part = !c.does[entityId] && this._partOf(this._groupOf(entityId));
     const what = this._hasButtons(c) ? "Remote" : isRemote(c) ? INTEGRATIONS[c.kind].rule : CONTROLS[c.kind].label;
-    return this._useRow([...this._does(c.does[entityId] || c.does[part?.entity_id] || []), ...(part ? [`Through ${part.name}. The other lights follow.`] : []), ...(c.certain ? [] : ["Can also control other lights"])], what, c.name, this._open("control", this._controlKey(c)));
+    return this._useRow([...this._does(c.does[entityId] || c.does[part?.entity_id] || []), ...(part ? [`Through ${part.name}.${this._groupOf(entityId).members.length > 1 ? " The other lights follow." : ""}`] : []), ...(c.certain ? [] : ["Can also control other lights"])], what, c.name, this._open("control", this._controlKey(c)));
   }
 
   // ZHA does not know the bindings of its remotes: ask one, while it is awake.
@@ -2445,7 +2448,7 @@ class GroupManagerPanel extends HTMLElement {
   // the one native group in a group of more members
   _nativePart(g) {
     const native = g.members.map((m) => m.entity_id).filter((id) => this._isNative(this._groupOf(id)));
-    return g.editable && g.members.length > 1 && native.length === 1 ? native[0] : null;
+    return g.editable && native.length === 1 ? native[0] : null;
   }
 
   // on: the automations to turn on, which did the work before the group
@@ -2646,6 +2649,8 @@ class GroupManagerPanel extends HTMLElement {
 
   // The hybrid group that a light or native group leads already; else the light or group itself.
   _homeOf(entityId) {
+    const whole = this._wholeOf(entityId);
+    if (whole) return whole.entity_id;
     const homes = (this._data?.groups || []).filter((g) => g.editable && this._linkOf(g)?.enabled && this._linkOf(g).leaders.includes(entityId));
     return homes.length === 1 ? homes[0].entity_id : entityId;
   }
@@ -2682,10 +2687,11 @@ class GroupManagerPanel extends HTMLElement {
   // phase: pick, loading, review, saving or done. steps: what is done, for Try again and for Undo.
   async _loadAdd(id) {
     const [target, list] = id.split("|");
-    const ids = list.split(",").filter(Boolean);
-    const c = { kind: "add-to", id, target, ids, phase: "loading", picked: new Set(), search: "", use: null, selected: null, off: new Set(), replaces: [], missing: [], keep: false, open: new Set(), progress: {}, steps: {}, error: "", notice: "", undone: false };
+    const only = list === ONLY; // the group is for its entity ID: it has no other lights yet
+    const ids = only ? [] : list.split(",").filter(Boolean);
+    const c = { kind: "add-to", id, target, ids, only, phase: "loading", picked: new Set(), search: "", use: null, selected: null, off: new Set(), replaces: [], missing: [], keep: false, open: new Set(), progress: {}, steps: {}, error: "", notice: "", undone: false };
     this._change = c;
-    if (!target || !ids.length) {
+    if (!target || (!ids.length && !only)) {
       c.phase = "pick";
       return;
     }
@@ -2693,12 +2699,13 @@ class GroupManagerPanel extends HTMLElement {
     const follow = this._suggestions().find((s) => s.follow && this._fits(s).target === target && s.members.some((m) => ids.includes(m.entity_id)))?.follow;
     c.domain = [target, ...ids].some((x) => x.startsWith("light.")) ? "light" : "switch";
     // else a new group goes around it; a switch group cannot contain a light
-    c.group = g?.editable && (g.domain === "light" || c.domain === "switch") ? g : null;
+    c.group = !only && g?.editable && (g.domain === "light" || c.domain === "switch") ? g : null;
     // a Home Assistant light group cannot contain a switch
     c.own = c.group?.source === "helper" && c.domain === "light" && ids.some((x) => x.startsWith("switch."));
-    c.name = c.group ? g.name : `${this._name(target)} all`;
+    c.name = c.group ? g.name : only ? this._name(target) : `${this._name(target)} all`;
     c.linked = !!this._linkOf(c.group)?.enabled;
-    c.leader = c.group ? this._linkOf(c.group)?.leaders[0] : follow || this._isNative(g) || this._directly(target).length ? target : "";
+    // a group with only a native group in it has nothing that follows yet, so no link
+    c.leader = only ? "" : c.group ? this._linkOf(c.group)?.leaders[0] || (g.members.length === 1 && this._nativePart(g)) || "" : follow || this._isNative(g) || this._directly(target).length ? target : "";
     c.keep = !!c.leader && !c.linked;
     // only a group with all of these lights replaces them
     if (follow && (c.keep || c.linked)) Object.assign(c, { replaces: follow.replaces, off: new Set(follow.replaces), missing: follow.missing });
@@ -2816,8 +2823,8 @@ class GroupManagerPanel extends HTMLElement {
     c.phase = "done";
     this._renderLive();
     if (c.error) {
-      if (this._page?.id !== c.id) this._toast(`Could not add everything to ${c.name}. Open the page and try again.`);
-    } else this._toast(`${this._counted(c.ids)} added to ${c.name}`, () => this._undoAdd(c), () => this._backLines(c));
+      if (this._page?.id !== c.id) this._toast(`Could not ${c.only ? "finish" : "add everything to"} ${c.name}. Open the page and try again.`);
+    } else this._toast(c.only ? `${c.name} created` : `${this._counted(c.ids)} added to ${c.name}`, () => this._undoAdd(c), () => this._backLines(c));
   }
 
   _memberMessage(g, entities) {
@@ -2905,6 +2912,7 @@ class GroupManagerPanel extends HTMLElement {
     // where things are used
     const useItems = c.useItems || (c.use?.items || []).filter((i) => (live ? i.choices.length : i.change));
     const useLeft = (c.use?.items || []).filter((i) => i.left.length);
+    const remotes = c.only ? useLeft.filter((i) => i.left.includes("device")) : [];
     const also = c.group ? this._groupControls(c.group.entity_id) : [];
     const boards = c.group ? this._screensOf(c.group.entity_id).map((x) => x.screen.name) : [];
     const directly = this._directly(c.leader);
@@ -2917,7 +2925,9 @@ class GroupManagerPanel extends HTMLElement {
       if (c.error) head = alertBox("error", c.undone ? "Could not undo everything" : "The change stopped", `${c.error} What is not changed continues to work.`);
       else if (c.undone) head = alertBox("info", "Change undone", "Everything is as before.");
       else {
-        head = alertBox("info", `${c.name} now controls all of them`, `Use ${c.name} on dashboards, in automations, and with voice assistants, as one light.`);
+        head = c.only
+          ? alertBox("info", `${c.name} is ready`, `Its entity ID stays the same if you replace the lights later. Then select Edit group, remove ${target}, and select the new lights.`)
+          : alertBox("info", `${c.name} now controls all of them`, `Use ${c.name} on dashboards, in automations, and with voice assistants, as one light.`);
         if (failed) head += alertBox("warning", `${plural(failed, "place")} did not change`, "Check the list below. What is not changed continues to work as before.");
       }
       const again = c.error && !c.undone;
@@ -2929,7 +2939,9 @@ class GroupManagerPanel extends HTMLElement {
       actions = `<button class="btn plain" data-action="back">Cancel</button><button class="btn accent" data-action="run-add" ${saving || c.waiting || (!c.group && !c.use) ? "disabled" : ""}>${saving ? (c.undone ? "Undoing…" : "Changing…") : c.group ? `Add to ${esc(c.name)}` : "Create group"}</button>`;
     }
     const gone = c.group ? this._gone(c.group) : [];
-    const why = c.group
+    const why = c.only
+      ? `Group Manager makes a new group with ${target} in it. Automations and dashboards use the entity ID of the new group. If you replace the lights later, for example with Matter lights, you change only the group. ${target} stays, and still needs only one command. Scenes, and the triggers and conditions of automations, do not change.`
+      : c.group
       ? `${c.name} then also controls ${listed(added)}.`
       : native
         ? `${target} is a native group, so it can contain only lights of its own Zigbee network. Group Manager makes a new group with ${target} and ${listed(added)} in it. ${target} stays, and still needs only one command.`
@@ -2944,7 +2956,7 @@ class GroupManagerPanel extends HTMLElement {
     const offs = c.replaces
       .map((x) => check("add-off", c.off.has(x) && linked, `Turn off ${this._name(x)}`, [linked ? "The group does this now. You can turn it on again at any time." : "Only possible if Group Manager keeps the lights together."], x, linked))
       .join("");
-    return `<div class="d-head"><div class="d-title"><h2>Add ${esc(this._counted(c.ids))} to ${esc(c.group ? c.name : target)}</h2></div></div>
+    return `<div class="d-head"><div class="d-title"><h2>${c.only ? `Create a hybrid group for ${esc(target)}` : `Add ${esc(this._counted(c.ids))} to ${esc(c.group ? c.name : target)}`}</h2></div></div>
       <div aria-live="polite">${head}</div>
       ${live ? `<p>${esc(why)}</p>` : ""}${live && gone.length ? alertBox("info", "", goneText(gone)) : ""}${live && c.own ? alertBox("info", `${c.name} will change to a Group Manager group`, OWN_WHY) : ""}
       <div class="two"><div class="stack">
@@ -2955,7 +2967,8 @@ class GroupManagerPanel extends HTMLElement {
       <div class="stack">
       ${part("Will use the new group", `They control or show only ${target} now.`, rows("use", useItems))}
       ${part("Also controls the new members", `They use ${c.name} already.`, [...also, ...boards].length ? `<p>${esc(listed([...new Set([...also, ...boards])]))}</p>` : "")}
-      ${linked ? part("Works without a change", `They control only ${target}. The other lights follow.`, useLeft.map((i) => this._itemRow(i, [])).join("")) : part("Change these yourself", `They continue to use only ${target}.`, useLeft.map((i) => this._itemRow(i, Object.keys(APART).filter((n) => i.left.includes(n)).map((n) => APART[n]))).join(""))}
+      ${linked || !remotes.length ? "" : part("Works without a change", `They control ${target}, which has the same lights. If you replace the lights later, set up these remotes again.`, remotes.map((i) => this._itemRow(i, [])).join(""))}
+      ${linked ? part("Works without a change", `They control only ${target}. The other lights follow.`, useLeft.map((i) => this._itemRow(i, [])).join("")) : part("Change these yourself", c.only ? `They continue to use ${target}, and work as before. Change them before you replace the lights.` : `They continue to use only ${target}.`, useLeft.filter((i) => !remotes.includes(i)).map((i) => this._itemRow(i, Object.keys(APART).filter((n) => i.left.includes(n)).map((n) => APART[n]))).join(""))}
       </div></div>
       ${this._foot(c.phase === "done" ? "" : this._addSum(c), actions)}`;
   }
@@ -3133,8 +3146,8 @@ class GroupManagerPanel extends HTMLElement {
     const rest = g.members.filter((m) => m.entity_id !== part.entity_id);
     return `<div class="stack"><div><h3>${esc(this._counted(part.members.map((m) => m.entity_id)))} in the native part</h3>
       <p class="muted">One command for all of them, through <button class="link" ${this._open("group", part.id)}>${esc(part.name)}</button>.</p>${part.members.map((m) => this._memberRow(m)).join("")}</div>
-      <div><h3>${esc(this._counted(rest.map((m) => m.entity_id)))} that ${rest.length === 1 ? "follows" : "follow"}</h3>
-      <p class="muted">Each one gets its own command.</p>${rest.map((m) => this._memberRow(m)).join("")}</div></div>`;
+      ${!rest.length ? "" : `<div><h3>${esc(this._counted(rest.map((m) => m.entity_id)))} that ${rest.length === 1 ? "follows" : "follow"}</h3>
+      <p class="muted">Each one gets its own command.</p>${rest.map((m) => this._memberRow(m)).join("")}</div>`}</div>`;
   }
 
   _detailHtml(id) {
@@ -3154,14 +3167,14 @@ class GroupManagerPanel extends HTMLElement {
         <button class="btn outlined" data-action="edit" data-id="${esc(g.id)}">Edit group</button>`;
     else if (g.edit_url) actions = `<a class="btn plain" href="${esc(g.edit_url)}" data-action="navigate">Edit in ${esc(src.where || src.label)}</a>`;
     else if (src.where) actions = `<span class="muted">Edit this group in ${esc(src.where)}.</span>`;
-    if (this._canUse(g)) actions = `<button class="btn plain" ${this._open("use-group", g.id)}>Change where it is used</button>${actions}${g.editable ? "" : `<button class="btn outlined" ${this._openAdd({ target: this._homeOf(g.entity_id) })}>Add lights</button>`}`;
+    if (this._canUse(g)) actions = `<button class="btn plain" ${this._open("use-group", g.id)}>Change where it is used</button>${actions}${this._isNative(g) && !this._wholeOf(g.entity_id) ? `<button class="btn outlined" ${this._open("add-to", `${g.entity_id}|${ONLY}`)}>Create hybrid group</button>` : ""}${g.editable ? "" : `<button class="btn outlined" ${this._openAdd({ target: this._homeOf(g.entity_id) })}>Add lights</button>`}`;
     const place = g.entity_id ? this._areaPlace(g.entity_id) : null;
     const controls = this._controlsOf(g.entity_id);
     const part = this._partOf(g);
     const whole = this._wholeOf(g.entity_id);
     return `${this._head(g.name, this._groupMeta(g), this._toggle(g))}
       ${this._areaBox(place)}
-      ${whole ? alertBox("info", `This is the native part of ${whole.name}`, `Use ${whole.name} to control all its lights. When something controls only ${g.name}, the other lights follow.`, `<button class="btn plain" ${this._open("group", whole.id)}>Show ${esc(whole.name)}</button>`) : ""}
+      ${whole ? alertBox("info", `This is the native part of ${whole.name}`, whole.members.length > 1 ? `Use ${whole.name} to control all its lights. When something controls only ${g.name}, the other lights follow.` : `Use ${whole.name} in automations and on dashboards. Its entity ID stays the same if you replace the lights later.`, `<button class="btn plain" ${this._open("group", whole.id)}>Show ${esc(whole.name)}</button>`) : ""}
       <div class="two"><div>
       <div class="kind-box ${facts.kind}"><strong>${esc(facts.label)}</strong><div>${esc(facts.text)}</div></div>
       ${gone.length && g.editable ? alertBox("warning", `${plural(gone.length, "member")} not found`, `${listed(gone)} ${gone.length === 1 ? "does" : "do"} not exist any more. If you added the device again, it has a new entity ID. Edit the group, and select the new light or switch.`, `<button class="btn plain" data-action="edit" data-id="${esc(g.id)}">Edit group</button>`) : ""}${this._linkHtml(g)}${this._typeHtml(g)}${this._useGroupBox(g)}${a ? alertBox("info", a.title, a.text, swap) : ""}

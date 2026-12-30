@@ -1933,6 +1933,45 @@ test("the whole way, in order, and all of it back", async () => {
   assert.match(p._pageHtml(), /Change undone[\s\S]*Everything is as before/);
 });
 
+test("a hybrid group with only a native group in it: one entity ID for all, also after the lights change", async () => {
+  const { p, sent, toasts } = await added("light.counter|only");
+  assert.match(p._detailHtml(COUNTER.id), /data-kind="add-to" data-id="light\.counter\|only">Create hybrid group</);
+  const html = p._pageHtml();
+  assert.match(html, /Create a hybrid group for Counter<[\s\S]*you change only the group[\s\S]*value="Counter"[\s\S]*light\.group_counter[\s\S]*Hybrid · 1 command/);
+  assert.match(html, /Works without a change<[\s\S]*set up these remotes again[\s\S]*Dimmer/);
+  assert.doesNotMatch(html, /add-keep|add-off|Change these yourself/);
+  assert.deepEqual(p._title(), ["Group", "Counter", "Create hybrid group"]);
+  sent.length = 0;
+  await p._runAdd(p._change);
+  assert.equal(p._change.error, "");
+  const create = sent.find((m) => m.type === "group_manager/helper/create");
+  assert.deepEqual([create.name, create.entities, create.like], ["Counter", ["light.counter"], "light.counter"]);
+  assert.ok(types(sent).includes("use_group/start") && !types(sent).includes("link/set"));
+  assert.equal(toasts[0].message, "Counter created");
+  assert.match(p._pageHtml(), /Counter is ready[\s\S]*data-action="undo-add"/);
+});
+
+test("a hybrid group and the native group in it are one card; more lights go in the hybrid group", async () => {
+  const solo = helper("Solo", ["light.counter"], { source: "own" });
+  const p = panel([COUNTER, solo], { "light.a": ON, "light.counter": ON });
+  p._data.controls = [DIMMER];
+  p._data.links = {}; // nothing follows, so there is no link
+  assert.deepEqual(names(p._map().groups), ["Solo"]);
+  assert.equal(p._map().groups[0].count, 1);
+  assert.equal(p._homeOf("light.counter"), solo.entity_id);
+  const html = p._detailHtml(solo.id);
+  assert.match(html, /3 lights in the native part<[\s\S]*Through Counter\.<[\s\S]*Dimmer/);
+  assert.doesNotMatch(html, /follow/);
+  assert.doesNotMatch(p._detailHtml(COUNTER.id), /Create hybrid group|follow/);
+  assert.match(p._detailHtml(COUNTER.id), /Its entity ID stays the same/);
+  // then another light: the native part leads it
+  const x = await added(`${solo.entity_id}|light.desk`, { groups: [COUNTER, solo], links: {} });
+  assert.deepEqual([x.p._change.leader, x.p._change.keep], ["light.counter", true]);
+  // later other lights are in it: the same group, without a native part
+  p._data = { ...p._data, groups: [helper("Solo", ["light.desk", "light.shelf"], { source: "own" })] };
+  assert.equal(p._map().groups[0].kind, "software");
+});
+
 test("a step that fails: the automations stay on, and Try again goes on from there", async () => {
   const { p, sent } = await added(WHOLE, { fail: "group_manager/link/set" });
   await p._runAdd(p._change);
@@ -2214,6 +2253,21 @@ test("a Home Assistant group can be a Group Manager group: suggested, with a pre
   p._hass.connection.sendMessagePromise = async () => { throw { message: "Nope" }; };
   await p._runOwn(mix);
   assert.match(p._pageHtml(), /The group did not change<[\s\S]*Nope/);
+});
+
+test("Edit group replaces the native group with other lights: the same group", async () => {
+  const { p, sent } = mixing("own");
+  const solo = helper("Solo", ["light.counter"], { source: "own" });
+  p._data = { ...p._data, groups: [COUNTER, solo] };
+  p._indexed = null;
+  p._hass.states["light.counter"] = p._hass.states["light.desk"] = { state: "on", attributes: {} };
+  p._openForm(solo);
+  assert.deepEqual(p._draft.entities, ["light.counter"]);
+  p._draft.entities = ["light.desk", "switch.q1"];
+  await p._save();
+  await p.act();
+  assert.deepEqual(types(sent), ["helper/update"]);
+  assert.deepEqual([sent[0].entry_id, sent[0].name, sent[0].entities], ["Solo", "Solo", ["light.desk", "switch.q1"]]);
 });
 
 test("lights are added to a group with a member that is gone: it is not sent again", async () => {

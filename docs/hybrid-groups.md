@@ -27,6 +27,34 @@ To go back, select **Undo**.
 
 Group Manager also finds automations that make lights follow a group. For example, one automation turns on two plugs when the sofa group turns on, and a second automation turns them off. It suggests that you add these plugs to the group. The preview can turn off these automations, because the group replaces them. Group Manager does not delete them.
 
+## Create a hybrid group for a native group
+
+You can create a hybrid group that has only a native group in it. Your automations and dashboards then use the entity ID of the hybrid group. This ID does not change when you replace the lights, for example Zigbee lights with Matter lights.
+
+1. Open the page of the native group.
+2. Select **Create hybrid group**.
+3. Optional: change the name. The entity ID comes from the name.
+4. Read the preview. It shows each automation, dashboard and IKEA BILRESA remote that changes.
+5. Select **Create group**.
+
+The native group stays, and still needs only one command. The start page shows the two groups as one card.
+
+These items continue to use the native group:
+
+- Scenes, and the triggers and conditions of automations.
+- The places below **Change these yourself**, for example Tessera screens.
+- Remotes that control the native group directly. They work without a change.
+
+To replace the lights later:
+
+1. Add the new lights to Home Assistant.
+2. Open the page of the hybrid group.
+3. Select **Edit group**.
+4. Remove the native group.
+5. Select the new lights.
+6. Select **Save**, and confirm the preview.
+7. Change the items that continue to use the native group.
+
 ## Keep the lights of a hybrid group together
 
 Some remotes control a Zigbee group or a light directly, without Home Assistant. Such a remote does not reach the other lights of a hybrid group.

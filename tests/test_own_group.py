@@ -146,6 +146,23 @@ async def test_commands(home: Home) -> None:
     assert home.sent == [3, 0, 0, 3, 3]
 
 
+async def test_other_lights_with_the_same_id(home: Home) -> None:
+    """A group with only a native group in it keeps its entity ID when the lights change."""
+    key = await home.create(NATIVE)
+    before = er.async_get(home.hass).async_get(GROUP)
+    await home.call("turn_on", brightness=80)
+    assert home.sent == [1, 0, 0, 0, 0]
+    assert set(home.hass.states.get(GROUP).attributes["entity_id"]) == {SOFA, SHELF}
+    # other lights replace the Zigbee ones
+    await home.index.own.async_update_group(key, entities=[STRIP, PLUG])
+    await home.hass.async_block_till_done()
+    await home.call("turn_off")
+    await home.call("turn_on")
+    assert home.sent == [1, 0, 0, 2, 2]
+    after = er.async_get(home.hass).async_get(GROUP)
+    assert (after.id, after.unique_id) == (before.id, before.unique_id)
+
+
 async def test_native_group_is_not_available(home: Home) -> None:
     """Then its lights get the commands."""
     await home.create(NATIVE, PLUG)
