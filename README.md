@@ -10,7 +10,7 @@ All remotes, groups, lights and switches in Home Assistant on one page.
 <img src="https://raw.githubusercontent.com/tuct/group-manager-ha/main/images/overview.png?v=0.1.0-6" width="720" alt="The start page with example data. It has one block for each area, with remotes and automations, groups, and lights and switches. Lines connect the items. A remote in the kitchen is selected. The groups and lights that it controls in the kitchen and in the living room are highlighted">
 
 **Status: 0.1.0, the first version.** It shows what is connected, and it makes and changes groups.
-It runs on one real Home Assistant installation, with deCONZ and Matter. ZHA and Zigbee2MQTT are tested with simulated data only.
+It runs on one real Home Assistant installation, with deCONZ and Matter. The tests of ZHA and Zigbee2MQTT use simulated data only.
 
 [![HACS custom repository](https://img.shields.io/badge/HACS-custom-41BDF5)](#installation)
 [![Home Assistant 2026.10 or newer](https://img.shields.io/badge/Home%20Assistant-%E2%89%A5%202026.10-18BCF2?logo=homeassistant&logoColor=white)](#requirements)
@@ -117,16 +117,23 @@ The page **Groups** appears in the sidebar. Only administrators see it.
 
 ### See what is connected
 
-1. Select an item on the start page. Group Manager highlights everything that is connected to it.
-   The bar at the top shows the entity ID, the area, the type and the connection of the item. For a group with other groups in it, it also shows these groups. Select a group to open its page. Select the entity ID to open the entity in Home Assistant. Select the area to change it.
-2. Optional: select **Only connected** to hide all other items. Select **Highlight** to show them again. Your browser keeps this choice.
+1. Select an item on the start page. Group Manager highlights all connected items.
+2. Optional: select **Only connected** to hide all other items. Your browser keeps this choice.
 3. Select **Open details** to see the page of the item.
 4. Select **Back** to go to the page before.
 5. Select **Clear selection** to go back to the full lists.
 
+To show all items again after step 2, select **Highlight**.
+
+The bar at the top shows the entity ID, the area, the type and the connection of the item. For a group with other groups in it, the bar also shows these groups. The bar has these links:
+
+- The entity ID opens the entity in Home Assistant.
+- The area opens the dialog that changes it.
+- The name of a group opens the page of that group.
+
 The back button of the browser, the mouse or the phone goes back one step. A step is, for example, a selection or an opened page.
 
-On a phone, Group Manager shows only the connected items, and how each one is connected.
+On a phone, Group Manager shows only the connected items, and the type of each connection.
 
 The search field finds names, areas, kinds, sources and connections. Examples are "Kitchen", "native" and "Zigbee".
 
@@ -136,7 +143,9 @@ Group Manager shows a preview before each change in Home Assistant. Nothing chan
 
 1. Read the overview. It has one line for each type of change, for example a group, automations or areas.
 2. Select a line to see its details. Examples are the members that you add and remove, and the lines of an automation before and after.
-3. Select the button with the name of the action. To change nothing, select **Cancel**.
+3. Select the button with the name of the action.
+
+To change nothing, select **Cancel**.
 
 If something changes while the preview is open, Group Manager shows the new preview first.
 
@@ -149,10 +158,11 @@ These actions have no preview: the toggle of a light or a group, and lights that
 1. Select **Create group**.
 2. Type a name.
 3. Select **Light group** or **Switch group**.
-4. Select the members. Use the search field to find them. A light group can also contain switches, for example smart plugs.
+4. Select the members. The search field helps you to find them. A light group can also contain switches, for example smart plugs.
 5. Optional: select **Hide the members** or **On only when all members are on**.
 6. Select **Create**.
-7. Read the preview, and select **Create group**.
+7. Read the preview.
+8. Select **Create group**.
 
 The form shows the number of commands while you select the members. A native group counts as one member.
 
@@ -175,7 +185,7 @@ It is different from a Group helper in these points:
 - It sends one command to each native group in it, and one command to each other member. It sends all commands at the same time.
 - If a native group is not available, it sends the commands to the lamps of that group.
 
-**Caution:** Do not remove Group Manager while you use these groups. If you remove it, its groups are deleted. The lights, the switches and the native groups stay.
+**Caution:** Do not remove Group Manager while you use these groups. If you remove it, Home Assistant also deletes its groups. The lights, the switches and the native groups stay.
 
 You can change a light Group helper to a Group Manager group:
 
@@ -204,19 +214,26 @@ If you delete a hybrid group with one native group in it, a preview opens first:
 
 1. Select the automations, dashboards and remotes that use the native group again.
 2. Optional: select the automations to turn on again. These are automations that are off, and that make the other lights follow the native group.
-3. Read the text adjacent to the buttons, and select **Delete group**.
+3. Read the text adjacent to the buttons.
+4. Select **Delete group**.
 
 Group Manager changes the selected items first, and then deletes the group. If a change fails, the group stays.
 
 ### Make a group faster
 
 1. Find a group with the text **Can be faster**. You can also type "can be faster" in the search field.
-2. Select the group, then select **Open details**.
-3. Read the hint.
-4. If the hint shows a **Use …** button, select it. A preview opens. After you confirm, the native group replaces its members in your group.
-5. If the hint tells you to create a native group, create it in deCONZ, ZHA or Zigbee2MQTT. Then add it to your group.
+2. Select the group.
+3. Select **Open details**.
+4. Read the hint.
+5. If the hint shows a **Use …** button, select it. A preview opens.
+6. Confirm the preview. The native group then replaces its members in your group.
 
-To go back after step 4, select **Undo** in the message.
+If the hint tells you to create a native group, do these steps:
+
+1. Create the native group in deCONZ, ZHA or Zigbee2MQTT.
+2. Add the native group to your group.
+
+To go back after you confirm the preview, select **Undo** in the message.
 
 Group Manager gives a hint only in these conditions:
 
@@ -236,17 +253,22 @@ A native group can contain only lights of its own Zigbee network. For other ligh
 
 The hybrid group is a normal light in Home Assistant. You can use it on dashboards, in automations, in scenes and with voice assistants.
 
-1. Open the page of a native group and select **Add lights**. Or select a light or a switch on the start page, and select **Add to group** at the top. This button is also on the page of the light.
-2. Select the lights or the group.
-3. Read the preview. It shows each automation, dashboard and remote that changes.
-4. Optional: change the name of the new group, and clear the uses that must stay as they are.
-5. Select **Create group** or **Add to …**.
+1. Open the page of a native group.
+2. Select **Add lights**.
+3. Select the lights.
+4. Select **Show preview**.
+5. Read the preview. It shows each automation, dashboard and remote that changes.
+6. Optional: change the name of the new group.
+7. Optional: clear the uses that must stay as they are.
+8. Select **Create group** or **Add to …**.
+
+You can also start with a light or a switch. Select it on the start page, and use the button **Add to group** in the bar. This button is also on the page of the light. Then select the group, and continue with step 5.
 
 A switch stays a switch in the group.
 
 To go back, select **Undo**.
 
-Group Manager also finds automations that make lights follow a group. For example, one automation turns on two plugs when the sofa group turns on, and a second automation turns them off. It suggests to add these plugs to the group. The preview can turn off these automations, because the group replaces them. Group Manager does not delete them.
+Group Manager also finds automations that make lights follow a group. For example, one automation turns on two plugs when the sofa group turns on, and a second automation turns them off. It suggests that you add these plugs to the group. The preview can turn off these automations, because the group replaces them. Group Manager does not delete them.
 
 ### Keep the lights of a hybrid group together
 
@@ -264,7 +286,8 @@ While this is on, the start page shows the hybrid group and its native group as 
 
 1. Open the page of the group.
 2. Turn on **Keep the lights together**.
-3. Optional: select **Change leading lights**, and select what the remote controls directly.
+3. Optional: select **Change leading lights**.
+4. Optional: select what the remote controls directly.
 
 Group Manager finds native groups, and lights that a Zigbee remote controls directly. It does not find Matter bindings. Select these lights yourself.
 
@@ -284,8 +307,10 @@ Group Manager suggests a group in these two conditions:
 1. Find a card with the text **Suggested group**. It is below the groups of the area.
 2. Select **Open details** on a suggestion. The page shows the members and what controls them.
 3. Select **Create group**. The form contains the members, and a name if Group Manager finds one.
-4. Select **Create**, and confirm the preview.
-5. A second preview opens. It shows each place that uses the lights. Select the places that use the group. Refer to [Select where a group is used](#select-where-a-group-is-used).
+4. Select **Create**. A preview opens.
+5. Confirm the preview. A second preview opens. It shows each place that uses the lights.
+6. Select the places that use the group. Refer to [Select where a group is used](#select-where-a-group-is-used).
+7. Select **Use group**.
 
 If a group with the same members exists, the suggestion shows that group. Select **Show preview** to use it.
 
@@ -293,7 +318,7 @@ To ignore a suggestion, select the **X** on its card, or **Dismiss** on its page
 
 A direct light or switch gets its own suggestion. If the same buttons of a remote control some lights in the same way, they get one suggestion together. Lights and switches that are in a different suggestion, or not available, get none.
 
-Group Manager suggests a group for items that are switched together only in these conditions:
+Group Manager suggests a group for items that switch together only in these conditions:
 
 - The actions are in the same sequence, with no delay, wait or condition between them.
 - The actions have the same command and the same data, for example the same color.
@@ -320,19 +345,30 @@ Group Manager suggests an area for each item that has none. The suggestion comes
 
 To set the area of one item:
 
-1. Select the item, and select **Set area** or **Change area**.
-2. Select a suggested area, or select an area from the list. The dialog shows what moves.
-3. Select **Set area**.
+1. Select the item.
+2. Select **Set area** or **Change area**.
+3. Select a suggested area or an area from the list. The dialog shows what moves.
+4. Select **Set area**.
 
-If the device has more entities, the dialog has the buttons **Device** and **Entity**. **Device** is selected from the start, and moves the full device with all its entities. An entity with its own area stays there. **Entity** moves only this light or switch. The page of an item without an area also has a button for each suggestion.
+If the device has more entities, the dialog has the buttons **Device** and **Entity**. **Device** is the default. It moves the full device with all its entities. An entity with its own area stays there. **Entity** moves only this light or switch. The page of an item without an area also has a button for each suggestion.
 
-To set the areas of many items:
+To set the suggested areas of many items:
 
 1. Select **Set areas** on the start page.
-2. Check the suggestions. Clear suggestions are already selected.
-3. Change the area in a line if it is not correct. To use one area for all selected suggestions, select it adjacent to the button.
-4. Select **Set areas of … items**, and confirm the preview.
-5. For the other items, select them, select an area, and select **Set area**. To also move items that have an area, select **Show … items with an area** first.
+2. Check the suggestions. Group Manager selects the ones that are certain.
+3. If the area in a line is not correct, change it.
+4. Select **Set areas of … items**. A preview opens.
+5. Confirm the preview.
+
+To use one area for all selected suggestions, select the area adjacent to the button before step 4.
+
+To set the areas of the other items:
+
+1. Optional: select **Show … items with an area**, if you also want to move these items.
+2. Select the items.
+3. Select an area.
+4. Select **Set area**. A preview opens.
+5. Confirm the preview.
 
 To go back, select **Undo** in the message.
 
@@ -342,7 +378,7 @@ Rules in deCONZ, and groups and automations without a unique ID, cannot have an 
 
 ### Select where a group is used
 
-After you create a group, a preview opens if its lights are used in other places. To open the preview later, select **Change where it is used** on the page of the group.
+After you create a group, a preview opens if other places use its lights. To open the preview later, select **Change where it is used** on the page of the group.
 
 1. Read the list. Nothing changes yet.
 2. Select each place that uses the group. What you do not select stays as it is.
@@ -351,7 +387,7 @@ After you create a group, a preview opens if its lights are used in other places
 
 You can select these places:
 
-- Automations and scripts. The ones that already control all lights of the group are selected.
+- Automations and scripts. Group Manager selects the ones that already control all lights of the group.
 - Cards on dashboards that are not in YAML. If a view then has two such cards for the group, only one stays.
 - Bindings of the IKEA BILRESA integration.
 
@@ -374,12 +410,14 @@ This is not necessary for a Group Manager group, because it can contain switches
 Group Manager does this for you. It also uses the new light in the places that use the switch.
 
 1. Type "can be a light" in the search field to find these switches. They have the mark **Can be a light**.
-2. Select a switch, and select **Open details**.
-3. Select **Show as light**. A page opens and shows each place that uses the switch. Nothing changes yet. Select **Show changes** to see the lines before and after the change.
-4. If the switch is in a switch group, select if you want to convert the group. A light group with the same name then replaces it.
-5. Read the list **Change these yourself**. These places continue to use the hidden switch, which continues to work.
-6. Read the list **Will not control it any more**. These actions are for all switches in an area, a floor, a label or a device. They do not include the light.
-7. Select **Show as light**.
+2. Select a switch.
+3. Select **Open details**.
+4. Select **Show as light**. A page opens and shows each place that uses the switch. Nothing changes yet.
+5. Optional: select **Show changes** to see the lines before and after the change.
+6. If the switch is in a switch group, select if you want to convert the group. A light group with the same name then replaces it.
+7. Read the list **Change these yourself**. These places continue to use the hidden switch, which continues to work.
+8. Read the list **Will not control it any more**. These actions are for all switches in an area, a floor, a label or a device. They do not include the light.
+9. Select **Show as light**.
 
 Do not close the page before the change is complete. If you close it, select **Find uses of the switch** or **Show as switch** on the page of the light.
 
@@ -397,17 +435,18 @@ To go back, select **Undo** in the message, or select **Show as switch** on the 
 
 If a switch does not control a lamp, select **Dismiss** on its page.
 
-On the start page, a light bulb with a plug is the icon of a switch that is shown as a light. The small icon adjacent to it shows the connection of the switch, for example Zigbee, Matter or ESPHome.
+On the start page, a light bulb with a plug is the icon of a switch that Home Assistant shows as a light. The small icon adjacent to it shows the connection of the switch, for example Zigbee, Matter or ESPHome.
 
 ### Find what controls a light
 
-1. Select the light on the start page. The remotes, automations and groups that control it are highlighted.
+1. Select the light on the start page. Group Manager highlights the remotes, automations and groups that control it.
 2. Select **Open details**.
 3. Read **Controlled by**. It shows the automations, scripts and remotes that control the light itself.
 4. Read **Together with …**. It shows the automations, scripts and remotes that control a group with this light in it.
 5. Read **Also on**. It shows the dashboards and Tessera screens with this light, or with a group of this light.
 6. Select a control to see its page.
-7. To change the control, use the button on its page. For a remote in deCONZ, use Phoscon.
+
+To change the control, use the button on its page. For a remote in deCONZ, use Phoscon.
 
 For a remote, each line shows one button and its actions. An example is "Button 1 · Press: turn on · Hold: brighten".
 

@@ -25,23 +25,23 @@ The first version.
 - **Can be lights**: Group Manager can show a switch as a light and use the light in automations, scripts, scenes, dashboards and IKEA BILRESA bindings. It can convert a full switch group, and it can go back.
 - One suggestion in place of two when only some of the lights have a brightness.
 - After you create a group, a preview shows each place that uses its lights: automations, scripts, dashboard cards and IKEA BILRESA remotes. You select where the group is used, and you can change each place back later.
-- **Add lights** to a group, also to a native Zigbee group: Group Manager makes a hybrid group around it, uses it where the native group was used, and shows a preview first. **Undo** puts everything back.
+- **Add lights** to a group, also to a native Zigbee group: Group Manager makes a hybrid group around it, uses it in place of the native group, and shows a preview first. **Undo** puts everything back.
 - **Keep the lights together**: when a remote controls a part of a hybrid group directly, the other lights follow with the same state, brightness and color.
 - Group Manager finds automations that make lights follow a group, and suggests to add these lights to the group. It can turn off the automations that the group replaces.
 - The form of a light group also shows switches. They stay switches in the group.
 - A group with a member that does not exist any more: the page tells you, and the next save removes the member.
-- A hybrid group and its native group are one card while the lights are kept together.
+- A hybrid group and its native group are one card while **Keep the lights together** is on.
 - The entity ID of a new group starts with `light.group_` or `switch.group_`.
 - Before you delete a hybrid group, its native group can take its place again.
 - A group can replace a light in a simple template that selects the target of an action.
-- Lights and switches with no group and no control are behind a button in each area. They are sorted by type: lights, switches, from remotes, and unavailable.
+- Lights and switches with no group and no control are behind a button in each area. The order is by type: lights, switches, from remotes, and unavailable.
 - Automations that are off are behind a button. They have no line and give no suggestion.
 - A suggestion that fits a group offers **Add to …**.
 - The form uses a native group in place of its lights.
 - **Show changes** shows the lines before and after a change.
 - **A preview for every change**: an overview with one line for each type of change, and the details below each line. If something changes in the meantime, the new preview shows first.
 - **Undo** also for a saved group. It shows what goes back before it does this.
-- Remotes, automations and scripts show their area. **Set areas** suggests an area for each item that has none, from what is connected to it, and sets many areas together. You can change the area of one item on its page or on the start page.
-- A switch that is shown as a light has its own icon, and the connection of the switch.
+- Remotes, automations and scripts show their area. **Set areas** suggests an area for each item that has none, from its connections, and sets many areas together. You can change the area of one item on its page or on the start page.
+- A switch that Home Assistant shows as a light has its own icon, and the connection of the switch.
 
-Tested with the automatic tests on Home Assistant 2026.10.4. Every module also imports on Home Assistant 2026.12.3. It runs on one real installation, with deCONZ and Matter. ZHA and Zigbee2MQTT are tested with simulated data only.
+Tested with the automatic tests on Home Assistant 2026.10.4. Every module also imports on Home Assistant 2026.12.3. It runs on one real installation, with deCONZ and Matter. The tests of ZHA and Zigbee2MQTT use simulated data only.
