@@ -1423,6 +1423,21 @@ test("areas: set one, and undo", async () => {
   assert.equal(p.toasts[1].message, "Change undone");
 });
 
+test("the bar of a selected item has the same first line as its page, with the links", () => {
+  const p = areas();
+  p._hass.entities["light.lamps"].area_id = "kitchen";
+  const line = (html) => html.match(/<div class="muted meta">[\s\S]*?<\/div>/)[0];
+  const bar = (key) => ((p._sel = key), line(p._barHtml(p._map())));
+  const group = bar("helper:Lamps");
+  assert.match(group, /data-action="more-info" data-entity="light\.lamps">light\.lamps<\/button> · <button class="link" data-action="area"[^>]*>Kitchen<\/button> · Home Assistant group/);
+  assert.equal(group, line(p._detailHtml("helper:Lamps")));
+  assert.equal(bar("light.a"), line(p._lightHtml("light.a")));
+  const wheel = p._controlNodes().find((n) => n.key === "wheel");
+  assert.equal(bar("wheel"), line(p._remoteHtml(wheel)));
+  const auto = p._controlNodes().find((n) => n.name === "Evening");
+  assert.match(bar(auto.key), /data-entity="automation\.evening"[\s\S]*Automation</);
+});
+
 test("an integration without a title shows a name that people can read", () => {
   const p = panel();
   assert.deepEqual([p._protocolLabel("room_climate"), p._connectionOf("room_climate").label, p._protocolLabel("zigbee")], ["Room climate", "Room climate", "Zigbee"]);

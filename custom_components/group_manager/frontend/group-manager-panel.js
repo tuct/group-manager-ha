@@ -1278,8 +1278,9 @@ class GroupManagerPanel extends HTMLElement {
       count("group") && plural(count("group"), "group"),
       count("light") && this._counted(near.filter((x) => x.col === "light").map((x) => x.key)),
     ].filter(Boolean);
+    const meta = n.col === "group" ? this._groupMeta(this._groupById(n.key)) : n.col === "light" ? this._lightMeta(n.key) : this._controlMeta(n);
     const choice = (only, text) => `<button class="${this._only === only ? "on" : ""}" data-action="only" data-value="${only}" aria-pressed="${this._only === only}">${text}</button>`;
-    return `<div class="bar on"><div><strong>${esc(n.name)}</strong><div>${parts.length ? `Connected to ${esc(listed(parts.flatMap((p) => p.split(" and "))))}.` : "Not connected to anything."}</div></div>
+    return `<div class="bar on"><div><strong>${esc(n.name)}</strong>${this._metaHtml(meta)}<div>${parts.length ? `Connected to ${esc(listed(parts.flatMap((p) => p.split(" and "))))}.` : "Not connected to anything."}</div></div>
       ${this._narrow ? "" : `<div class="seg" role="group" aria-label="When you select an item">${choice(false, "Highlight")}${choice(true, "Only connected")}</div>`}
       ${place ? `<button class="btn outlined" data-action="area" data-id="${esc(place.key)}" data-entity="${n.col === "light" ? esc(n.key) : ""}">${place.set || place.behind ? "Change area" : "Set area"}</button>` : ""}
       ${n.col === "light" ? `<button class="btn outlined" ${this._openAdd({ ids: [n.key] })}>Add to group</button>` : ""}
@@ -1564,9 +1565,33 @@ class GroupManagerPanel extends HTMLElement {
     return node.remote ? this._remoteHtml(node) : this._automationHtml(node);
   }
 
-  _head(name, meta, entityId = "", toggle = "", area = "") {
+  // The first line of an item, on its page and in the bar of the start page: the entity ID and the
+  // area as links, the type, and the connection. For the three below: [texts, entity ID, area link].
+  _groupMeta(g) {
+    const place = g.entity_id ? this._areaPlace(g.entity_id) : null;
+    return [[(SOURCES[g.source] || { label: g.source }).label, !place && (this._areaName(g.area_id) || NO_AREA), this._factsOf(g).protocols.join(" + ")], g.entity_id, this._areaLink(place)];
+  }
+
+  _lightMeta(entityId) {
+    const place = this._areaPlace(entityId);
+    return [[!place && NO_AREA, this._connectionOf(this._connection(entityId)).label, this._switchOf(entityId) && AS_LIGHT], entityId, this._areaLink(place, entityId)];
+  }
+
+  _controlMeta(node) {
+    const x = node.remote;
+    const area = this._areaLink(this._placeOf(node));
+    if (!x) return [[node.what], node.controls[0].entity_id, area];
+    const day = x.read_at ? new Date(x.read_at).toLocaleDateString(this._hass?.locale?.language || undefined, { dateStyle: "medium" }) : "";
+    return [["Remote", REMOTE_SOURCES[x.kind], ...node.connections.map((c) => this._connectionOf(c).label), day && `Read on ${day}`], "", area];
+  }
+
+  _metaHtml([texts, entityId, area]) {
     const id = entityId ? `<button class="link" data-action="more-info" data-entity="${esc(entityId)}">${esc(entityId)}</button> · ` : "";
-    return `<div class="d-head"><div class="d-title"><h2>${esc(name)}</h2><div class="muted">${id}${area ? `${area} · ` : ""}${esc(meta.filter(Boolean).join(" · "))}</div></div>${toggle}</div>`;
+    return `<div class="muted meta">${id}${area ? `${area} · ` : ""}${esc(texts.filter(Boolean).join(" · "))}</div>`;
+  }
+
+  _head(name, meta, toggle = "") {
+    return `<div class="d-head"><div class="d-title"><h2>${esc(name)}</h2>${this._metaHtml(meta)}</div>${toggle}</div>`;
   }
 
   // "Group › Kitchen": what it is, and which one
@@ -1602,8 +1627,6 @@ class GroupManagerPanel extends HTMLElement {
   // One remote: each button, and below it what the button does.
   _remoteHtml(node) {
     const x = node.remote;
-    const day = x.read_at ? new Date(x.read_at).toLocaleDateString(this._hass?.locale?.language || undefined, { dateStyle: "medium" }) : "";
-    const meta = ["Remote", REMOTE_SOURCES[x.kind], ...node.connections.map((c) => this._connectionOf(c).label), day && `Read on ${day}`];
     const row = (u) => {
       if (!u.control) return this._targetRow(u.target, this._presses(u.parts));
       const what = CONTROLS[u.control.kind].label;
@@ -1619,7 +1642,7 @@ class GroupManagerPanel extends HTMLElement {
         : '<div class="kind-box software"><strong>Needs Home Assistant</strong><div>Home Assistant receives each press and sends the commands.</div></div>';
     const where = { bilresa: "IKEA BILRESA", deconz: "deCONZ (Phoscon)", z2m: "Zigbee2MQTT", zha: "ZHA" }[x.kind];
     const place = this._areaPlace("", x.device_id);
-    return `${this._head(x.name, meta, "", "", this._areaLink(place))}
+    return `${this._head(x.name, this._controlMeta(node))}
       ${x.warning ? "" : this._areaBox(place)}
       ${x.warning ? alertBox("warning", "", "This remote is gone, but its settings are still there. You can delete them.") : box}
       ${node.gone ? alertBox("warning", "This remote is unavailable", "Home Assistant cannot reach it. Press a button on the remote. If it stays unavailable, replace the battery.") : ""}
@@ -1645,7 +1668,7 @@ class GroupManagerPanel extends HTMLElement {
         ? `<button class="btn outlined" data-action="more-info" data-entity="${esc(c.entity_id)}">Show ${esc(node.what.toLowerCase())}</button>`
         : '<span class="muted">Change this rule in deCONZ.</span>';
     const place = this._placeOf(node);
-    return `${this._head(c.name, [node.what], c.entity_id, "", this._areaLink(place))}
+    return `${this._head(c.name, this._controlMeta(node))}
       ${this._areaBox(place)}
       ${node.off ? alertBox("info", "This automation is off", "It controls nothing until you turn it on.") : ""}
       ${node.controls.some((x) => !x.certain) ? alertBox("info", "", "Can also control other lights. The targets are selected when it runs.") : ""}
@@ -1670,7 +1693,7 @@ class GroupManagerPanel extends HTMLElement {
       : "";
     const row = (g) => `<button class="member" ${this._open("group", g.id)}><span class="m-name">${this._which("Group", g.name)}</span><span class="m-state sub">${KINDS[this._factsOf(g).kind].label}</span>${icon(ICONS.next)}</button>`;
     const place = this._areaPlace(entityId);
-    return `${this._head(l.name, [!place && NO_AREA, this._connectionOf(this._connection(entityId)).label, this._switchOf(entityId) && AS_LIGHT], entityId, this._toggle(l), this._areaLink(place, entityId))}
+    return `${this._head(l.name, this._lightMeta(entityId), this._toggle(l))}
       ${this._areaBox(place, entityId)}${this._asLightHtml(entityId)}${advice}
       <div class="two"><div class="stack">${this._controlsHtml(entityId, one, l.controls)}${this._alsoOnHtml(entityId, groups)}</div>
       <div class="stack"><div><h3>In ${plural(groups.length, "group")}</h3>${groups.length ? groups.map(row).join("") : `<p class="muted">This ${one} is not in a group.</p>`}<button class="btn plain" ${this._openAdd({ ids: [entityId] })}>Add to group</button></div></div></div>
@@ -2969,7 +2992,7 @@ class GroupManagerPanel extends HTMLElement {
         ? `<a class="member" href="${esc(u.edit_url)}" data-action="navigate"><span class="m-name">${which}</span></a>`
         : `<button class="member" data-action="more-info" data-entity="${esc(u.entity_id)}"><span class="m-name">${which}</span></button>`;
     };
-    return `${this._head(this._suggestionName(s), [s.follow ? "Suggestion" : `Suggested ${group.toLowerCase()}`, ...facts.protocols])}
+    return `${this._head(this._suggestionName(s), [[s.follow ? "Suggestion" : `Suggested ${group.toLowerCase()}`, ...facts.protocols]])}
       <div class="two"><div>${hint}${dims}${existing || s.by || s.follow ? "" : this._alsoControls(s)}
       ${existing ? "" : `<div class="kind-box ${facts.kind}"><strong>${esc(facts.label)}</strong><div>${esc(facts.text)}</div></div>`}
       <h3>${plural(s.members.length, "member")}</h3>${s.members.map((m) => this._memberRow(m)).join("")}</div>
@@ -3020,7 +3043,7 @@ class GroupManagerPanel extends HTMLElement {
     const controls = this._controlsOf(g.entity_id);
     const part = this._partOf(g);
     const whole = this._wholeOf(g.entity_id);
-    return `${this._head(g.name, [src.label, !place && (this._areaName(g.area_id) || NO_AREA), facts.protocols.join(" + ")], g.entity_id, this._toggle(g), this._areaLink(place))}
+    return `${this._head(g.name, this._groupMeta(g), this._toggle(g))}
       ${this._areaBox(place)}
       ${whole ? alertBox("info", `This is the native part of ${whole.name}`, `Use ${whole.name} to control all its lights. When something controls only ${g.name}, the other lights follow.`, `<button class="btn plain" ${this._open("group", whole.id)}>Show ${esc(whole.name)}</button>`) : ""}
       <div class="two"><div>
@@ -4522,6 +4545,7 @@ input[aria-invalid="true"] { border-color: var(--error-color, #db4437); }
 .detail h3 { margin-top: ${sp(3)}; font-size: ${fs("m")}; }
 .d-head { display: flex; align-items: flex-start; gap: ${sp(4)}; }
 .d-title { flex: 1; min-width: 0; }
+.meta { overflow-wrap: anywhere; }
 .d-title .muted { margin-top: ${sp(1)}; overflow-wrap: anywhere; }
 .link { padding: 0; border: none; background: none; color: inherit; text-decoration: underline; text-align: start; }
 .member { display: flex; align-items: center; gap: ${sp(3)}; width: 100%; min-height: 48px; padding: ${sp(2)} 0;

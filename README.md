@@ -118,6 +118,7 @@ The page **Groups** appears in the sidebar. Only administrators see it.
 ### See what is connected
 
 1. Select an item on the start page. Group Manager highlights everything that is connected to it.
+   The bar at the top shows the entity ID, the area, the type and the connection of the item. Select the entity ID to open the entity in Home Assistant. Select the area to change it.
 2. Optional: select **Only connected** to hide all other items. Select **Highlight** to show them again. Your browser keeps this choice.
 3. Select **Open details** to see the page of the item.
 4. Select **Back** to go to the page before.
