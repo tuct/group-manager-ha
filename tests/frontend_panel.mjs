@@ -1989,6 +1989,33 @@ test("a hybrid group with only a native group in it: one entity ID for all, also
   assert.match(p._pageHtml(), /Counter is ready[\s\S]*data-action="undo-add"/);
 });
 
+test("a native group that Home Assistant uses: a hybrid group is recommended", () => {
+  const p = panel([COUNTER], { "light.a": ON, "light.counter": ON });
+  const mark = () => /Hybrid group recommended/.test(p._cardHtml(p._map().all.get(COUNTER.id), null, null));
+  // the remote is in the same network: it does not know the entity
+  p._data.controls = [{ ...control("Dimmer", ["light.counter"]), kind: "deconz" }];
+  assert.equal(mark(), false);
+  assert.doesNotMatch(p._detailHtml(COUNTER.id), /We recommend/);
+  assert.match(p._detailHtml(COUNTER.id), />Create hybrid group</);
+  p._data = { ...p._data, controls: ["One", "Two", "Three", "Four", "Five"].map((n) => control(n, ["light.counter"])) };
+  assert.equal(mark(), true);
+  const html = p._detailHtml(COUNTER.id);
+  assert.match(html, /We recommend a hybrid group here<[\s\S]*One, Two, Three, and 2 others use this group[\s\S]*data-id="light\.counter\|only">Create hybrid group<[\s\S]*data-action="dismiss-wrap"/);
+  assert.equal(html.split(">Create hybrid group<").length, 2); // only one button
+  p._data = { ...p._data, dismissed: ["hybrid:light.counter"] };
+  assert.equal(mark(), false);
+  assert.match(p._detailHtml(COUNTER.id), />Create hybrid group</); // still possible
+  // a tile or a card uses the entity too; an automation that is off does not
+  p._data = { ...p._data, dismissed: [], controls: [control("One", ["light.counter"])] };
+  p._hass = { ...p._hass, states: { ...p._hass.states, "automation.one": { state: "off", attributes: {} } } };
+  assert.equal(mark(), false);
+  p._data = { ...p._data, screens: [tessera("Hall", ["light.counter"])] };
+  assert.match(p._detailHtml(COUNTER.id), /Hall uses this group through Home Assistant\. With a hybrid group, it uses/);
+  // the native part of a hybrid group is done already
+  p._data = { ...p._data, groups: [COUNTER, helper("Solo", ["light.counter"], { source: "own" })] };
+  assert.doesNotMatch(p._detailHtml(COUNTER.id), /We recommend/);
+});
+
 test("a hybrid group and the native group in it are one card; more lights go in the hybrid group", async () => {
   const solo = helper("Solo", ["light.counter"], { source: "own" });
   const p = panel([COUNTER, solo], { "light.a": ON, "light.counter": ON });

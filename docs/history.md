@@ -11,6 +11,7 @@ The first version.
 - **Suggested**: Group Manager finds lights or switches that automations and scripts switch together, and suggests a group. It does not change the automations.
 - A change also updates the tiles on Tessera screens, and Group Manager suggests groups from these tiles.
 - Each view of a dashboard has its own card on the start page.
+- **Hybrid group recommended**: a mark on each native group that automations, dashboards, screens or other remotes use.
 - **Create hybrid group**: a native group gets a group around it, with an entity ID that stays the same when you replace the lights.
 - **Group Manager groups**: a light group that can contain lights, native groups and switches. Its light shows each lamp, and each native group gets only one command.
 - A light Group helper can become a Group Manager group, and go back. The entity ID stays the same, so nothing that uses the group changes. A preview shows the change first.

@@ -785,7 +785,7 @@ class GroupManagerPanel extends HTMLElement {
         const facts = this._factsOf(g);
         const part = this._partOf(g);
         return {
-          col: "group", key: g.id, name: g.name, what: "Group", icon: "group", section: this._areaName(g.area_id || this._areaOf(g.entity_id)) || NO_AREA, kind: facts.kind, faster: !!facts.advice, canBeOwn: this._canBeOwn(g) && !this._ownDismissed(g),
+          col: "group", key: g.id, name: g.name, what: "Group", icon: "group", section: this._areaName(g.area_id || this._areaOf(g.entity_id)) || NO_AREA, kind: facts.kind, faster: !!facts.advice, canBeOwn: this._canBeOwn(g) && !this._ownDismissed(g), wrap: this._wrapFor(g).length > 0 && !this._wrapDismissed(g),
           connections: [...new Set(facts.leaves.filter((id) => !this._isMissing(id)).map((id) => this._connection(id)))].sort(), leaves: facts.leaves, missing: facts.leaves.filter((id) => this._isMissing(id)).length, members: g.members.map((m) => m.entity_id), byDevice: this._isNative(g),
           count: 0, words: [SOURCES[g.source]?.label || g.source, part?.name].filter(Boolean).join(" "), part, screens: [...new Map([...this._screensOf(g.entity_id), ...(part ? this._screensOf(part.entity_id) : [])].map((x) => [x.screen.id, x])).values()],
         };
@@ -1543,7 +1543,7 @@ class GroupManagerPanel extends HTMLElement {
         line = words && sub(words);
         if (!line) small = " one";
       }
-      const hints = how ? "" : (n.missing ? tip(icon(ICONS.info), `${plural(n.missing, "member")} not found`) : "") + (n.part ? tip(this._connectionHtml(this._connection(n.part.entity_id)), `With ${n.part.name}`) : "") + (n.faster ? tip(icon(ICONS.info), "Can be faster") : "") + (n.canBeOwn ? tip(icon(ICONS.info), "Can be a Group Manager group") : "") + (n.col === "group" && !n.count ? tip(crossedOut(ICONS.remote), "No remote or automation", true) : "");
+      const hints = how ? "" : (n.missing ? tip(icon(ICONS.info), `${plural(n.missing, "member")} not found`) : "") + (n.part ? tip(this._connectionHtml(this._connection(n.part.entity_id)), `With ${n.part.name}`) : "") + (n.faster ? tip(icon(ICONS.info), "Can be faster") : "") + (n.wrap ? tip(icon(ICONS.info), "Hybrid group recommended") : "") + (n.canBeOwn ? tip(icon(ICONS.info), "Can be a Group Manager group") : "") + (n.col === "group" && !n.count ? tip(crossedOut(ICONS.remote), "No remote or automation", true) : "");
       body = `<span class="text">${name}${line}${hints}</span><span class="side">${this._screensHtml(n.screens)}</span>`;
     }
     const shape = `<span class="what${n.gone ? " gone" : ""}" role="img" aria-label="${esc(what)}" title="${esc(what)}">${n.gone ? crossedOut(ICONS[n.icon]) : n.plug ? plugLight() : icon(ICONS[n.icon])}</span>`;
@@ -2578,6 +2578,35 @@ class GroupManagerPanel extends HTMLElement {
       ${this._foot(this._deleteSum(c, g), `<button class="btn plain" data-action="back">Cancel</button><button class="btn danger" data-action="run-delete" ${c.phase !== "review" || c.waiting || !c.review ? "disabled" : ""}>${saving ? "Deleting…" : "Delete group"}</button>`)}`;
   }
 
+  // ---- a hybrid group for a native group that Home Assistant uses ----
+
+  // What uses the entity of this native group through Home Assistant. A remote in the same
+  // network does not count: it does not know the entity. Empty for the native part of a group.
+  _wrapFor(g) {
+    if (!this._isNative(g) || !this._canUse(g) || this._wholeOf(g.entity_id)) return [];
+    this._index();
+    const controls = (this._controls.get(g.entity_id) || []).filter((c) => this._controlsNow(c) && !CONTROLS[c.kind]?.byDevice);
+    return [...new Set([...controls.map((c) => c.name), ...this._screensOf(g.entity_id).map((x) => x.screen.name)])];
+  }
+
+  _wrapDismissed(g) {
+    return (this._data?.dismissed || []).includes(`hybrid:${g.entity_id}`);
+  }
+
+  // on the page of a native group
+  _wrapHtml(g) {
+    const uses = this._wrapFor(g);
+    if (!uses.length || this._wrapDismissed(g)) return "";
+    const more = uses.length - 3;
+    const who = listed(more > 1 ? [...uses.slice(0, 3), `${more} others`] : uses);
+    return alertBox(
+      "info",
+      "We recommend a hybrid group here",
+      `${who} ${uses.length === 1 ? "uses" : "use"} this group through Home Assistant. With a hybrid group, ${uses.length === 1 ? "it uses" : "they use"} an entity ID that stays the same if you replace the lights later, for example with Matter lights. The hybrid group still needs only one command. You see a preview first.`,
+      `<div class="alert-actions"><button class="btn outlined" ${this._open("add-to", `${g.entity_id}|${ONLY}`)}>Create hybrid group</button><button class="btn plain" data-action="dismiss-wrap" data-id="${esc(g.entity_id)}">Dismiss</button></div>`,
+    );
+  }
+
   // ---- a Home Assistant group as a Group Manager group, and back ----
 
   // The entity stays the same, so nothing that uses the group changes.
@@ -3183,7 +3212,7 @@ class GroupManagerPanel extends HTMLElement {
         <button class="btn outlined" data-action="edit" data-id="${esc(g.id)}">Edit group</button>`;
     else if (g.edit_url) actions = `<a class="btn plain" href="${esc(g.edit_url)}" data-action="navigate">Edit in ${esc(src.where || src.label)}</a>`;
     else if (src.where) actions = `<span class="muted">Edit this group in ${esc(src.where)}.</span>`;
-    if (this._canUse(g)) actions = `<button class="btn plain" ${this._open("use-group", g.id)}>Change where it is used</button>${actions}${this._isNative(g) && !this._wholeOf(g.entity_id) ? `<button class="btn outlined" ${this._open("add-to", `${g.entity_id}|${ONLY}`)}>Create hybrid group</button>` : ""}${g.editable ? "" : `<button class="btn outlined" ${this._openAdd({ target: this._homeOf(g.entity_id) })}>Add lights</button>`}`;
+    if (this._canUse(g)) actions = `<button class="btn plain" ${this._open("use-group", g.id)}>Change where it is used</button>${actions}${this._isNative(g) && !this._wholeOf(g.entity_id) && !this._wrapHtml(g) ? `<button class="btn outlined" ${this._open("add-to", `${g.entity_id}|${ONLY}`)}>Create hybrid group</button>` : ""}${g.editable ? "" : `<button class="btn outlined" ${this._openAdd({ target: this._homeOf(g.entity_id) })}>Add lights</button>`}`;
     const place = g.entity_id ? this._areaPlace(g.entity_id) : null;
     const controls = this._controlsOf(g.entity_id);
     const part = this._partOf(g);
@@ -3193,7 +3222,7 @@ class GroupManagerPanel extends HTMLElement {
       ${whole ? alertBox("info", `This is the native part of ${whole.name}`, whole.members.length > 1 ? `Use ${whole.name} to control all its lights. When something controls only ${g.name}, the other lights follow.` : `Use ${whole.name} in automations and on dashboards. Its entity ID stays the same if you replace the lights later.`, `<button class="btn plain" ${this._open("group", whole.id)}>Show ${esc(whole.name)}</button>`) : ""}
       <div class="two"><div>
       <div class="kind-box ${facts.kind}"><strong>${esc(facts.label)}</strong><div>${esc(facts.text)}</div></div>
-      ${gone.length && g.editable ? alertBox("warning", `${plural(gone.length, "member")} not found`, `${listed(gone)} ${gone.length === 1 ? "does" : "do"} not exist any more. If you added the device again, it has a new entity ID. Edit the group, and select the new light or switch.`, `<button class="btn plain" data-action="edit" data-id="${esc(g.id)}">Edit group</button>`) : ""}${this._linkHtml(g)}${this._typeHtml(g)}${this._useGroupBox(g)}${a ? alertBox("info", a.title, a.text, swap) : ""}
+      ${gone.length && g.editable ? alertBox("warning", `${plural(gone.length, "member")} not found`, `${listed(gone)} ${gone.length === 1 ? "does" : "do"} not exist any more. If you added the device again, it has a new entity ID. Edit the group, and select the new light or switch.`, `<button class="btn plain" data-action="edit" data-id="${esc(g.id)}">Edit group</button>`) : ""}${this._linkHtml(g)}${this._wrapHtml(g)}${this._typeHtml(g)}${this._useGroupBox(g)}${a ? alertBox("info", a.title, a.text, swap) : ""}
       ${(g.warnings || []).map((w) => alertBox("warning", "", WARNINGS[w] || w)).join("")}
       ${this._membersHtml(g)}</div>
       <div class="stack">${g.entity_id ? this._controlsHtml(g.entity_id, "group", { ...controls, direct: this._controlsOfGroup(g) }) + this._alsoOnHtml(g.entity_id, [part, ...controls.through.map((t) => t.group)].filter(Boolean)) : ""}</div></div>
@@ -3925,6 +3954,9 @@ class GroupManagerPanel extends HTMLElement {
       }
       case "dismiss-own":
         if (group) await this._dismiss({ id: `own:${group.entity_id}` }, true);
+        break;
+      case "dismiss-wrap":
+        await this._dismiss({ id: `hybrid:${id}` }, true);
         break;
       case "run-own":
         await this._runOwn(group);

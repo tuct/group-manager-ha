@@ -31,6 +31,8 @@ Group Manager also finds automations that make lights follow a group. For exampl
 
 You can create a hybrid group that has only a native group in it. Your automations and dashboards then use the entity ID of the hybrid group. This ID does not change when you replace the lights, for example Zigbee lights with Matter lights.
 
+Group Manager recommends this for each native group that Home Assistant uses. Examples are a native group in an automation, on a dashboard, on a touch screen, or with a Matter remote. The card of the group has the mark **Hybrid group recommended**. To remove the mark, select **Dismiss** on the page of the group. Remotes in the same Zigbee network do not count, because they control the native group directly.
+
 1. Open the page of the native group.
 2. Select **Create hybrid group**.
 3. Optional: change the name. The entity ID comes from the name.
