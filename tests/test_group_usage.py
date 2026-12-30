@@ -114,6 +114,43 @@ def test_nested_cards() -> None:
     assert use_on_cards({"strategy": {}}, GROUP, MEMBERS, []).cards == []
 
 
+PLUG = {"type": "tile", "entity": "light.plug"}
+LIST = {"type": "entities", "entities": ["light.a", "light.plug", "sensor.x"]}
+
+
+@pytest.mark.parametrize(
+    ("cards", "selected", "expected"),
+    [
+        pytest.param([TILE_A, PLUG], ["0"], [TILE, PLUG], id="the added light keeps its card"),
+        pytest.param([TILE_A, PLUG], ["0", "1+"], [TILE], id="one card for both"),
+        pytest.param([PLUG], ["0+"], [TILE], id="only the added light"),
+        pytest.param(
+            [LIST],
+            ["0"],
+            [{**LIST, "entities": [GROUP, "light.plug", "sensor.x"]}],
+            id="its row stays in a list",
+        ),
+        pytest.param(
+            [LIST], ["0", "0+"], [{**LIST, "entities": [GROUP, "sensor.x"]}], id="one row for both"
+        ),
+        pytest.param(
+            [LIST],
+            ["0+"],
+            [{**LIST, "entities": ["light.a", GROUP, "sensor.x"]}],
+            id="only its row",
+        ),
+    ],
+)
+def test_cards_of_added_lights(cards: list[Any], selected: list[str], expected: list[Any]) -> None:
+    """A light that the group gets has choices of its own, also on a card with a member."""
+    paths = [f"views/0/cards/{i}" for i in selected]
+    result = use_on_cards(board(*cards), GROUP, ["light.a"], paths, ["light.plug"])
+    assert result.config == board(*expected)
+    assert {c.id for c in result.cards if c.added} == {
+        f"views/0/cards/{i}+" for i, c in enumerate(cards) if "light.plug" in str(c)
+    }
+
+
 class Dashboard:
     """A dashboard that the panel can save."""
 
@@ -427,3 +464,39 @@ async def test_group_around_a_member(hass: HomeAssistant, house: Any) -> None:
     assert (back["key"], back["ready"]) == ("odd", True)
     error = (await house.send("start", group="", part="light.a", selected=[]))["error"]
     assert error["code"] == "not_found"
+
+
+async def test_cards_of_the_lights_that_a_group_gets(hass: HomeAssistant, house: Any) -> None:
+    """Only their cards and tiles, not selected; with a part, together with its uses."""
+    add_entity(hass, "demo", "light.plug")
+    index = hass.config_entries.async_entries("group_manager")[0].runtime_data
+    screen = Screen("tessera:text.t", "tessera", "Hall", "/t", entity_id="text.t")
+    screen.layout = layout([tile("light.plug"), tile("light.b", 1)])
+    index.group_usage._screens = lambda: [screen]
+    house.dashboard.content = board(TILE_A, PLUG)
+
+    result = (await house.send("preview", add=["light.plug"]))["result"]
+    assert [(i["name"], i["left"], i["change"]) for i in result["items"]] == [
+        ("Home", [], False),
+        ("Hall", [], False),
+    ]
+    choices = [c for i in result["items"] for c in i["choices"]]
+    assert [(c["lights"], c["extra"], c["added"], c["selected"]) for c in choices] == [
+        (["light.plug"], ["light.a", "light.b"], True, False)
+    ] * 2
+    selected = [choices[0]["id"]]
+    result = (await house.send("start", add=["light.plug"], selected=selected))["result"]
+    [item] = [i for i in result["items"] if i["change"]]
+    assert item["after"] == board(TILE_A, TILE)
+    house.save(item)
+    [back] = (await house.send("preview"))["result"]["back"]
+    assert (back["ready"], back["after"]) == (True, board(TILE_A, PLUG))
+
+    house.dashboard.content = board(TILE_A, PLUG)
+    new = {"group": "", "part": "light.a", "name": "All", "add": ["light.plug"]}
+    items = (await house.send("preview", **new))["result"]["items"]
+    [home] = [i for i in items if i["name"] == "Home"]
+    assert [(c["added"], c["selected"]) for c in home["choices"]] == [(False, True), (True, False)]
+    assert home["after"] == board({"type": "tile", "entity": "light.group_all"}, PLUG)
+    [hall] = [i for i in items if i["name"] == "Hall"]
+    assert [(c["added"], c["selected"]) for c in hall["choices"]] == [(True, False)]

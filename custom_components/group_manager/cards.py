@@ -2,6 +2,9 @@
 
 It changes a copy and saves nothing. The user selects the cards. If a view then
 has two cards of one type for the group, only the first one stays.
+
+A group can get more lights (more): their cards are choices of their own, also if
+a card shows both. These choices have the mark ADDED at the end of the id.
 """
 
 from __future__ import annotations
@@ -16,6 +19,7 @@ from .replace import Entities, replace
 _LISTS = ("cards", "badges", "sections")
 # what decides if a card shows; it continues to ask the separate light
 _RULES = frozenset({"conditions", "state_filter", "visibility"})
+ADDED = "+"
 
 
 @dataclass(slots=True)
@@ -29,6 +33,7 @@ class Card:
     members: list[str]
     selected: bool = False
     removed: bool = False  # selected, and the view already has such a card for the group
+    added: bool = False  # for the lights that the group gets
 
 
 @dataclass(slots=True)
@@ -41,7 +46,11 @@ class Cards:
 
 
 def use_on_cards(
-    config: dict[str, Any], group: str, members: Collection[str], selected: Collection[str]
+    config: dict[str, Any],
+    group: str,
+    members: Collection[str],
+    selected: Collection[str],
+    more: Collection[str] = (),
 ) -> Cards:
     """The dashboard with the group. The one given does not change."""
     result = Cards(config)
@@ -54,7 +63,8 @@ def use_on_cards(
             new.append(view)
             continue
         name = str(view.get("title") or "").strip() or f"View {index + 1}"
-        new.append(_View(group, members, selected, name, result).inside(view, f"views/{index}"))
+        changed = _View(group, (members, more), selected, name, result)
+        new.append(changed.inside(view, f"views/{index}"))
     result.config = {**config, "views": new}
     return result
 
@@ -63,13 +73,18 @@ class _View:
     def __init__(
         self,
         group: str,
-        members: Collection[str],
+        lights: tuple[Collection[str], Collection[str]],
         selected: Collection[str],
         name: str,
         result: Cards,
     ) -> None:
         self.group = group
-        self.entities = Entities(dict.fromkeys(members, group))
+        members, more = lights
+        self.parts = [
+            (mark, Entities(dict.fromkeys(ids, group)))
+            for mark, ids in (("", members), (ADDED, more))
+            if ids
+        ]
         self.selected = selected
         self.name = name
         self.result = result
@@ -116,32 +131,35 @@ class _View:
         else:
             return card
         rest = self.inside(inner, path) if inner else {}
-        replaced = replace(own, self.entities)
-        if not replaced.changed:
-            self.result.left |= bool(replaced.notes)
-            return {**card, **rest} if isinstance(card, dict) else card
-        found = Card(
-            path,
-            str(own.get("type", "")) or ("badge" if place == "badges" else ""),
-            str(own.get("title") or own.get("name") or ""),
-            self.name,
-            sorted(m for m in self.entities.ids if _names(own, m, self.group)),
-            path in self.selected,
-        )
-        self.result.cards.append(found)
-        if not found.selected:
-            return {**card, **rest} if isinstance(card, dict) else card
-        if own.get("entity") in self.entities.ids and place is not None and not inner:
-            if found.type in self.shown:
-                found.removed = True
-                return None
-            self.shown.add(found.type)
+        new = own
+        for mark, entities in self.parts:
+            replaced = replace(new, entities)
+            if not replaced.changed:
+                self.result.left |= bool(replaced.notes) and not mark
+                continue
+            found = Card(
+                path + mark,
+                str(own.get("type", "")) or ("badge" if place == "badges" else ""),
+                str(own.get("title") or own.get("name") or ""),
+                self.name,
+                sorted(m for m in entities.ids if _names(new, m, self.group)),
+                path + mark in self.selected,
+                added=bool(mark),
+            )
+            self.result.cards.append(found)
+            if not found.selected:
+                continue
+            if new.get("entity") in entities.ids and place is not None and not inner:
+                if found.type in self.shown:
+                    found.removed = True
+                    return None
+                self.shown.add(found.type)
+            new = {k: replaced.config.get(k, v) for k, v in new.items()}
+            if isinstance(new.get("entities"), list):
+                new["entities"] = self._once(new["entities"])
         if isinstance(card, str):
-            return self.group
-        new = {k: replaced.config.get(k, v) for k, v in card.items()}
-        if isinstance(new.get("entities"), list):
-            new["entities"] = self._once(new["entities"])
-        return {**new, **rest}
+            return new["entity"]
+        return {**{k: new.get(k, v) for k, v in card.items()}, **rest}
 
     def _once(self, rows: list[Any]) -> list[Any]:
         """The rows of a card, with only one for the group."""

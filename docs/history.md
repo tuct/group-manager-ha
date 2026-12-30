@@ -32,6 +32,7 @@ The first version.
 - One suggestion in place of two when only some of the lights have a brightness.
 - After you create a group, a preview shows each place that uses its lights: automations, scripts, dashboard cards and IKEA BILRESA remotes. You select where the group is used, and you can change each place back later.
 - **Add lights** to a group, also to a native Zigbee group: Group Manager makes a hybrid group around it, uses it in place of the native group, and shows a preview first. **Undo** puts everything back.
+- The preview of **Add lights** also shows the cards and tiles of the added lights. You select the ones that show the group instead.
 - **Keep the lights together**: when a remote controls a part of a hybrid group directly, the other lights follow with the same state, brightness and color.
 - Group Manager finds automations that make lights follow a group, and suggests to add these lights to the group. It can turn off the automations that the group replaces.
 - The form of a light group also shows switches. They stay switches in the group.

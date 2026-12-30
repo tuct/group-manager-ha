@@ -131,6 +131,8 @@ def controls(
     actions: Any, members: Collection[str], resolver: Resolver, *, templates_only: bool = False
 ) -> bool:
     """An action names one of these entities, in any way; conditions and messages do not count."""
+    if not members:
+        return False
     ids = "|".join(re.escape(m) for m in sorted(members, key=len, reverse=True))
     members = frozenset(members)
     in_text = re.compile(rf"(?:(?<=\bstates\.)|(?<![\w.]))(?:{ids})(?!\w)")

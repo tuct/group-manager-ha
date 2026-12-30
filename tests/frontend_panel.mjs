@@ -1776,6 +1776,13 @@ test("areas with connections between them are near each other; the ones without 
   assert.deepEqual(nearOrder([], []), []);
 });
 
+test("only connected: a type with nothing in it has no empty block", () => {
+  const p = panel([], { "light.a": ON });
+  p._sel = "light.a";
+  p._viewed = "only";
+  assert.doesNotMatch(p._colsHtml(p._map()), /No groups\.|No remote or automation found\./);
+});
+
 test("a selection does not move the areas", () => {
   const p = areas();
   Object.assign(p._hass.areas, { attic: { name: "Attic" }, hall: { name: "Hall" } });
@@ -1800,8 +1807,10 @@ const PART_USE = use("cook", { choices: [pick("automation:cook#all", { lights: [
 const LEFT_USE = { ...use("Dimmer"), kind: "remote", key: "d", choices: [], left: ["device"], change: false };
 const SHOW = item("automation", "evening", { change: true, before: { id: "evening", a: 1 }, after: { id: "evening", a: 2 } });
 // answers of the backend for the whole way; fail: the type of a command that fails once
-function adding({ groups = [COUNTER], links = {}, fail = "", api = {} } = {}) {
-  const uses = ({ selected }) => ({ items: [{ ...PART_USE, change: !selected || selected.length > 0 }, LEFT_USE], back: [], names: {} });
+function adding({ groups = [COUNTER], links = {}, fail = "", api = {}, cards = () => [] } = {}) {
+  // without a part: only the cards of the added lights
+  const uses = ({ selected, part, add }) =>
+    add && !part ? { items: cards(selected), back: [], names: {} } : { items: [{ ...PART_USE, change: !selected || selected.length > 0 }, LEFT_USE, ...cards(selected)], back: [], names: {} };
   const back = { ...SHOW, before: SHOW.after, after: SHOW.before };
   const x = changing(
     {
@@ -2083,6 +2092,67 @@ test("undo stops where a place still uses the group", async () => {
   assert.equal(types(sent).includes("helper/delete"), false);
 });
 
+// a dashboard with two cards of the light that is added
+const HOME_CARDS = { views: [{ cards: ["light.desk", "light.desk"] }] };
+const CARD_USES = (selected = []) => {
+  const choices = ["a+", "b+"].map((x) => ({ id: `dashboard:home#${x}`, selected: selected.includes(`dashboard:home#${x}`), card: "tile", title: "", view: "Home", removed: false, added: true, lights: ["Desk lamp"], extra: ["Counter"] }));
+  const change = choices.some((x) => x.selected);
+  return [{ kind: "dashboard", key: "home", name: "My board", url: "/home", choices, left: [], change, before: change ? HOME_CARDS : null, after: change ? { views: [] } : null }];
+};
+
+test("cards of the added lights: the user selects them, for a new group and for one that is there", async () => {
+  const pair = helper("Pair", ["light.a", "light.b"]);
+  for (const [id, options] of [["light.counter|light.desk", {}], ["light.pair|light.desk", { groups: [COUNTER, pair] }]]) {
+    const { p, sent, toasts } = await added(id, { ...options, cards: CARD_USES });
+    const calls = [];
+    p._hass.connection.sendMessagePromise = ((real) => async (m) => {
+      if (m.type === "lovelace/config") return structuredClone(HOME_CARDS);
+      if (m.type === "lovelace/config/save") return calls.push(m.config);
+      return real(m);
+    })(p._hass.connection.sendMessagePromise);
+    assert.deepEqual(sent.find((m) => m.type.endsWith("use_group/preview")).add, ["light.desk"]);
+    const html = p._pageHtml();
+    assert.match(html, /Cards of the added lights<[\s\S]*Select all<[\s\S]*stay as they are[\s\S]*My board[\s\S]*Home › Tile card: Desk lamp/);
+    assert.doesNotMatch(html, /data-id="dashboard:home#a\+" checked/);
+    const act = (dataset, checked) => p._onClick({ target: { closest: () => ({ dataset, checked }) }, preventDefault() {} });
+    await act({ action: "add-cards" });
+    assert.match(p._pageHtml(), /Clear all<[\s\S]*data-id="dashboard:home#a\+" checked[\s\S]*data-id="dashboard:home#b\+" checked[\s\S]*Show changes/);
+    await p._runAdd(p._change);
+    assert.equal(p._change.error, "");
+    const start = sent.find((m) => m.type?.endsWith("use_group/start"));
+    assert.deepEqual([start.add, start.part], [["light.desk"], options.groups ? undefined : "light.counter"]);
+    assert.ok(start.selected.includes("dashboard:home#b+"));
+    assert.deepEqual(calls, [{ views: [] }]);
+    assert.match(p._pageHtml(), /Places that change<[\s\S]*My board[\s\S]*Changed</);
+    assert.equal(toasts.length, 1);
+    assert.match(JSON.stringify(p._backLines(p._change)), /the separate lights again/);
+  }
+});
+
+test("after the lights are added, Back does not open the same preview again", async () => {
+  const pair = helper("Pair", ["light.a", "light.b"]);
+  const { p } = await added("light.pair|light.desk", { groups: [COUNTER, pair] });
+  const { index } = p._entry;
+  await p._runAdd(p._change);
+  p._visit("group", COUNTER.id);
+  assert.deepEqual(p._page, { kind: "group", id: COUNTER.id });
+  assert.equal(p._entry.index, index); // in place of the preview
+  // not done yet: the preview stays in the history
+  const x = await added("light.pair|light.desk", { groups: [COUNTER, pair] });
+  const before = x.p._entry.index;
+  x.p._visit("group", COUNTER.id);
+  assert.equal(x.p._entry.index, before + 1);
+  // it was opened from the page of the group: go back there
+  x.p._visit("add-to", "light.pair|light.desk");
+  x.p._pageHtml();
+  await settled();
+  await x.p._runAdd(x.p._change);
+  let back = 0;
+  x.p._back = () => back++;
+  x.p._visit("group", COUNTER.id);
+  assert.equal(back, 1);
+});
+
 test("something changed since the preview: nothing is done", async () => {
   const { p, sent } = await added(WHOLE);
   p._change.use = { ...p._change.use, items: [] };
@@ -2238,8 +2308,8 @@ test("a switch for a Home Assistant group: the group changes its type first, and
   sent.length = 0;
   await p._runAdd(p._change);
   assert.equal(p._change.error, "");
-  assert.deepEqual(types(sent), ["helper/change", "helper/update"]);
-  assert.deepEqual([sent[1].entry_id, sent[1].entities, p._change.made], ["n1", ["light.a", "light.b", "switch.q1"], "own:n1"]);
+  assert.deepEqual(types(sent), ["use_group/preview", "helper/change", "helper/update"]);
+  assert.deepEqual([sent[2].entry_id, sent[2].entities, p._change.made], ["n1", ["light.a", "light.b", "switch.q1"], "own:n1"]);
   sent.length = 0;
   await p._undoAdd(p._change);
   assert.deepEqual(types(sent), ["helper/update", "helper/change"]);
@@ -2249,7 +2319,7 @@ test("a switch for a Home Assistant group: the group changes its type first, and
   const x = await added("light.pair|switch.q1", { groups: [own] });
   assert.doesNotMatch(x.p._pageHtml(), /will change to a Group Manager group/);
   await x.p._runAdd(x.p._change);
-  assert.deepEqual(types(x.sent), ["helper/update"]);
+  assert.deepEqual(types(x.sent), ["use_group/preview", "use_group/preview", "helper/update"]);
 });
 
 // the form of a group with a member that is gone, and a switch selected in its place

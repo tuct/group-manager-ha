@@ -1456,7 +1456,7 @@ class GroupManagerPanel extends HTMLElement {
     const only = this._fewer();
     const more = cols.map(({ col, title, empty, none }) => {
       const hides = col === "control" && this._hiddenLeft.length;
-      const text = hides || blocks.some(([, b]) => b[col].length || (col === "group" && b.ideas.length)) ? "" : only && !this._search.trim() ? none : this._search.trim() ? "No results found. Try changing the search." : empty;
+      const text = hides || blocks.some(([, b]) => b[col].length || (col === "group" && b.ideas.length)) ? "" : only && !this._search.trim() ? (focused ? none : "") : this._search.trim() ? "No results found. Try changing the search." : empty;
       const extra = only ? "" : col === "control" ? this._offHtml(map) + this._oldHtml(map) + this._zhaHtml() : col === "group" ? this._dismissedHtml() : this._notLightsHtml();
       return `<div>${text ? `<h3 class="section">${title}</h3><p class="muted none">${text}</p>` : ""}${extra}</div>`;
     });
@@ -2430,7 +2430,7 @@ class GroupManagerPanel extends HTMLElement {
       if (!list.length) return "";
       const ids = list.flatMap((i) => i.choices.map((x) => x.id));
       const all = ids.every((x) => c.selected.has(x));
-      return `<div><div class="h-row"><h3>${title}</h3>${done ? "" : `<button class="btn plain" data-action="pick-all" data-id="${kinds.join(" ")}" aria-label="${all ? "Clear" : "Select"} all: ${title}">${all ? "Clear all" : "Select all"}</button>`}</div>${list.map(row).join("")}</div>`;
+      return `<div><div class="h-row"><h3>${title}</h3>${done ? "" : `<button class="btn plain" data-action="pick-all" data-id="${kinds.join(" ")}" aria-label="${all ? "Clear" : "Select"} all: ${title}">${all ? "Clear all" : "Select all"}</button>`}</div>${!done && list.some((i) => i.choices.some((x) => x.view)) ? `<p class="muted">They stay as they are. Select a ${kinds.includes("dashboard") ? "card" : "tile"} to show ${esc(g.name)} there instead.</p>` : ""}${list.map(row).join("")}</div>`;
     };
     const sections = section("Automations and scripts", ["automation", "script"]) + section("Dashboards", ["dashboard"]) + section("Remotes", ["bilresa"]) + section("Screens", ["tessera"]);
     let head = "";
@@ -2787,7 +2787,8 @@ class GroupManagerPanel extends HTMLElement {
   // What the steps change, from the backend. It changes nothing.
   async _previewAdd(c) {
     const selected = c.selected ? { selected: [...c.selected] } : {};
-    return { use: c.group ? null : await this._useSend("preview", { group: "", part: c.target, name: c.name, domain: c.domain, skip: c.replaces, ...selected }) };
+    const where = c.group ? { group: c.group.id } : { group: "", part: c.target, name: c.name, domain: c.domain, skip: c.replaces };
+    return { use: await this._useSend("preview", { ...where, ...selected, ...(c.ids.length ? { add: c.ids } : {}) }) };
   }
 
   async _refreshAdd() {
@@ -2874,7 +2875,7 @@ class GroupManagerPanel extends HTMLElement {
         });
       if (c.use && c.selected.size)
         await step("use", async () => {
-          const { items } = await this._useSend("start", { group: c.made, part: c.target, selected: [...c.selected], skip: c.replaces });
+          const { items } = await this._useSend("start", { group: c.made, selected: [...c.selected], ...(c.group ? {} : { part: c.target, skip: c.replaces }), ...(c.ids.length ? { add: c.ids } : {}) });
           await this._saveAdd(c, "use", items, { kind: "use-group", id: c.made, undone: false });
         });
       // only now: until the group works, the automations do
@@ -2954,14 +2955,17 @@ class GroupManagerPanel extends HTMLElement {
     const linked = c.linked || c.keep;
     const live = c.phase === "review";
     const added = c.ids.map((x) => this._name(x));
-    const g = c.group || { domain: c.domain, name: c.name, members: [c.target, ...c.ids].map((entity_id) => ({ entity_id })) };
+    const g = { domain: c.group?.domain || c.domain, name: c.name, members: [...new Set([...(c.group ? c.members || c.group.members.map((m) => m.entity_id) : [c.target]), ...c.ids])].map((entity_id) => ({ entity_id })) };
     const states = { saving: "Saving…", saved: c.undone ? "Undone" : "Changed", failed: c.undone ? "Not undone" : "Not changed" };
-    const rows = (part, items) =>
+    // mine: the choices that belong here; without it, what changed
+    const rows = (part, items, mine) =>
       items
         .map((i) => {
-          const p = c.progress[`${part}:${i.kind}:${i.key}`];
-          const choices = part === "use" && live ? i.choices.map((x) => this._addChoice(c, x, i, g)).join("") : "";
-          return `<div class="place">${this._itemRow(i, [i.notes?.includes("template") && "Check this: it has a template.", p?.text].filter(Boolean), p ? `<span class="m-state${p.state === "failed" ? " bad" : ""}">${states[p.state]}</span>` : "")}${choices}${this._diffHtml(i, c[part]?.names, part)}</div>`;
+          const p = c.progress[`use:${i.kind}:${i.key}`];
+          const own = mine ? i.choices.filter(mine) : [];
+          const choices = own.map((x) => this._addChoice(c, x, i, g)).join("");
+          const diff = !mine || own.some((x) => c.selected.has(x.id)) ? this._diffHtml(i, c.use?.names, part) : "";
+          return `<div class="place">${this._itemRow(i, [i.notes?.includes("template") && "Check this: it has a template.", p?.text].filter(Boolean), p ? `<span class="m-state${p.state === "failed" ? " bad" : ""}">${states[p.state]}</span>` : "")}${choices}${diff}</div>`;
         })
         .join("");
     const part = (title, text, body) => (body ? `<div><h3>${title}</h3>${text ? `<p class="muted">${esc(text)}</p>` : ""}${body}</div>` : "");
@@ -2976,6 +2980,10 @@ class GroupManagerPanel extends HTMLElement {
 
     // where things are used
     const useItems = c.useItems || (c.use?.items || []).filter((i) => (live ? i.choices.length : i.change));
+    const theirs = (x) => !x.added;
+    const cards = live ? useItems.filter((i) => i.choices.some((x) => x.added)) : [];
+    const cardIds = cards.flatMap((i) => i.choices).filter((x) => x.added).map((x) => x.id);
+    const allCards = cardIds.every((x) => c.selected.has(x));
     const useLeft = (c.use?.items || []).filter((i) => i.left.length);
     const remotes = c.only ? useLeft.filter((i) => i.left.includes("device")) : [];
     const also = c.group ? this._groupControls(c.group.entity_id) : [];
@@ -3030,7 +3038,8 @@ class GroupManagerPanel extends HTMLElement {
       ${part("Automations that are not necessary any more", "", offs)}
       ${c.missing.length && live ? "<div>" + alertBox("info", "", `${listed(c.missing)} ${c.missing.length === 1 ? "does" : "do"} not exist any more, but these automations still name ${c.missing.length === 1 ? "it" : "them"}.`) + "</div>" : ""}</div>
       <div class="stack">
-      ${part("Will use the new group", `They control or show only ${target} now.`, rows("use", useItems))}
+      ${live ? part("Will use the new group", `They control or show only ${target} now.`, rows("use", useItems.filter((i) => i.choices.some(theirs)), theirs)) : part("Places that change", "", rows("use", useItems))}
+      ${cards.length ? `<div><div class="h-row"><h3>Cards of the added lights</h3><button class="btn plain" data-action="add-cards" aria-label="${allCards ? "Clear" : "Select"} all: Cards of the added lights">${allCards ? "Clear all" : "Select all"}</button></div><p class="muted">They show the added lights separately, and stay as they are. Select a card to show ${esc(c.name)} there instead.</p>${rows("cards", cards, (x) => x.added)}</div>` : ""}
       ${part("Also controls the new members", `They use ${c.name} already.`, [...also, ...boards].length ? `<p>${esc(listed([...new Set([...also, ...boards])]))}</p>` : "")}
       ${linked || !remotes.length ? "" : part("Works without a change", `They control ${target}, which has the same lights. If you replace the lights later, set up these remotes again.`, remotes.map((i) => this._itemRow(i, [])).join(""))}
       ${linked ? part("Works without a change", `They control only ${target}. The other lights follow.`, useLeft.map((i) => this._itemRow(i, [])).join("")) : part("Change these yourself", c.only ? `They continue to use ${target}, and work as before. Change them before you replace the lights.` : `They continue to use only ${target}.`, useLeft.filter((i) => !remotes.includes(i)).map((i) => this._itemRow(i, Object.keys(APART).filter((n) => i.left.includes(n)).map((n) => APART[n]))).join(""))}
@@ -3750,7 +3759,7 @@ class GroupManagerPanel extends HTMLElement {
       const state = g && this._stateOf(g);
       return [
         c.steps.off && this._line("robot", `Turn on ${plural(c.off.size, "automation")}`, listed([...c.off].map((x) => this._name(x))), "<p>They do again what the group does now.</p>"),
-        ...use(saved, this._name(c.target), c.use?.names),
+        ...use(saved, saved.some((i) => i.choices.some((x) => x.selected && x.added)) ? "the separate lights" : this._name(c.target), c.use?.names),
         c.steps.keep && g && this._line("link", "Stop keeping the lights together", c.name, "<p>The lights do not follow each other any more.</p>"),
         c.steps.group && (g ? this._groupLine({ ...state, entities: [...c.members, ...c.ids] }, { ...state, entities: c.members }, g.domain) : this._line("trash", `Delete ${c.name}`, "The group that this change created", "<p>Its members are not deleted.</p>")),
         c.steps.own && this._typeLine(c.name, "helper"),
@@ -4034,6 +4043,14 @@ class GroupManagerPanel extends HTMLElement {
         this._change.selected[target.checked ? "add" : "delete"](id);
         await this._refreshAdd();
         break;
+      case "add-cards": {
+        const { selected, use } = this._change;
+        const ids = use.items.flatMap((i) => i.choices).filter((x) => x.added).map((x) => x.id);
+        const all = ids.every((x) => selected.has(x));
+        for (const x of ids) selected[all ? "delete" : "add"](x);
+        await this._refreshAdd();
+        break;
+      }
       case "add-keep":
         this._change.keep = target.checked;
         this._change.off = new Set(target.checked ? this._change.replaces : []);
@@ -4203,6 +4220,7 @@ class GroupManagerPanel extends HTMLElement {
   }
 
   // One step: change() changes what shows. steps: how many entries Back in the toolbar goes back.
+  // prev: the page there.
   _go(change, replace = false) {
     const from = this._entry;
     this._keepTop();
@@ -4210,12 +4228,12 @@ class GroupManagerPanel extends HTMLElement {
     const view = this._view();
     if (JSON.stringify(view) === JSON.stringify(Object.fromEntries(Object.keys(view).map((k) => [k, from[k]])))) return;
     if (replace) {
-      this._entry = { ...view, steps: from.steps, index: from.index };
+      this._entry = { ...view, steps: from.steps, index: from.index, prev: from.prev };
       history.replaceState({ ...history.state, [HISTORY]: this._entry }, "");
       return;
     }
     const inside = this._place(view) === this._place(from);
-    this._entry = { ...view, steps: !inside ? 1 : from.steps && from.steps + 1, index: from.index + 1 };
+    this._entry = { ...view, steps: !inside ? 1 : from.steps && from.steps + 1, index: from.index + 1, prev: inside ? from.prev : this._place(from) };
     history.pushState({ [HISTORY]: this._entry }, "");
   }
 
@@ -4287,13 +4305,17 @@ class GroupManagerPanel extends HTMLElement {
 
   // open the page of an item; Back returns to the page before it
   _visit(kind, id) {
-    if (this._change?.phase !== "saving") this._change = null; // look again
+    const c = this._change;
+    // lights that are added: Back does not open the same preview again
+    const done = c?.kind === "add-to" && this._page?.kind === "add-to" && this._page.id === c.id && c.phase === "done" && !c.undone && !c.error;
+    if (done && this._entry.steps && this._entry.prev === this._place({ page: { kind, id } })) return this._back();
+    if (c?.phase !== "saving") this._change = null; // look again
     if (kind === "areas") this._areas = this._newAreas();
     this._go(() => {
       this._page = { kind, id };
       this._draft = null;
       this._moved(0);
-    });
+    }, done);
   }
 
   // out of the form, the page, or on a phone the selection

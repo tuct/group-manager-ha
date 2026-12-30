@@ -17,11 +17,14 @@ The hybrid group is a normal light in Home Assistant. You can use it on dashboar
 5. Read the preview. It shows each automation, dashboard and remote that changes.
 6. Optional: change the name of the new group.
 7. Optional: clear the uses that must stay as they are.
-8. Select **Create group** or **Add to …**.
+8. Optional: below **Cards of the added lights**, select the cards and tiles that must show the group.
+9. Select **Create group** or **Add to …**.
 
 You can also start with a light or a switch. Select it on the start page, and use the button **Add to group** in the bar. This button is also on the page of the light. Then select the group, and continue with step 5.
 
 A switch stays a switch in the group.
+
+The added lights can have their own cards on dashboards and tiles on Tessera screens. These stay as they are if you do not select them. If a view then has two cards of the same type for the group, only one stays.
 
 To go back, select **Undo**.
 

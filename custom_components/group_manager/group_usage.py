@@ -8,6 +8,9 @@ The steps are as in show_as.py: async_preview changes nothing, async_start
 remembers the places as they are, and the panel then saves them one by one
 through the editor of Home Assistant. Scenes, triggers and conditions stay: they
 are about one light.
+
+When a group gets more lights (add), the cards and tiles of these lights are
+choices too. They are not selected from the start: people often keep them.
 """
 
 from __future__ import annotations
@@ -127,6 +130,7 @@ class GroupUsage:
         domain: str | None = None,
         skip: Collection[str] = (),
         to: str | None = None,
+        add: Collection[str] = (),
     ) -> dict[str, Any]:
         """Each use of the members, with the group in the selected ones. It changes nothing.
 
@@ -136,9 +140,14 @@ class GroupUsage:
 
         to: the other way, before the user deletes the group: each use of the group, with this
         member in its place. Then "off" has the automations that did the work of the group before.
+
+        add: lights that the group gets, or got a moment ago: also their cards and tiles. Without
+        a part, only these.
         """
         group = (
-            self._group(group_id) if group_id or not part else self._new_group(part, name, domain)
+            self._group(group_id, add)
+            if group_id or not part
+            else self._new_group(part, name, domain, add)
         )
         off: list[str] = []
         if to:
@@ -151,9 +160,9 @@ class GroupUsage:
         places = await self._async_places()
         skipped = self._keys(skip)
         if part and selected is None:
-            items = self._items(group, places, (), part, skipped)
-            selected = {choice["id"] for i in items for choice in i.choices}
-        items = self._items(group, places, selected, part, skipped)
+            items = self._items(group, places, (), part, skipped, added=add)
+            selected = {c["id"] for i in items for c in i.choices if not c.get("added")}
+        items = self._items(group, places, selected, part, skipped, added=add)
         back = [] if to else self._back(group, places)
         return {
             "items": [asdict(i) for i in items],
@@ -172,13 +181,14 @@ class GroupUsage:
         part: str | None = None,
         skip: Collection[str] = (),
         to: str | None = None,
+        add: Collection[str] = (),
     ) -> dict[str, Any]:
         """Remember the places as they are. Returns what the panel must save."""
-        self._group(group_id)
-        result = await self.async_preview(group_id, selected, part=part, skip=skip, to=to)
+        self._group(group_id, add)
+        result = await self.async_preview(group_id, selected, part=part, skip=skip, to=to, add=add)
         self._forget()
         records = self._records.setdefault(group_id, {})
-        members = [m.entity_id for m in self._group(group_id).members]
+        members = [m.entity_id for m in self._group(group_id, add).members]
         for item in result["items"]:
             if not item["change"]:
                 continue
@@ -227,19 +237,31 @@ class GroupUsage:
     # ---- parts ----
 
     @callback
-    def _group(self, group_id: str) -> Group:
+    def _group(self, group_id: str, add: Collection[str] = ()) -> Group:
         group = next((g for g in self._groups() if g.id == group_id), None)
         if group is None or group.entity_id is None:
             raise HelperError(ERR_NOT_FOUND, "This group does not exist any more")
+        if add:
+            return self._with(group, add)
         if not group.members or WARNING_OTHER_MEMBERS in group.warnings:
             raise HelperError(ERR_INVALID, f"{group.name} cannot replace its members")
         return group
 
     @callback
-    def _new_group(self, part: str, name: str, domain: str | None = None) -> Group:
+    def _with(self, group: Group, add: Collection[str]) -> Group:
+        """The group with these lights too."""
+        new = dict.fromkeys(add)
+        for member in group.members:
+            new.pop(member.entity_id, None)
+        return replace(group, members=[*group.members, *(make_member(self.hass, e) for e in new)])
+
+    @callback
+    def _new_group(
+        self, part: str, name: str, domain: str | None = None, add: Collection[str] = ()
+    ) -> Group:
         """The group that the user is about to make around this light or group."""
         domain = domain or part.split(".", 1)[0]
-        return Group(
+        group = Group(
             id="",
             source=SOURCE_OWN,
             name=name,
@@ -248,6 +270,7 @@ class GroupUsage:
             entity_id=f"{domain}.{slugify(id_name(name)) if name.strip() else 'group'}",
             members=[make_member(self.hass, part)],
         )
+        return self._with(group, add)
 
     @callback
     def _keys(self, entity_ids: Collection[str]) -> set[str]:
@@ -306,18 +329,28 @@ class GroupUsage:
         selected: Collection[str] | None,
         part: str | None = None,
         skip: Collection[str] = (),
+        *,
+        added: Collection[str] = (),
     ) -> list[_Item]:
         everything = frozenset(m.entity_id for m in group.members)
-        members = everything if part is None else frozenset({part})
+        members = frozenset({part} if part is not None else () if added else everything)
         resolver = make_resolver(self.hass)
         around = _around(self.hass, members)
-        others = {"bilresa": self._remote, KIND_TESSERA: self._tiles}
+        views = {
+            "dashboard": self._dashboard,
+            "yaml": self._dashboard,
+            KIND_TESSERA: self._tiles,
+        }
         found: list[_Item] = []
         for place in places.values():
             if place.id in skip:
                 continue
             try:
-                if place.kind in ("automation", "script"):
+                if shown := views.get(place.kind):
+                    item = shown(place, group, members, selected, added=frozenset(added))
+                elif place.kind == "bilresa":
+                    item = self._remote(place, group, members, selected)
+                else:
                     item = self._actions(
                         place,
                         group,
@@ -326,14 +359,12 @@ class GroupUsage:
                         around=around,
                         selected=selected,
                     )
-                else:
-                    item = others.get(place.kind, self._dashboard)(place, group, members, selected)
             except Exception:
                 _LOGGER.exception("Could not read %s", place.id)
                 continue
             if part is not None:
                 extra = self._names(everything - members)
-                for choice in item.choices:
+                for choice in (c for c in item.choices if not c.get("added")):
                     choice["extra"] = extra
             if item.choices or item.left:
                 found.append(item)
@@ -433,15 +464,19 @@ class GroupUsage:
         group: Group,
         members: frozenset[str],
         selected: Collection[str] | None,
+        *,
+        added: frozenset[str],
     ) -> _Item:
         """A dashboard: one choice for each card."""
         item = _Item("dashboard", place.key, place.name, place.url)
         prefix = f"{place.id}#"
         paths = {s.removeprefix(prefix) for s in selected or () if s.startswith(prefix)}
-        result = use_on_cards(place.config, group.entity_id or "", members, paths)
+        result = use_on_cards(place.config, group.entity_id or "", members, paths, added - members)
         if place.kind == "yaml":
-            item.left = [LEFT_YAML] if result.cards or result.left else []
+            theirs = any(not card.added for card in result.cards)
+            item.left = [LEFT_YAML] if theirs or result.left else []
             return item
+        everything = {m.entity_id for m in group.members}
         item.choices = [
             {
                 "id": prefix + card.id,
@@ -450,8 +485,9 @@ class GroupUsage:
                 "title": card.title,
                 "view": card.view,
                 "removed": card.removed,
+                "added": card.added,
                 "lights": self._names(card.members),
-                "extra": self._names(members - set(card.members)),
+                "extra": self._names(everything - set(card.members)),
             }
             for card in result.cards
         ]
@@ -464,13 +500,16 @@ class GroupUsage:
         group: Group,
         members: frozenset[str],
         selected: Collection[str] | None,
+        *,
+        added: frozenset[str],
     ) -> _Item:
         """A Tessera screen: one choice for each tile."""
         item = _Item(place.kind, place.key, place.name, place.url)
         prefix = f"{place.id}#"
         tiles = {s.removeprefix(prefix) for s in selected or () if s.startswith(prefix)}
-        ids = dict.fromkeys(members, group.entity_id or "")
+        ids = dict.fromkeys(members | added, group.entity_id or "")
         result = replace_on_tiles(place.config, ids, tiles, merge=True)
+        everything = {m.entity_id for m in group.members}
         item.choices = [
             {
                 "id": prefix + tile.id,
@@ -478,12 +517,15 @@ class GroupUsage:
                 "title": tile.title,
                 "view": tile.page,
                 "removed": tile.removed,
+                "added": members.isdisjoint(tile.members),
                 "lights": self._names(tile.members),
-                "extra": self._names(members - set(tile.members)),
+                "extra": self._names(everything - set(tile.members)),
             }
             for tile in result.tiles
         ]
-        item.left = [LEFT_TESSERA] if result.left else []
+        # what Group Manager cannot change matters only for the members that move to the group
+        if result.left and replace_on_tiles(place.config, dict.fromkeys(members, "")).left:
+            item.left = [LEFT_TESSERA]
         return _changed(item, place.config, result.layout)
 
     def _remote(

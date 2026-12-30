@@ -42,6 +42,8 @@ _PART = {
     probatio.Optional("skip", default=list): [cv.entity_id],
     # the other way: this member in place of the group
     probatio.Optional("to"): cv.entity_id,
+    # lights that the group gets: also their cards and tiles
+    probatio.Optional("add", default=list): [cv.entity_id],
 }
 
 
@@ -400,6 +402,7 @@ async def _use_group(
                 domain=msg.get("domain"),
                 skip=msg["skip"],
                 to=msg.get("to"),
+                add=msg["add"],
             )
         elif step == "start":
             result = await usage.async_start(
@@ -408,6 +411,7 @@ async def _use_group(
                 part=msg.get("part"),
                 skip=msg["skip"],
                 to=msg.get("to"),
+                add=msg["add"],
             )
         else:
             await usage.async_remote(msg["group"], msg["subentry_id"], back=msg["back"])

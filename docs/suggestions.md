@@ -68,7 +68,7 @@ After you create a group, a preview opens if other places use its lights. To ope
 You can select these places:
 
 - Automations and scripts. Group Manager selects the ones that already control all lights of the group.
-- Cards on dashboards that are not in YAML. If a view then has two such cards for the group, only one stays.
+- Cards on dashboards that are not in YAML. If a view then has two such cards for the group, only one stays. Group Manager does not select cards from the start.
 - Bindings of the IKEA BILRESA integration.
 - Tiles on Tessera screens. If you select more than one tile on a page, the first one gets the group. The others go away, and their places stay empty.
 
