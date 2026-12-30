@@ -57,6 +57,7 @@ The structure is copied from `room-climate-ha`: a plain web component with no bu
 | `follow.py` | Automations that make lights follow another light, on and off (`follow_of` is pure). `async_followers` makes the suggestions with `follow`: the leader, the automations that the group replaces, and entities that do not exist. These automations give no other suggestion |
 | `networks.py` | The network of each Matter device (Thread, Wi-Fi, Ethernet), from the feature map of the Network Commissioning cluster (attribute `0/49/65532`). In the snapshot as `networks` |
 | `websocket.py` | `group_manager/groups` (a subscription: the full snapshot now and after each change); `group_manager/helper/create`, `update`, `delete` and `change` (a light group is a Group Manager group, a switch group is a helper; `change` goes from one type to the other); `group_manager/suggestion/dismiss`; `group_manager/use_group/preview`, `start` and `remote`; `group_manager/show_as/preview`, `start`, `finish` and `remote`; `group_manager/link/set`; `group_manager/zha/read_bindings`. `use_group` takes `part` (only the uses of one member, all selected) and, before the group exists, `name` with an empty `group`. `to` is the other way, for the page before a hybrid group is deleted: this member in place of the group, and in `off` the automations that did the work before (`follow.async_replaced`) |
+| (panel) `_preview`, `_ask`, `_line` | The preview of a change (owner's choice: every change, in a large dialog or a page, with an overview and details). `build` makes the preview from the data of now, and runs again when the user confirms: if the result is different, the new one shows and nothing happens. `_line` is one line of it, `_groupLine`, `_areaLines`, `_placesLine`, `_typeLine` and `_linkLine` make the usual ones. A page that is a preview has `_foot`: the overview adjacent to the button, and no second question. `_toast` with `back` shows what Undo does first. Give each new change a preview |
 | `config_flow.py` | One entry. The option is the Zigbee2MQTT base topic (default `zigbee2mqtt`) |
 | `panel.py` | Copied from room-climate-ha without the dashboard cards. URL `/group-manager`, static `/group_manager_static`, version and hash cache key, 60 s grace on reload |
 | `frontend/group-manager-panel.js` | The panel: the start page, one page for each item, the form, the dialogs. `_map` makes the items and the connections, `_path` finds what is connected to an item, `_areaBlocks` puts the items in their areas, `nearOrder` puts connected areas near each other (owner's choice), `linePaths` makes the lines from the positions of the cards. Each step is an entry in the browser history (`_go`, `_popped`), so the back button of the mouse works. Back in the toolbar goes back `steps` entries. A remote is unavailable when all entities of its device are (`_isUnavailable`). `_walk` counts commands through nested groups, `_talks` finds the Zigbee network of an entity from `hass.entities` and `hass.devices`, `_advise` makes the hints. `_areaPlace` finds where Home Assistant keeps an area (the device, or the entity if it has its own), `_suggestAreas` finds areas from the connections, and `_writeAreas` saves them with the registry commands of core. A group uses its device only for deCONZ, because the device of a ZHA group is the coordinator. Toasts go through the `hass-notification` event |
@@ -76,7 +77,7 @@ The structure is copied from `room-climate-ha`: a plain web component with no bu
 | What | Command | Result on 2026-12-30 |
 |---|---|---|
 | Backend | `pytest -q -p no:cacheprovider` | 326 passed, HA 2026.10.4 |
-| Panel | `node --test tests/frontend_panel.mjs` | 123 passed |
+| Panel | `node --test tests/frontend_panel.mjs` | 128 passed |
 | Lint | `ruff check .` and `ruff format --check .` | clean |
 
 **On Windows:** HA does not support Windows. Use a Python 3.14.8 venv from uv and a POSIX shim on `PYTHONPATH`. The memory note `ha-tests-on-windows` has the details. The session's copies (`gm-venv`, `gm-shim` in the scratchpad) can be gone; build them again:
@@ -139,7 +140,7 @@ In this order:
 
 ## Rules from the owner
 
-- Group Manager links to automations. It changes them only after a preview that the user confirms: to show a switch as a light, or back, and to put a group in place of its members (owner's decision on 2026-12-29). For a group, the user selects each place. Only the automations that already control all members are selected from the start.
+- Group Manager links to automations. Each change has a preview (owner's decision on 2026-12-30). It changes automations only after a preview that the user confirms: to show a switch as a light, or back, and to put a group in place of its members (owner's decision on 2026-12-29). For a group, the user selects each place. Only the automations that already control all members are selected from the start.
 - Follow https://contributors.home-assistant.io/design/ for all UI work.
 - Write READMEs and user docs in ASD-STE100 (Simplified Technical English).
 - Do not commit secrets, tokens or photo EXIF data.

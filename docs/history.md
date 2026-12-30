@@ -39,6 +39,8 @@ The first version.
 - A suggestion that fits a group offers **Add to …**.
 - The form uses a native group in place of its lights.
 - **Show changes** shows the lines before and after a change.
+- **A preview for every change**: an overview with one line for each type of change, and the details below each line. If something changes in the meantime, the new preview shows first.
+- **Undo** also for a saved group. It shows what goes back before it does this.
 - Remotes, automations and scripts show their area. **Set areas** suggests an area for each item that has none, from what is connected to it, and sets many areas together. You can change the area of one item on its page or on the start page.
 - A switch that is shown as a light has its own icon, and the connection of the switch.
 

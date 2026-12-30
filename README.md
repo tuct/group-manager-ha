@@ -129,6 +129,20 @@ On a phone, Group Manager shows only the connected items, and how each one is co
 
 The search field finds names, areas, kinds, sources and connections. Examples are "Kitchen", "native" and "Zigbee".
 
+### Check a change before it happens
+
+Group Manager shows a preview before each change in Home Assistant. Nothing changes until you confirm.
+
+1. Read the overview. It has one line for each type of change, for example a group, automations or areas.
+2. Select a line to see its details. Examples are the members that you add and remove, and the lines of an automation before and after.
+3. Select the button with the name of the action. To change nothing, select **Cancel**.
+
+If something changes while the preview is open, Group Manager shows the new preview first.
+
+After most changes, a message has the button **Undo**. **Undo** also shows what goes back. You cannot undo the deletion of a group. Thus the preview shows what stops working.
+
+These actions have no preview: the toggle of a light or a group, and lights that follow because of **Keep the lights together**.
+
 ### Create a group
 
 1. Select **Create group**.
@@ -137,6 +151,7 @@ The search field finds names, areas, kinds, sources and connections. Examples ar
 4. Select the members. Use the search field to find them. A light group can also contain switches, for example smart plugs.
 5. Optional: select **Hide the members** or **On only when all members are on**.
 6. Select **Create**.
+7. Read the preview, and select **Create group**.
 
 The form shows the number of commands while you select the members. A native group counts as one member.
 
@@ -174,7 +189,7 @@ To go back, select **Undo**, or select **Change to a Home Assistant group** on t
 
 To keep the Group helper, select **Dismiss**. You can continue to use Group helpers.
 
-If you add a switch to a light Group helper, Group Manager must change the group first. It tells you before it does this.
+If you add a switch to a light Group helper, Group Manager must change the group first. The preview tells you before this happens.
 
 ### Change or delete a group
 
@@ -188,7 +203,7 @@ If you delete a hybrid group with one native group in it, a preview opens first:
 
 1. Select the automations, dashboards and remotes that use the native group again.
 2. Optional: select the automations to turn on again. These are automations that are off, and that make the other lights follow the native group.
-3. Select **Delete group**, and confirm.
+3. Read the text adjacent to the buttons, and select **Delete group**.
 
 Group Manager changes the selected items first, and then deletes the group. If a change fails, the group stays.
 
@@ -197,7 +212,7 @@ Group Manager changes the selected items first, and then deletes the group. If a
 1. Find a group with the text **Can be faster**. You can also type "can be faster" in the search field.
 2. Select the group, then select **Open details**.
 3. Read the hint.
-4. If the hint shows a **Use …** button, select it. The native group replaces its members in your group.
+4. If the hint shows a **Use …** button, select it. A preview opens. After you confirm, the native group replaces its members in your group.
 5. If the hint tells you to create a native group, create it in deCONZ, ZHA or Zigbee2MQTT. Then add it to your group.
 
 To go back after step 4, select **Undo** in the message.
@@ -224,7 +239,7 @@ The hybrid group is a normal light in Home Assistant. You can use it on dashboar
 2. Select the lights or the group.
 3. Read the preview. It shows each automation, dashboard and remote that changes.
 4. Optional: change the name of the new group, and clear the uses that must stay as they are.
-5. Select **Create group** or **Add to …**, and confirm.
+5. Select **Create group** or **Add to …**.
 
 A switch stays a switch in the group.
 
@@ -268,8 +283,8 @@ Group Manager suggests a group in these two conditions:
 1. Find a card with the text **Suggested group**. It is below the groups of the area.
 2. Select **Open details** on a suggestion. The page shows the members and what controls them.
 3. Select **Create group**. The form contains the members, and a name if Group Manager finds one.
-4. Select **Create**.
-5. A preview opens. It shows each place that uses the lights. Select the places that use the group. Refer to [Select where a group is used](#select-where-a-group-is-used).
+4. Select **Create**, and confirm the preview.
+5. A second preview opens. It shows each place that uses the lights. Select the places that use the group. Refer to [Select where a group is used](#select-where-a-group-is-used).
 
 If a group with the same members exists, the suggestion shows that group. Select **Show preview** to use it.
 
@@ -305,16 +320,17 @@ Group Manager suggests an area for each item that has none. The suggestion comes
 To set the area of one item:
 
 1. Select the item, and select **Set area** or **Change area**.
-2. Select a suggested area. As an alternative, select an area from the list, and select **Save**.
+2. Select a suggested area, or select an area from the list. The dialog shows what moves.
+3. Select **Set area**.
 
-If the device has more lights or switches, they move together. To move only one, select **Only** and its name first. The page of an item without an area also has a button for each suggestion.
+If the device has more entities, the dialog has the buttons **Device** and **Entity**. **Device** is selected from the start, and moves the full device with all its entities. An entity with its own area stays there. **Entity** moves only this light or switch. The page of an item without an area also has a button for each suggestion.
 
 To set the areas of many items:
 
 1. Select **Set areas** on the start page.
 2. Check the suggestions. Clear suggestions are already selected.
 3. Change the area in a line if it is not correct. To use one area for all selected suggestions, select it adjacent to the button.
-4. Select **Set areas of … items**.
+4. Select **Set areas of … items**, and confirm the preview.
 5. For the other items, select them, select an area, and select **Set area**. To also move items that have an area, select **Show … items with an area** first.
 
 To go back, select **Undo** in the message.
@@ -330,7 +346,7 @@ After you create a group, a preview opens if its lights are used in other places
 1. Read the list. Nothing changes yet.
 2. Select each place that uses the group. What you do not select stays as it is.
 3. Select **Show changes** to see the lines before and after the change.
-4. Select **Use group**, and confirm.
+4. Select **Use group**.
 
 You can select these places:
 
@@ -362,7 +378,7 @@ Group Manager does this for you. It also uses the new light in the places that u
 4. If the switch is in a switch group, select if you want to convert the group. A light group with the same name then replaces it.
 5. Read the list **Change these yourself**. These places continue to use the hidden switch, which continues to work.
 6. Read the list **Will not control it any more**. These actions are for all switches in an area, a floor, a label or a device. They do not include the light.
-7. Select **Show as light**, and confirm.
+7. Select **Show as light**.
 
 Do not close the page before the change is complete. If you close it, select **Find uses of the switch** or **Show as switch** on the page of the light.
 
