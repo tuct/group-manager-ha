@@ -28,6 +28,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.storage import Store
 
 from .const import DOMAIN
+from .group_usage import SaveScreen
 from .helpers_flow import (
     ERR_FLOW,
     ERR_INVALID,
@@ -37,7 +38,7 @@ from .helpers_flow import (
     async_delete,
 )
 from .model import Control, Group, entity_name
-from .screens import Screen
+from .screens import KIND_TESSERA, Screen
 from .usages import (
     GROUP_DOMAIN,
     SWITCH_AS_X_DOMAIN,
@@ -58,9 +59,15 @@ DISMISSED_PREFIX = "show_as:"
 class ShowAs:
     """Changes switches to lights, and back."""
 
-    def __init__(self, hass: HomeAssistant, screens: Callable[[], Collection[Screen]]) -> None:
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        screens: Callable[[], Collection[Screen]],
+        save_screen: SaveScreen,
+    ) -> None:
         """screens: the Tessera screens that are known."""
         self.hass = hass
+        self._save_screen = save_screen
         self._screens = screens
         self._store: Store[dict[str, Any]] = Store(hass, _STORAGE_VERSION, f"{DOMAIN}.show_as")
         # by id: {lights: {switch: light}, groups: [...], items: {id: {before, after}}}
@@ -257,6 +264,19 @@ class ShowAs:
                 self.hass.config_entries.async_update_subentry(entry, subentry, data=data)
                 return
         raise HelperError(ERR_NOT_FOUND, "This binding does not exist any more")
+
+    async def async_tiles(self, key: str, screen: str, user_id: str, *, back: bool) -> None:
+        """Change the tiles of a Tessera screen, as this administrator."""
+        record = self._record(key)
+        ids = _back(_ids(record)) if back else _ids(record)
+        items = await self._async_usages(ids, _group_entries(record))
+        if back:
+            self._as_before(record, items)
+        for item in items:
+            if item.kind == KIND_TESSERA and item.key == screen and item.change:
+                await self._save_screen(user_id, screen, [item.before], item.after)
+                return
+        raise HelperError(ERR_NOT_FOUND, "This screen changed a moment ago. Try again.")
 
     # ---- parts ----
 

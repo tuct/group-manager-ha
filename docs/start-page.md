@@ -44,7 +44,7 @@ The buttons adjacent to **Show** have these types: **Remotes**, **Automations**,
 
 Your browser keeps this choice. The numbers on the cards do not change, because hidden items still control their lights. A suggested group does not show when all its remotes and automations are hidden.
 
-A dashboard has one card in each area where it is used. This card shows only the lights and groups of that area. To open the dashboard, select the card, and select **Open dashboard**.
+**Dashboards** shows the views of your dashboards. A view has one card in each area where it is used, with the name of its dashboard. This card shows only the lights and groups of that area. To open the view, select the card, and select **Open view**.
 
 **Screens** are Tessera touch screens. A screen has one card, in the area of its device. It can also control lights in other areas. To change its tiles, select the card, and select **Open screen editor**.
 

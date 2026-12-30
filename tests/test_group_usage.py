@@ -22,6 +22,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 
 from .conftest import add_entity, setup_group_manager
+from .test_tiles import layout, tile
 from .test_use_group import ALL, A, B, act, on
 
 GROUP = "light.group_outdoor"
@@ -195,6 +196,7 @@ async def house(hass: HomeAssistant, hass_ws_client, group_setup: None, tmp_path
         (),
         {
             "send": staticmethod(send),
+            "client": client,
             "save": staticmethod(save),
             "entry_id": entry_id,
             "remote": remote,
@@ -203,6 +205,47 @@ async def house(hass: HomeAssistant, hass_ws_client, group_setup: None, tmp_path
             "registry_id": registry_id,
         },
     )
+
+
+async def test_tiles(hass: HomeAssistant, house: Any, hass_admin_user) -> None:
+    """The tiles of a Tessera screen change through the app, and back."""
+    index = hass.config_entries.async_entries("group_manager")[0].runtime_data
+    screen = Screen("tessera:text.t", "tessera", "Hall", "/t", entity_id="text.t")
+    screen.layout = before = layout([tile("light.a"), tile("light.b", 1), tile("light.x", 2)])
+    index.group_usage._screens = lambda: [screen]
+    saved = []
+
+    async def save(user_id: str, entity_id: str, expected: list[Any], new: Any) -> None:
+        assert (user_id, entity_id) == (hass_admin_user.id, "text.t")
+        assert screen.layout in expected
+        saved.append(new)
+        screen.layout = new
+
+    index.group_usage._save_screen = save
+    [item] = [i for i in (await house.send("preview"))["result"]["items"] if i["name"] == "Hall"]
+    assert [(c["view"], c["lights"], c["extra"], c["selected"]) for c in item["choices"]] == [
+        ("Page 1", ["light.a"], ["light.b"], False),
+        ("Page 1", ["light.b"], ["light.a"], False),
+    ]
+    assert (item["key"], item["left"], item["change"]) == ("text.t", [], False)
+    selected = [c["id"] for c in item["choices"]]
+    items = (await house.send("start", selected=selected))["result"]["items"]
+    [item] = [i for i in items if i["kind"] == "tessera"]
+    assert [c["removed"] for c in item["choices"]] == [False, True]
+    group = f"helper:{house.entry_id}"
+
+    async def tiles(**data: Any) -> dict[str, Any]:
+        message = {"type": "group_manager/tiles", "group": group, "screen": "text.t"} | data
+        await house.client.send_json_auto_id(message)
+        return await house.client.receive_json()
+
+    assert (await tiles())["success"]
+    assert saved == [item["after"]] == [layout([tile(GROUP), tile("light.x", 2)])]
+    [back] = (await house.send("preview"))["result"]["back"]
+    assert (back["kind"], back["ready"], back["after"]) == ("tessera", True, before)
+    assert (await tiles(back=True))["success"]
+    assert screen.layout == before
+    assert (await tiles(screen="text.other"))["error"]["code"] == "not_found"
 
 
 async def test_choices(hass: HomeAssistant, house: Any) -> None:

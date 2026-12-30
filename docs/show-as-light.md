@@ -26,7 +26,7 @@ Group Manager can change these places:
 - Dashboards that are not in YAML.
 - Bindings of the IKEA BILRESA integration.
 
-It does not change automations from blueprints, YAML files, Tessera screens or the settings of other integrations. If a template selects the entity, it changes only templates where the use of each ID is clear.
+It also changes the tiles on Tessera screens. It does not change automations from blueprints, YAML files or the settings of other integrations. If a template selects the entity, it changes only templates where the use of each ID is clear.
 
 Home Assistant removes comments from `automations.yaml`, `scripts.yaml` and `scenes.yaml` when it saves a change. This is the same as in its editor.
 

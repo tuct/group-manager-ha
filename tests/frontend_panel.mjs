@@ -874,7 +874,7 @@ test("dashboards and Tessera screens: an icon for each kind on the card, with th
 const left = (p) => p._shown(p._map(), "control").map((n) => n.key);
 const linesOf = (p, key) => p._shownEdges(p._map()).filter((e) => e.a === key).map((e) => e.b);
 
-test("dashboards and screens are on the left, with lines; a dashboard has a card in each area", () => {
+test("views and screens are on the left, with lines; a view has a card in each area", () => {
   const p = screened();
   p._hass.entities["text.Hall"] = { platform: "esphome", device_id: "hall" };
   p._hass.devices = { ...p._hass.devices, hall: { area_id: "office" } };
@@ -882,8 +882,11 @@ test("dashboards and screens are on the left, with lines; a dashboard has a card
   const boards = map.controls.filter((n) => n.board);
   const cards = boards.filter((n) => n.board.kind === "dashboard");
   assert.ok(cards.length);
+  // the name of the view, and its dashboard below it
+  assert.deepEqual([...new Set(names(cards))].sort(), ["Home", "Kitchen"]);
+  assert.match(p._cardHtml(cards[0], null, null), /title="View"[\s\S]*Home[\s\S]*Overview/);
   for (const n of cards) {
-    assert.equal(n.key, `${DASHBOARD.id}|${n.section}`);
+    assert.equal(n.key, `${n.board.id}|${n.section}`);
     for (const e of map.edges.filter((x) => x.a === n.key)) assert.equal(map.all.get(e.b).section, n.section);
   }
   assert.deepEqual(boards.filter((n) => n.board.kind === "tessera").map((n) => [n.name, n.section, n.gone]).sort(), [["Desk", "No area", true], ["Hall", "Office", false]]);
@@ -896,19 +899,19 @@ test("dashboards and screens are on the left, with lines; a dashboard has a card
   assert.match(p._barHtml(map), /Tessera screen[\s\S]*Connected to 1 group[\s\S]*data-action="area"[\s\S]*Open screen editor/);
   assert.doesNotMatch(p._barHtml(map), /Open details/);
   p._sel = cards[0].key;
-  assert.match(p._barHtml(map), /Dashboard[\s\S]*Home[\s\S]*Open dashboard/);
+  assert.match(p._barHtml(map), /Home[\s\S]*View · Dashboard Overview[\s\S]*href="\/lovelace\/0"[\s\S]*Open view/);
   assert.doesNotMatch(p._barHtml(map), /data-action="area"/);
   p._sel = COUNTER.id;
-  assert.match(p._barHtml(map), /1 dashboard, 2 screens/);
+  assert.match(p._barHtml(map), /2 views, 2 screens/);
 });
 
-test("a dashboard card is only about its own area, also through a group", () => {
+test("the card of a view is only about its own area, also through a group", () => {
   const p = screened();
   p._hass.entities["light.counter"] = { ...p._hass.entities["light.counter"], platform: "deconz", area_id: "kitchen" };
   p._hass.entities["light.b"] = { ...p._hass.entities["light.b"], area_id: "office" };
   p._hass.states["light.b"] = { entity_id: "light.b", state: "on", attributes: {} };
   const map = p._map();
-  const card = `${DASHBOARD.id}|Kitchen`;
+  const card = `${DASHBOARD.id}/0|Kitchen`;
   assert.ok(map.edges.some((e) => e.a === card && e.b === COUNTER.id) && map.edges.some((e) => e.a === COUNTER.id && e.b === "light.b"));
   assert.ok(!p._path(map.edges, card).near.has("light.b"));
   assert.ok(!p._path(map.edges, "light.b").near.has(card));
@@ -950,6 +953,41 @@ test("a suggested group goes away with the remotes and automations that it is fo
   assert.ok(now().includes(OUTDOOR.id));
   p._hiddenLeft = ["automation"];
   assert.deepEqual(now(), []);
+});
+
+test("tiles of a screen: in the preview, saved through Group Manager, and back", async () => {
+  const p = panel([COUNTER], { "light.a": ON });
+  const sent = [];
+  p._hass.connection = { sendMessagePromise: async (m) => sent.push(m) };
+  const item = { kind: "tessera", key: "text.hall", name: "Hall", before: {}, after: { x: 1 } };
+  await p._saveItem(item, { kind: "use-group", id: "own:n", undone: false });
+  await p._saveItem(item, { kind: "use-group", id: "own:n", undone: true });
+  await p._saveItem(item, { kind: "as-light", id: "switch.p1", record: "r", back: false });
+  const type = "group_manager/tiles";
+  const screen = "text.hall";
+  assert.deepEqual(sent, [{ type, group: "own:n", screen, back: false }, { type, group: "own:n", screen, back: true }, { type, record: "r", screen, back: false }]);
+  const choice = { view: "Page 1", lights: ["Lamp"], extra: ["Desk"], title: "Top", removed: false };
+  assert.deepEqual(p._choiceText(choice, item, COUNTER).filter(Boolean), ["Page 1 › Tile: Lamp", "It then shows and controls all 3 lights.", "It keeps its name, Top."]);
+  assert.match(p._choiceText({ ...choice, removed: true }, item, COUNTER).filter(Boolean)[1], /^This tile goes away/);
+  assert.equal(p._inPlaces([item]), "1 screen");
+  assert.deepEqual(p._whyLeft({ ...item, notes: ["action"] }), ["Group Manager cannot change this tile. Change it in Tessera."]);
+});
+
+test("a suggested group for separate tiles on a screen", () => {
+  const s = { id: "light:light.a,light.b", domain: "light", name: "Office", members: [member("light.a"), member("light.b")], uses: [], existing: null, dismissed: false, screens: [{ name: "Hall", page: "Page 1", url: "/t" }, { name: "Hall", page: "Climate", url: "/t" }] };
+  const p = suggesting([s]);
+  assert.match(p._ideaHtml(s), /Suggested group · separate tiles on Hall<[\s\S]*Create group/);
+  const html = p._suggestionHtml(s.id);
+  assert.match(html, /These lights have separate tiles on the screen Hall<[\s\S]*Tiles on<[\s\S]*Hall[\s\S]*Page 1[\s\S]*Climate/);
+  assert.doesNotMatch(html, /Used by/);
+  // the user can hide the remotes and automations: this suggestion is not for them
+  p._hiddenLeft = ["remote", "automation"];
+  assert.ok(p._ideasNow(p._map()).some((x) => x.id === s.id));
+  // it does not take the place of the suggestion for a light that a remote controls directly
+  p._hass.states["light.a"] = { entity_id: "light.a", state: "on", attributes: {} };
+  p._data.controls = [control("Evening", ["light.a"])];
+  p._indexed = null;
+  assert.ok(p._directIdeas().some((x) => x.members.some((m) => m.entity_id === "light.a")));
 });
 
 test("a screen without an area: the area with its name, or the one of its lights", () => {

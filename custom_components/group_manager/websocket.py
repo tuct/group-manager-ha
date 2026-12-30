@@ -10,6 +10,7 @@
 * group_manager/show_as/preview | start | finish: show switches as lights, and use the
   lights in their place. With the record of an earlier change: the way back.
 * group_manager/show_as/remote: change a binding of a BILRESA remote (show_as.py).
+* group_manager/tiles: save the tiles of a Tessera screen, for one of the two (screens.py).
 * group_manager/link/set: keep a hybrid group together, or stop it (link.py).
 * group_manager/zha/read_bindings: ask a ZHA remote what it controls (controls.py).
 """
@@ -56,6 +57,7 @@ def async_register(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_use_group_preview)
     websocket_api.async_register_command(hass, ws_use_group_start)
     websocket_api.async_register_command(hass, ws_use_group_remote)
+    websocket_api.async_register_command(hass, ws_tiles)
     websocket_api.async_register_command(hass, ws_show_as_preview)
     websocket_api.async_register_command(hass, ws_show_as_start)
     websocket_api.async_register_command(hass, ws_show_as_finish)
@@ -350,6 +352,35 @@ async def ws_use_group_remote(
 ) -> None:
     """Change the binding of a BILRESA remote to what the start gave, or back."""
     await _use_group(hass, connection, msg, "remote")
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): "group_manager/tiles",
+        probatio.Exclusive("group", "for"): str,
+        probatio.Exclusive("record", "for"): str,
+        probatio.Required("screen"): cv.entity_id,
+        probatio.Optional("back", default=False): bool,
+    }
+)
+@websocket_api.async_response
+async def ws_tiles(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Save the tiles of a Tessera screen as a start of use_group or show_as gave them, or back."""
+    if (index := _index(hass)) is None:
+        connection.send_error(msg["id"], ERR_NOT_LOADED, "Group Manager is not set up")
+        return
+    change = index.show_as if "record" in msg else index.group_usage
+    key = msg.get("record") or msg.get("group", "")
+    try:
+        await change.async_tiles(key, msg["screen"], connection.user.id, back=msg["back"])
+    except helpers_flow.HelperError as err:
+        connection.send_error(msg["id"], err.code, str(err))
+        return
+    index.async_schedule()
+    connection.send_result(msg["id"])
 
 
 async def _use_group(

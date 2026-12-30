@@ -36,15 +36,16 @@ from .const import DOMAIN, GROUP_DOMAINS, REFRESH_DELAY
 from .controls import Reader
 from .follow import async_followers
 from .group_usage import GroupUsage
+from .helpers_flow import ERR_NOT_FOUND, HelperError
 from .integration import INTEGRATIONS, for_page
 from .link import GroupLinks
 from .model import Control, Group
 from .networks import matter_networks
 from .own_groups import OwnGroups
-from .screens import KIND_TESSERA, Screen, ScreenReader
+from .screens import KIND_TESSERA, Screen, ScreenReader, TesseraReader
 from .show_as import ShowAs
 from .sources import Source
-from .suggestions import async_suggestions
+from .suggestions import async_on_screens, async_suggestions
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -75,12 +76,13 @@ class GroupIndex:
         self.sources = [*sources, self.own]
         self.readers = readers
         self.screen_readers = screen_readers
-        self.show_as = ShowAs(hass, self._tessera_screens)
+        self.show_as = ShowAs(hass, self._tessera_screens, self._async_save_screen)
         self.group_usage = GroupUsage(
             hass,
             groups=lambda: self.groups()[0],
             controls=lambda: self.controls()[0],
             screens=self._tessera_screens,
+            save_screen=self._async_save_screen,
         )
         self.links = GroupLinks(
             hass, groups=lambda: self.groups()[0], controls=lambda: self.controls()[0]
@@ -131,6 +133,9 @@ class GroupIndex:
         try:
             suggestions, known = async_followers(self.hass, groups, self._dismissed)
             suggestions += async_suggestions(self.hass, groups, self._dismissed, known)
+            suggestions += async_on_screens(
+                self.hass, groups, self._dismissed, self._tessera_screens(), suggestions
+            )
         except Exception as err:
             _LOGGER.exception("Could not look for groups to suggest")
             errors.append({"source": "suggestions", "error": str(err) or type(err).__name__})
@@ -156,7 +161,7 @@ class GroupIndex:
             "suggestions": suggestions,
             "dismissed": sorted(self._dismissed),
             "controls": [asdict(c) for c in controls],
-            "screens": [asdict(s) for s in screens],
+            "screens": [s.as_dict() for s in screens],
             "networks": matter_networks(self.hass),
             "show_as": show_as,
             "integrations": for_page(),
@@ -171,6 +176,15 @@ class GroupIndex:
             with contextlib.suppress(Exception):  # the snapshot tells about it
                 found += [s for s in reader.screens(self.hass) if s.kind == KIND_TESSERA]
         return found
+
+    async def _async_save_screen(
+        self, user_id: str, entity_id: str, expected: list[Any], layout: dict[str, Any]
+    ) -> None:
+        for reader in self.screen_readers:
+            if isinstance(reader, TesseraReader):
+                await reader.async_save(self.hass, user_id, entity_id, expected, layout)
+                return
+        raise HelperError(ERR_NOT_FOUND, "The Tessera app does not run")
 
     async def async_refresh(self, user_id: str | None = None) -> None:
         """Ask what nothing tells about changes; the panels follow if there are any.

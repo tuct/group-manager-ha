@@ -34,7 +34,7 @@ You can create a hybrid group that has only a native group in it. Your automatio
 1. Open the page of the native group.
 2. Select **Create hybrid group**.
 3. Optional: change the name. The entity ID comes from the name.
-4. Read the preview. It shows each automation, dashboard and IKEA BILRESA remote that changes.
+4. Read the preview. It shows each automation, dashboard, Tessera screen and IKEA BILRESA remote that changes.
 5. Select **Create group**.
 
 The native group stays, and still needs only one command. The start page shows the two groups as one card.
@@ -42,7 +42,7 @@ The native group stays, and still needs only one command. The start page shows t
 These items continue to use the native group:
 
 - Scenes, and the triggers and conditions of automations.
-- The places below **Change these yourself**, for example Tessera screens.
+- The places below **Change these yourself**, for example automations from blueprints.
 - Remotes that control the native group directly. They work without a change.
 
 To replace the lights later:

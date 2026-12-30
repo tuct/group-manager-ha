@@ -4,10 +4,11 @@
 
 ## Create a group from a suggestion
 
-Group Manager suggests a group in these two conditions:
+Group Manager suggests a group in these conditions:
 
 - Automations and scripts switch two or more lights or switches together.
 - A remote or an automation controls a light or switch directly, without a group. The group can have only one member. You can add more members later.
+- Two or more lights of one area have separate tiles on one page of a Tessera screen. Refer to [Suggestions from screens](#suggestions-from-screens).
 
 1. Find a card with the text **Suggested group**. It is below the groups of the area.
 2. Select **Open details** on a suggestion. The page shows the members and what controls them.
@@ -38,6 +39,18 @@ Group Manager ignores these actions:
 - Actions for an area, a floor or a label.
 - Scenes.
 
+## Suggestions from screens
+
+Group Manager looks at the tiles of each page of a Tessera screen. If a section of the page has a title, Group Manager looks at the section. It suggests a group for the lights of one area.
+
+There is no suggestion in these conditions:
+
+- A group or a different suggestion contains all these lights already.
+- The tiles are for switches. Plugs that are adjacent on a screen are often for different devices.
+- The lights have no area.
+
+With the group, you can replace one tile and keep the others, or replace all of them.
+
 ## Select where a group is used
 
 After you create a group, a preview opens if other places use its lights. To open the preview later, select **Change where it is used** on the page of the group.
@@ -52,10 +65,13 @@ You can select these places:
 - Automations and scripts. Group Manager selects the ones that already control all lights of the group.
 - Cards on dashboards that are not in YAML. If a view then has two such cards for the group, only one stays.
 - Bindings of the IKEA BILRESA integration.
+- Tiles on Tessera screens. If you select more than one tile on a page, the first one gets the group. The others go away, and their places stay empty.
 
 If a place controls only some of the lights, it then controls all lights of the group. The preview names the other lights.
 
-Change the places below **Change these yourself** yourself. Examples are blueprints, YAML files, Tessera screens, and remotes in deCONZ, Zigbee2MQTT and ZHA. Automations are also there if their actions are different or have another action between them.
+Change the places below **Change these yourself** yourself. Examples are blueprints, YAML files, and remotes in deCONZ, Zigbee2MQTT and ZHA. Automations are also there if their actions are different or have another action between them.
+
+Tessera must run for a change of its tiles. Tessera checks each change and sends it to the screen. If you change the screen in Tessera at the same time, Group Manager stops and tells you. Tessera has no official interface for this. An update of Tessera can stop this function, and then Group Manager shows the reason.
 
 Scenes, triggers and conditions stay as they are, because they are about one light.
 

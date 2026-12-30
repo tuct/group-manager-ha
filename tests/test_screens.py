@@ -8,8 +8,10 @@ from typing import Any
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMockResponse
 from yarl import URL
 
+from custom_components.group_manager.helpers_flow import HelperError
 from custom_components.group_manager.screens import (
     DashboardReader,
     TesseraReader,
@@ -165,7 +167,7 @@ ANSWER = {
                     {"tiles": [_tile("light.a"), _tile("sensor.x")]},
                     {"tiles": [_tile("sensor.x")]},
                     {
-                        "title": "Evening",
+                        "topbar": {"title": {"source": "text", "text": "Evening"}},
                         "tiles": [
                             {"content": {"kind": "plugin", "options": {"lamp": "light.b"}}},
                             {"content": {}, "interaction": {"tap": {"entity_id": "switch.c"}}},
@@ -264,6 +266,86 @@ async def test_tessera_fails(
     await fresh.async_refresh(hass, USER)
     with pytest.raises(HomeAssistantError, match=reason):
         fresh.screens(hass)
+
+
+def _saving(aioclient_mock, *puts: dict[str, Any]) -> SimpleNamespace:
+    """An app that keeps one layout, and answers each save with one of these in turn."""
+    app = SimpleNamespace(layout={"pages": [{"tiles": [_tile("light.a")]}]}, sent=[], revision=1)
+    answers = list(puts)
+
+    async def inventory(method, url, data):
+        document = {"format": "pages-v2", "layout": app.layout, "revision": f"r{app.revision}"}
+        screen = {"id": "text.hall", "name": "Hall", "page_document": document}
+        return AiohttpClientMockResponse(
+            method, url, json={"csrf": "SECRET-B", "screens": [screen]}
+        )
+
+    async def put(method, url, data):
+        app.sent.append(data)
+        answer = dict(answers.pop(0) if answers else {})
+        if answer.pop("saves", not answer):
+            app.layout, app.revision = data["layout"], app.revision + 1
+        if exc := answer.get("exc"):
+            raise exc
+        return AiohttpClientMockResponse(method, url, **({"json": {"saved": True}} | answer))
+
+    aioclient_mock.get(INVENTORY, side_effect=inventory)
+    aioclient_mock.put(f"{SUPERVISOR}/ingress/tok/api/screens/text.hall", side_effect=put)
+    return app
+
+
+NEW = {"pages": [{"tiles": [_tile("light.group_hall")]}]}
+
+
+@pytest.mark.parametrize(
+    ("puts", "tries", "error"),
+    [
+        ([], 1, None),
+        # the app does not know a group that is new
+        ([{"status": 400, "json": {"error": "Entity is gone"}}], 2, None),
+        # saved, but the answer did not come
+        ([{"exc": TimeoutError(), "saves": True}], 1, None),
+        ([{"exc": TimeoutError(), "saves": False}], 1, "Tessera does not answer"),
+        ([{"status": 400, "json": {"error": "Too many tiles"}}] * 3, 3, "Too many tiles"),
+        ([{"status": 502, "text": "no"}] * 3, 3, "error 502"),
+    ],
+)
+async def test_save_tiles(
+    hass: HomeAssistant, supervisor, aioclient_mock, caplog, *, puts, tries: int, error: str | None
+) -> None:
+    """A save goes the way of the editor of the app: its key and the revision that it read."""
+    supervisor.answers(None)
+    aioclient_mock._mocks.pop()  # the fixed inventory
+    app = _saving(aioclient_mock, *puts)
+    old, reader = app.layout, TesseraReader()
+    with patch(f"{TARGET}._TESSERA_WAITS", (0, 0, 0)):
+        if error:
+            with pytest.raises(HelperError, match=error):
+                await reader.async_save(hass, USER, "text.hall", [old], NEW)
+        else:
+            await reader.async_save(hass, USER, "text.hall", [old], NEW)
+    assert app.layout == (old if error else NEW)
+    assert app.sent == [{"format": "pages-v2", "layout": NEW, "revision": "r1"}] * tries
+    [put, *_] = [c for c in aioclient_mock.mock_calls if c[0] == "PUT"]
+    assert put[3] == {"Cookie": "ingress_session=SECRET-C", "X-Screen-CSRF": "SECRET-B"}
+    assert reader.screens(hass)[0].layout == app.layout
+    assert "SECRET" not in caplog.text
+
+
+async def test_save_tiles_not_as_expected(hass: HomeAssistant, supervisor, aioclient_mock) -> None:
+    """Somebody changed the screen, it is gone, or the app does not run: nothing is sent."""
+    supervisor.answers(None)
+    aioclient_mock._mocks.pop()
+    app, reader = _saving(aioclient_mock), TesseraReader()
+    with pytest.raises(HelperError, match="changed a moment ago"):
+        await reader.async_save(hass, USER, "text.hall", [NEW], NEW)
+    assert reader.screens(hass)[0].layout == app.layout  # the next preview has it
+    with pytest.raises(HelperError, match="does not have this screen"):
+        await reader.async_save(hass, USER, "text.other", [app.layout], NEW)
+    supervisor.answers(apps=[{"slug": SLUG, "state": "stopped"}])
+    with pytest.raises(HelperError, match="does not run"):
+        await reader.async_save(hass, USER, "text.hall", [app.layout], NEW)
+    assert app.sent == []
 
 
 async def test_tessera_stopped_or_removed(hass: HomeAssistant, supervisor) -> None:

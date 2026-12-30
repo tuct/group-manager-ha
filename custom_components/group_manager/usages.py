@@ -25,9 +25,10 @@ from homeassistant.helpers.target import TargetSelection, async_extract_referenc
 from homeassistant.util.yaml import load_yaml
 
 from .const import DOMAIN, GROUP_DOMAINS
-from .replace import INDIRECT_TARGETS, NOTE_TEXT, Entities, replace
+from .replace import INDIRECT_TARGETS, NOTE_ACTION, NOTE_TEXT, Entities, replace
 from .screens import Screen
 from .suggestions import as_list
+from .tiles import replace_on_tiles
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -123,7 +124,7 @@ async def async_usages(
         *_integrations(hass, entities, without),
         *_tessera(entities, screens),
     ]
-    order = ("automation", "script", "scene", "dashboard", "bilresa")
+    order = ("automation", "script", "scene", "dashboard", "bilresa", "tessera")
     found.sort(
         key=lambda u: (
             order.index(u.kind) if u.kind in order else len(order),
@@ -369,5 +370,15 @@ def _names(value: Any, entities: Entities) -> bool:
 
 def _tessera(entities: Entities, screens: Collection[Screen]) -> Iterator[Usage]:
     for screen in screens:
-        if any(e in entities.ids for place in screen.places for e in place.entities):
-            yield Usage("tessera", screen.id, screen.name, screen.url, manual=True)
+        usage = Usage("tessera", screen.entity_id or screen.id, screen.name, screen.url)
+        if screen.layout:
+            result = replace_on_tiles(screen.layout, entities.ids)
+            if result.layout != screen.layout:
+                usage.change = True
+                usage.before, usage.after = plain(screen.layout), plain(result.layout)
+            if result.left:
+                usage.notes = [NOTE_ACTION]
+        else:
+            usage.manual = any(e in entities.ids for p in screen.places for e in p.entities)
+        if usage.names_old:
+            yield usage

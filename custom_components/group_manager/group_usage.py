@@ -12,7 +12,7 @@ are about one light.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Iterable, Mapping
+from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping
 from dataclasses import asdict, dataclass, field, replace
 import logging
 import re
@@ -28,9 +28,10 @@ from .follow import async_replaced
 from .helpers_flow import ERR_INVALID, ERR_NOT_FOUND, HelperError, id_name
 from .integration import device_kinds
 from .model import Control, Group, entity_name, make_member
-from .screens import Screen
+from .screens import KIND_TESSERA, Screen
 from .sources import WARNING_OTHER_MEMBERS
 from .suggestions import Resolver, actions_of, loaded_configurations, make_resolver
+from .tiles import replace_on_tiles
 from .usages import (
     BILRESA_TARGETS,
     async_dashboards,
@@ -45,6 +46,9 @@ from .use_group import ALL, SOME, TEMPLATE, Used, controls, use_group, use_in_te
 _LOGGER = logging.getLogger(__name__)
 
 _STORAGE_VERSION = 1
+
+# user id, screen, the layouts that it can have now, and the new one
+type SaveScreen = Callable[[str, str, list[Any], dict[str, Any]], Awaitable[None]]
 
 # why the user must change a place
 LEFT_APART = "apart"  # its actions differ, or something is between them
@@ -96,12 +100,14 @@ class GroupUsage:
         groups: Callable[[], Iterable[Group]],
         controls: Callable[[], Iterable[Control]],
         screens: Callable[[], Iterable[Screen]],
+        save_screen: SaveScreen,
     ) -> None:
         """Ask the index for the groups, what controls them, and the Tessera screens."""
         self.hass = hass
         self._groups = groups
         self._controls = controls
         self._screens = screens
+        self._save_screen = save_screen
         self._store: Store[dict[str, Any]] = Store(hass, _STORAGE_VERSION, f"{DOMAIN}.group_usage")
         # by group and place: {before, afters, members}. afters: what the panel was to save, each
         # time; it can fail, so the last one is not always there
@@ -204,6 +210,14 @@ class GroupUsage:
             return
         raise HelperError(ERR_NOT_FOUND, "This binding does not exist any more")
 
+    async def async_tiles(self, group_id: str, screen: str, user_id: str, *, back: bool) -> None:
+        """Change the tiles of a Tessera screen, as this administrator."""
+        record = self._records.get(group_id, {}).get(f"{KIND_TESSERA}:{screen}")
+        if record is None:
+            raise HelperError(ERR_NOT_FOUND, "This change does not exist any more")
+        new = record["before"] if back else record["afters"][-1]
+        await self._save_screen(user_id, screen, [record["before"], *record["afters"]], new)
+
     async def async_move(self, old: str, new: str) -> None:
         """The group has another id now."""
         if (record := self._records.pop(old, None)) is not None:
@@ -277,6 +291,11 @@ class GroupUsage:
             _Place("bilresa", s.subentry_id, s.title, "/ikea-bilresa", plain(targets(s.data)))
             for _entry, s in bindings(self.hass)
         ]
+        found += [
+            _Place(KIND_TESSERA, s.entity_id or "", s.name, s.url, plain(s.layout))
+            for s in self._screens()
+            if s.layout
+        ]
         return {place.id: place for place in found}
 
     @callback
@@ -292,6 +311,7 @@ class GroupUsage:
         members = everything if part is None else frozenset({part})
         resolver = make_resolver(self.hass)
         around = _around(self.hass, members)
+        others = {"bilresa": self._remote, KIND_TESSERA: self._tiles}
         found: list[_Item] = []
         for place in places.values():
             if place.id in skip:
@@ -306,17 +326,15 @@ class GroupUsage:
                         around=around,
                         selected=selected,
                     )
-                elif place.kind == "bilresa":
-                    item = self._remote(place, group, members, selected)
                 else:
-                    item = self._dashboard(place, group, members, selected)
+                    item = others.get(place.kind, self._dashboard)(place, group, members, selected)
             except Exception:
                 _LOGGER.exception("Could not read %s", place.id)
                 continue
             if part is not None:
-                others = self._names(everything - members)
+                extra = self._names(everything - members)
                 for choice in item.choices:
-                    choice["extra"] = others
+                    choice["extra"] = extra
             if item.choices or item.left:
                 found.append(item)
         for entity_id, config, url in loaded_configurations(self.hass):
@@ -335,9 +353,9 @@ class GroupUsage:
         found += [
             _Item("tessera", s.id, s.name, s.url, left=[LEFT_TESSERA])
             for s in self._screens()
-            if any(members & set(place.entities) for place in s.places)
+            if not s.layout and any(members & set(place.entities) for place in s.places)
         ]
-        order = ("automation", "script", "dashboard", "bilresa")
+        order = ("automation", "script", "dashboard", "bilresa", KIND_TESSERA)
         found.sort(
             key=lambda i: (
                 order.index(i.kind) if i.kind in order else len(order),
@@ -439,6 +457,34 @@ class GroupUsage:
         ]
         item.left = [LEFT_CARD] if result.left else []
         return _changed(item, place.config, result.config)
+
+    def _tiles(
+        self,
+        place: _Place,
+        group: Group,
+        members: frozenset[str],
+        selected: Collection[str] | None,
+    ) -> _Item:
+        """A Tessera screen: one choice for each tile."""
+        item = _Item(place.kind, place.key, place.name, place.url)
+        prefix = f"{place.id}#"
+        tiles = {s.removeprefix(prefix) for s in selected or () if s.startswith(prefix)}
+        ids = dict.fromkeys(members, group.entity_id or "")
+        result = replace_on_tiles(place.config, ids, tiles, merge=True)
+        item.choices = [
+            {
+                "id": prefix + tile.id,
+                "selected": tile.selected,
+                "title": tile.title,
+                "view": tile.page,
+                "removed": tile.removed,
+                "lights": self._names(tile.members),
+                "extra": self._names(members - set(tile.members)),
+            }
+            for tile in result.tiles
+        ]
+        item.left = [LEFT_TESSERA] if result.left else []
+        return _changed(item, place.config, result.layout)
 
     def _remote(
         self,

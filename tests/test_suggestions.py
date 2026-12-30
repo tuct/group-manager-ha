@@ -10,8 +10,11 @@ import pytest
 from pytest_homeassistant_custom_component.common import async_fire_time_changed
 
 from custom_components.group_manager.const import DOMAIN
+from custom_components.group_manager.model import Group, Member
+from custom_components.group_manager.screens import Screen
 from custom_components.group_manager.suggestions import (
     Resolver,
+    async_on_screens,
     candidates,
     common_name,
     switched_together,
@@ -23,6 +26,7 @@ from homeassistant.util import dt as dt_util
 from homeassistant.util.yaml import Input
 
 from .conftest import add_device, add_entity, setup_group_manager
+from .test_tiles import layout, tile
 
 RESOLVER = Resolver(
     entity=lambda e: {"reg_a": "light.a", "reg_b": "light.b"}.get(e, e if "." in e else None),
@@ -385,3 +389,59 @@ async def test_one_failure_does_not_hide_the_rest(hass: HomeAssistant, caplog) -
         data = entry.runtime_data.snapshot()
     assert data["suggestions"] == []
     assert data["errors"] == [{"source": "suggestions", "error": "bad"}]
+
+
+async def test_separate_tiles_on_a_screen(hass: HomeAssistant) -> None:
+    """The lights of one area on one page or section, if nothing has them all already."""
+    areas = ar.async_get(hass)
+    office, hall = (areas.async_create(name).id for name in ("Office", "Hall"))
+    registry = er.async_get(hass)
+    lights = {"a": office, "b": office, "c": office, "h": hall, "none": None, "none_2": None}
+    for name, area in lights.items():
+        add_entity(hass, "demo", f"light.{name}")
+        registry.async_update_entity(f"light.{name}", area_id=area)
+    for plug in ("switch.p", "switch.q"):
+        add_entity(hass, "demo", plug)
+        registry.async_update_entity(plug, area_id=office)
+    add_entity(hass, "demo", "light.all", attributes={"entity_id": ["light.a", "light.b"]})
+    registry.async_update_entity("light.all", area_id=office)
+
+    def screen(name: str, *pages: list[str]) -> Screen:
+        tiles = [[tile(f"light.{x}" if "." not in x else x) for x in page] for page in pages]
+        return Screen(f"tessera:text.{name}", "tessera", name, "/t", layout=layout(*tiles))
+
+    def found(*screens: Screen, groups: Any = (), others: Any = (), dismissed: Any = ()) -> Any:
+        result = async_on_screens(hass, groups, set(dismissed), screens, others)
+        return [([m["entity_id"][6:] for m in s["members"]], s) for s in result]
+
+    # groups, other areas, no area, plugs and lights that are gone do not count
+    desk = screen("Desk", ["a", "b", "h", "all", "none", "none_2", "gone", "switch.p", "switch.q"])
+    [(members, suggestion)] = found(desk, screen("Wall", ["h"], ["b", "a"]))
+    assert (members, suggestion["name"], suggestion["id"]) == (
+        ["a", "b"],
+        "Office",
+        "light:light.a,light.b",
+    )
+    assert suggestion["screens"] == [
+        {"name": "Desk", "page": "Page 1", "url": "/t"},
+        {"name": "Wall", "page": "Page 2", "url": "/t"},
+    ]
+    assert (suggestion["uses"], suggestion["dismissed"]) == ([], False)
+    [(_, suggestion)] = found(desk, dismissed=[suggestion["id"]])
+    assert suggestion["dismissed"]
+
+    # one light on each page is nothing; a group or an automation can have them all already
+    assert found(screen("Pages", ["a"], ["b"]), Screen("d", "dashboard", "Home", "/")) == []
+    members = [Member(f"light.{x}", x, "wifi", "demo") for x in "abc"]
+    group = Group(
+        id="g",
+        source="helper",
+        name="All",
+        domain="light",
+        mechanism="per_member",
+        entity_id="light.all",
+        members=members,
+    )
+    assert found(desk, groups=[group]) == []
+    assert found(desk, others=[{"members": [{"entity_id": f"light.{x}"} for x in "ab"]}]) == []
+    assert len(found(desk, others=[{"members": [{"entity_id": "light.a"}]}])) == 1

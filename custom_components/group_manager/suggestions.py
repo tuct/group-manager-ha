@@ -4,6 +4,7 @@ The first part reads one configuration and finds the sets of entities that it
 switches together; it knows Home Assistant only through a Resolver. The second
 part (async_suggestions) reads the automations and scripts that are loaded.
 This part only reads; group_usage.py puts a group in place of the members.
+The third part (async_on_screens) looks at the tiles of touch screens.
 
 Switched together means: in one sequence, with the same command (on, off,
 toggle) and the same data, and with no delay, wait or condition in between.
@@ -20,7 +21,7 @@ from dataclasses import asdict, dataclass, field
 from itertools import combinations
 import json
 import logging
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from homeassistant.const import STATE_OFF
 from homeassistant.core import HomeAssistant, callback, valid_entity_id
@@ -30,6 +31,10 @@ from homeassistant.helpers.target import TargetSelection, async_extract_referenc
 from .const import GROUP_DOMAINS
 from .model import Group, area_of, entity_name, make_member
 from .sources import WARNING_OTHER_MEMBERS
+from .tiles import shown_together
+
+if TYPE_CHECKING:
+    from .screens import Screen
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -344,6 +349,56 @@ def async_suggestions(
             }
         )
     return result
+
+
+@callback
+def async_on_screens(
+    hass: HomeAssistant,
+    groups: Iterable[Group],
+    dismissed: set[str],
+    screens: Iterable[Screen],
+    others: Iterable[Mapping[str, Any]],
+) -> list[dict[str, Any]]:
+    """The lights of one area that have separate tiles on one page of a touch screen.
+
+    This says less than an automation that switches them together. So only lights count, and
+    none if a group or another suggestion (others) has them all already. Plugs that are
+    adjacent to each other on a screen are seldom for one thing.
+    """
+    registry = er.async_get(hass)
+    inside = {g.entity_id: {m.entity_id for m in g.members} for g in groups if g.entity_id}
+    known = [*inside.values(), *({m["entity_id"] for m in s["members"]} for s in others)]
+    found: dict[frozenset[str], dict[str, Any]] = {}
+    for screen in screens:
+        for page, section, entities in shown_together(screen.layout or {}):
+            by_area: dict[str, set[str]] = {}
+            for entity_id in entities:
+                state = hass.states.get(entity_id)
+                if state is None or not entity_id.startswith("light."):
+                    continue
+                if entity_id in inside or "entity_id" in state.attributes:
+                    continue  # a group has its own tile
+                if area := area_of(hass, registry.async_get(entity_id)):
+                    by_area.setdefault(area, set()).add(entity_id)
+            for lights in by_area.values():
+                if len(lights) < 2 or any(lights <= members for members in known):
+                    continue
+                members = sorted(lights)
+                suggestion = found.setdefault(
+                    frozenset(lights),
+                    {
+                        "id": f"light:{','.join(members)}",
+                        "domain": "light",
+                        "name": section or _shared_area(hass, members),
+                        "members": [asdict(make_member(hass, e)) for e in members],
+                        "uses": [],
+                        "screens": [],
+                        "existing": None,
+                        "dismissed": f"light:{','.join(members)}" in dismissed,
+                    },
+                )
+                suggestion["screens"].append({"name": screen.name, "page": page, "url": screen.url})
+    return list(found.values())
 
 
 def some_brightness(found: Found, entities: frozenset[str]) -> str | None:

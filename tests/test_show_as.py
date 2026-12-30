@@ -19,6 +19,7 @@ from homeassistant.helpers import area_registry as ar, entity_registry as er
 from homeassistant.setup import async_setup_component
 
 from .conftest import add_device, add_entity, setup_group_manager
+from .test_tiles import layout, tile
 
 DESK, SHELF, PUMP = "switch.desk", "switch.shelf", "switch.pump"
 LIGHT = "light.desk"
@@ -307,6 +308,31 @@ async def test_other_places(hass: HomeAssistant, editor: Editor) -> None:
     assert dict(remote.subentries[subentry_id].data) == {**binding["data"], "target": LIGHT}
     await show_as.async_remote(result["record"], subentry_id, back=True)
     assert dict(remote.subentries[subentry_id].data) == binding["data"]
+
+
+async def test_tiles(hass: HomeAssistant, editor: Editor) -> None:
+    """The tiles of a Tessera screen get the light, and the switch again."""
+    show_as = await _setup(hass)
+    screen = Screen("tessera:text.t", "tessera", "Hall", "/t", entity_id="text.t")
+    before = layout([tile(DESK, interaction={"action": {"action": "switch.toggle"}})])
+    after = layout([tile(LIGHT, interaction={"action": {"action": "light.toggle"}})])
+    screen.layout = before
+    show_as._screens = lambda: [screen]
+
+    async def save(user_id: str, entity_id: str, expected: list[Any], new: Any) -> None:
+        assert (user_id, entity_id, expected) == ("admin", "text.t", [screen.layout])
+        screen.layout = new
+
+    show_as._save_screen = save
+    result = await show_as.async_start([DESK], [])
+    [item] = [i for i in result["items"] if i["kind"] == "tessera"]
+    assert (item["change"], item["manual"], item["after"]) == (True, False, after)
+    await show_as.async_tiles(result["record"], "text.t", "admin", back=False)
+    assert screen.layout == after
+    with pytest.raises(HelperError):  # it has the light already
+        await show_as.async_tiles(result["record"], "text.t", "admin", back=False)
+    await show_as.async_tiles(result["record"], "text.t", "admin", back=True)
+    assert screen.layout == before
 
 
 @pytest.mark.parametrize("mode", ["storage", "yaml"])
