@@ -118,7 +118,7 @@ const COLS = [
   { col: "light", title: "Lights and switches", empty: "No lights or switches yet. Add one to Home Assistant.", none: "No lights or switches." },
 ];
 const NO_AREA = "No area";
-const ALL_AREAS = "All areas"; // dashboards, and screens without an area: the first block
+const ALL_AREAS = "All areas"; // dashboards, which have no area: the first block
 // "No area" is the last one; in an area, what is not available is last
 const areaOrder = (a, b) => (a === NO_AREA) - (b === NO_AREA) || a.localeCompare(b);
 const byArea = (a, b) => areaOrder(a.section, b.section) || !!a.gone - !!b.gone || a.name.localeCompare(b.name);
@@ -757,7 +757,7 @@ class GroupManagerPanel extends HTMLElement {
   _boardNodes() {
     return (this._data?.screens || [])
       .map((s) => ({
-        col: "control", key: s.id, name: s.name, what: s.kind === "dashboard" ? "Dashboard" : "Tessera screen", icon: s.kind, section: this._areaName(this._areaOf(s.entity_id)) || ALL_AREAS,
+        col: "control", key: s.id, name: s.name, what: s.kind === "dashboard" ? "Dashboard" : "Tessera screen", icon: s.kind, section: s.entity_id ? this._areaName(this._areaOf(s.entity_id)) || NO_AREA : ALL_AREAS,
         gone: this._screenGone(s), connections: [], targets: [...new Set(s.places.flatMap((p) => p.entities))], starts: [], board: s,
       }))
       .sort((a, b) => a.what.localeCompare(b.what) || byArea(a, b));
@@ -1336,7 +1336,7 @@ class GroupManagerPanel extends HTMLElement {
     ].filter(Boolean);
     const meta = n.col === "group" ? this._groupMeta(this._groupById(n.key)) : n.col === "light" ? this._lightMeta(n.key) : this._controlMeta(n);
     return `<div class="bar on"><div><strong>${esc(n.name)}</strong>${this._metaHtml(meta)}<div>${parts.length ? `Connected to ${esc(listed(parts.flatMap((p) => p.split(" and "))))}.` : "Not connected to anything."}</div></div>
-      ${n.board ? "" : place ? `<button class="btn outlined" data-action="area" data-id="${esc(place.key)}" data-entity="${n.col === "light" ? esc(n.key) : ""}">${place.set || place.behind ? "Change area" : "Set area"}</button>` : ""}
+      ${place ? `<button class="btn outlined" data-action="area" data-id="${esc(place.key)}" data-entity="${n.col === "light" ? esc(n.key) : ""}">${place.set || place.behind ? "Change area" : "Set area"}</button>` : ""}
       ${n.col === "light" ? `<button class="btn outlined" ${this._openAdd({ ids: [n.key] })}>Add to group</button>` : ""}
       ${n.board ? `<a class="btn accent" href="${esc(n.board.url)}" data-action="navigate">Open ${n.board.kind === "dashboard" ? "dashboard" : "screen editor"}</a>` : `<button class="btn accent" data-action="open" data-kind="${n.col}" data-id="${esc(n.key)}">Open details</button>`}</div>`;
   }
@@ -3186,6 +3186,8 @@ class GroupManagerPanel extends HTMLElement {
     };
     const remotes = this._remotes().filter((x) => !x.warning);
     for (const x of remotes) add("Remote", x.id, x.name, "", x.device_id, true, ["control", x.id]);
+    // a screen is a device, for example with ESPHome
+    for (const s of this._data?.screens || []) if (s.entity_id) add("Screen", s.id, s.name, "", this._hass?.entities?.[s.entity_id]?.device_id, true, null);
     const automations = (this._data?.controls || []).filter((c) => c.entity_id && !this._hasButtons(c) && !c.warning);
     for (const c of new Map(automations.map((x) => [x.entity_id, x])).values()) add(CONTROLS[c.kind].label, c.entity_id, c.name, c.entity_id, "", true, ["control", c.entity_id]);
     for (const g of this._data?.groups || []) if (g.entity_id) add("Group", g.entity_id, g.name, g.entity_id, "", true, ["group", g.id]);
@@ -3200,6 +3202,7 @@ class GroupManagerPanel extends HTMLElement {
   _areaLinks(remotes) {
     const area = (x) => this._hass?.devices?.[x.device_id]?.area_id || "";
     return {
+      screens: new Map((this._data?.screens || []).map((s) => [s.id, { name: s.name, targets: [...new Set(s.places.flatMap((p) => p.entities))] }])),
       remotes: new Map(remotes.map((x) => [x.id, { name: x.name, area: area(x), targets: [...new Set(x.uses.flatMap((u) => (u.target ? [u.target] : u.control.certain ? Object.keys(u.control.does) : [])))] }])),
       automations: (this._data?.controls || []).filter((c) => !this._hasButtons(c) && !c.warning).map((c) => ({ id: c.entity_id, certain: c.certain, name: c.name, area: this._areaOf(c.entity_id), targets: Object.keys(c.does) })),
     };
@@ -3219,8 +3222,11 @@ class GroupManagerPanel extends HTMLElement {
     const are = (names, text) => `${this._short(names)} ${names.length === 1 ? "is" : "are"} ${text}`;
     const parents = entities.flatMap((id) => this._controlsOf(id).through.map((t) => t.group)).filter((g) => g.entity_id);
     const reached = new Set([...entities, ...parents.map((g) => g.entity_id)]);
+    // a screen often has the name of its room; it can have lights of many rooms
+    const named = remotes.map((id) => links.screens.get(id)?.name.trim().toLowerCase()).filter(Boolean);
     const tiers = [
-      { near: at([...remotes.flatMap((id) => links.remotes.get(id)?.targets || []), ...links.automations.filter((x) => own.has(x.id)).flatMap((x) => x.targets)]), sure: !links.automations.some((x) => own.has(x.id) && !x.certain), why: (n) => `It controls ${this._short(n)}` },
+      { near: Object.keys(this._hass?.areas || {}).filter((id) => named.includes(this._areaName(id).trim().toLowerCase())).map((id) => ({ area: id, name: this._areaName(id) })), sure: true, why: () => "It has the name of this area" },
+      { near: at([...remotes.flatMap((id) => (links.remotes.get(id) || links.screens.get(id))?.targets || []), ...links.automations.filter((x) => own.has(x.id)).flatMap((x) => x.targets)]), sure: !links.automations.some((x) => own.has(x.id) && !x.certain), why: (n) => `It controls ${this._short(n)}` },
       { near: at(entities.filter((id) => this._groupOf(id)).flatMap((id) => this._groupOf(id).members.map((m) => m.entity_id))), sure: true, why: (n) => are(n, "in this group") },
       { near: at(parents.map((g) => g.entity_id)), sure: true, why: (n) => `It is in the ${n.length === 1 ? "group" : "groups"} ${this._short(n)}` },
       { near: [...links.remotes].filter(([id, x]) => !remotes.includes(id) && x.targets.some((t) => reached.has(t))).map(([, x]) => x), sure: true, why: (n) => `${this._short(n)} ${n.length === 1 ? "controls" : "control"} it` },
