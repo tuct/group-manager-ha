@@ -135,10 +135,12 @@ const VIEWS = {
   related: ["Related", "Everything that it is connected to is then highlighted. Items that are not related are hidden."],
   only: ["Only connected", "Group Manager then shows only what is connected to it."],
 };
-// DRAFT: the types on the left that the user can show or hide
+// the types in the first list that the user can show or hide
 const LEFT_TYPES = { remote: "Remotes", automation: "Automations", dashboard: "Dashboards", tessera: "Screens" };
-const LEFT_KEY = "group-manager-left";
+const LEFT_KEY = "group-manager-left"; // the hidden ones
+const leftHidden = (kept) => (Array.isArray(kept) ? kept.filter((x) => Object.hasOwn(LEFT_TYPES, x)) : ["dashboard", "tessera"]);
 const leftOf = (n) => (n.board ? n.board.kind : n.remote ? "remote" : "automation");
+export { leftHidden };
 const viewOf = (kept) => (Object.hasOwn(VIEWS, kept) ? kept : String(kept) === "true" ? "only" : "all");
 
 // the places that can use a switch, on the page that shows it as a light
@@ -384,10 +386,10 @@ class GroupManagerPanel extends HTMLElement {
     try {
       this._viewed = viewOf(localStorage.getItem(VIEW_KEY));
     } catch {} // no storage: highlight only
-    this._hiddenLeft = [];
+    this._hiddenLeft = leftHidden(null); // the types of the first list that do not show, keys of LEFT_TYPES
     try {
-      this._hiddenLeft = JSON.parse(localStorage.getItem(LEFT_KEY)) || [];
-    } catch {} // no storage: show all
+      this._hiddenLeft = leftHidden(JSON.parse(localStorage.getItem(LEFT_KEY)));
+    } catch {} // no storage: remotes and automations
     this._listScroll = 0; // where the lists were before the selection
     this._page = null; // the open page, {kind: "group", "light", "control" or "suggestion", id}; none: the start page
     this._entry = null; // the browser history entry that shows: _view(), and steps, index and top (refer to _go)
@@ -762,11 +764,16 @@ class GroupManagerPanel extends HTMLElement {
       .sort((a, b) => a.what.localeCompare(b.what) || byArea(a, b));
   }
 
+  // The views or pages of a dashboard or screen with this item; without one: with anything of its card.
+  _placesOn(node, to = null) {
+    const ids = to ? [to.key, this._groupById(to.key)?.entity_id, to.part?.entity_id] : node.targets;
+    return node.board.places.filter((p) => p.entities.some((id) => ids.includes(id)));
+  }
+
   // Everything on the start page, and the connections between them. dev: the devices do it, not Home Assistant.
   _map() {
-    const hidden = this._hiddenLeft || [];
     // hidden items still count: a group does not lose its remote because the user hides the remotes
-    const controls = [...this._controlNodes(), ...this._boardNodes()].map((n) => ({ ...n, hide: hidden.includes(leftOf(n)) }));
+    const controls = [...this._controlNodes(), ...this._boardNodes()].map((n) => ({ ...n, hide: this._hiddenLeft.includes(leftOf(n)) }));
     const groups = (this._data?.groups || [])
       .filter((g) => !this._wholeOf(g.entity_id))
       .map((g) => {
@@ -875,6 +882,7 @@ class GroupManagerPanel extends HTMLElement {
       else if (e.link) lines.push(from === n ? "Leads it" : `Follows ${other.name}`);
       else if (from.col === "group") lines.push(from === n ? `Contains ${other.name}` : "Member");
       else if (to.col === "control") lines.push(from === n ? "Starts this automation" : `Started by ${other.name}`);
+      else if (from.board) lines.push(listed(this._placesOn(from, to).map((p) => p.name)));
       else {
         const target = this._groupById(to.key)?.entity_id || to.key;
         lines.push(...this._data.controls.filter((c) => this._controlKey(c) === from.key).flatMap((c) => this._does(c.does[target] || c.does[to.part?.entity_id] || [])));
@@ -1296,8 +1304,8 @@ class GroupManagerPanel extends HTMLElement {
   // They are behind a button, but a search finds them. None if nothing is connected yet.
   _others(map) {
     if (this._search.trim() || this._fewer()) return [];
-    // a light on a dashboard that shows has a line, so it is not one of the others
-    const others = map.lights.filter((n) => !n.groups && !n.count && !n.screens.some((s) => !this._hiddenLeft?.includes(s.screen.kind)));
+    // a light on a dashboard or screen that shows has a line; one that is not available stays with the others
+    const others = map.lights.filter((n) => !n.groups && !n.count && (n.gone || n.screens.every((s) => this._hiddenLeft.includes(s.screen.kind))));
     return others.length < map.lights.length ? others : [];
   }
 
@@ -1347,7 +1355,14 @@ class GroupManagerPanel extends HTMLElement {
     const place = this._placeOf(n);
     const count = (col) => near.filter((x) => x.col === col).length;
     const parts = [
-      count("control") && plural(count("control"), "control"),
+      ...[
+        ["control", (x) => !x.board],
+        ["dashboard", (x) => x.board?.kind === "dashboard"],
+        ["screen", (x) => x.board?.kind === "tessera"],
+      ].map(([word, is]) => {
+        const n = near.filter((x) => x.col === "control" && is(x)).length;
+        return n && plural(n, word);
+      }),
       count("group") && plural(count("group"), "group"),
       count("light") && this._counted(near.filter((x) => x.col === "light").map((x) => x.key)),
     ].filter(Boolean);
@@ -1381,6 +1396,14 @@ class GroupManagerPanel extends HTMLElement {
     return [...parts, others && plural(others, "other")].filter(Boolean).join(" and ") || "No members";
   }
 
+  // The suggested groups that show: not if the user hides all the remotes and automations that they are for.
+  _ideasNow(map) {
+    const ideas = this._ideas().filter((s) => !s.dismissed);
+    if (!map.controls.some((n) => n.hide && !n.board)) return ideas;
+    const shown = map.controls.filter((n) => !n.hide && !n.board && !n.old && !n.off);
+    return ideas.filter((s) => shown.some((n) => s.uses.some((u) => u.entity_id === n.key) || s.members.some((m) => n.targets.includes(m.entity_id))));
+  }
+
   // The items that show now, by area; a suggested group is in the area of its members.
   _areaBlocks(map) {
     const blocks = new Map();
@@ -1388,7 +1411,7 @@ class GroupManagerPanel extends HTMLElement {
     for (const { col } of COLS) for (const n of this._shown(map, col)) at(n.section)[col].push(n);
     for (const n of this._others(map)) at(n.section).others.push(n);
     if (!this._fewer())
-      for (const s of this._ideas().filter((x) => !x.dismissed)) {
+      for (const s of this._ideasNow(map)) {
         const areas = new Set(s.members.map((m) => this._areaName(this._areaOf(m.entity_id))));
         at((areas.size === 1 && [...areas][0]) || NO_AREA).ideas.push(s);
       }
@@ -1426,7 +1449,8 @@ class GroupManagerPanel extends HTMLElement {
     });
     const only = this._fewer();
     const more = cols.map(({ col, title, empty, none }) => {
-      const text = blocks.some(([, b]) => b[col].length || (col === "group" && b.ideas.length)) ? "" : only && !this._search.trim() ? none : this._search.trim() ? "No results found. Try changing the search." : empty;
+      const hides = col === "control" && this._hiddenLeft.length;
+      const text = hides || blocks.some(([, b]) => b[col].length || (col === "group" && b.ideas.length)) ? "" : only && !this._search.trim() ? none : this._search.trim() ? "No results found. Try changing the search." : empty;
       const extra = only ? "" : col === "control" ? this._offHtml(map) + this._oldHtml(map) + this._zhaHtml() : col === "group" ? this._dismissedHtml() : this._notLightsHtml();
       return `<div>${text ? `<h3 class="section">${title}</h3><p class="muted none">${text}</p>` : ""}${extra}</div>`;
     });
@@ -1668,7 +1692,7 @@ class GroupManagerPanel extends HTMLElement {
   }
 
   _controlMeta(node) {
-    if (node.board) return [[node.what, node.board.kind === "dashboard" && node.section, node.board.places.filter((p) => p.entities.some((id) => node.targets.includes(id))).map((p) => p.name).join(", ")], node.board.entity_id, this._areaLink(this._placeOf(node))];
+    if (node.board) return [[node.what, node.board.kind === "dashboard" && node.section, listed(this._placesOn(node).map((p) => p.name))], node.board.entity_id, this._areaLink(this._placeOf(node))];
     const x = node.remote;
     const area = this._areaLink(this._placeOf(node));
     if (!x) return [[node.what], node.controls[0].entity_id, area];
@@ -3820,6 +3844,7 @@ class GroupManagerPanel extends HTMLElement {
         try {
           localStorage.setItem(LEFT_KEY, JSON.stringify(this._hiddenLeft));
         } catch {} // no storage: until the page closes
+        if (this._sel && this._map().all.get(this._sel)?.hide) this._sel = null;
         this._renderLive();
         break;
       }

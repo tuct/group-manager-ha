@@ -18,6 +18,7 @@ The first version.
 - The page follows the Home Assistant design guidelines, in light and dark, on a desktop and on a phone.
 - Each group, light and switch shows what controls it: automations, scripts, IKEA BILRESA bindings, deCONZ rules, Zigbee bindings from Zigbee2MQTT and ZHA, remotes in the Hue app, and Z-Wave associations. For a remote, it shows what each button does.
 - An automation shows the remote that starts it, also if it listens to the MQTT topic of a Zigbee2MQTT remote.
+- The first list can also show dashboards and Tessera screens, with lines to their lights. Buttons at the top show or hide each type.
 - Icons on a card show that the item is on a dashboard or on a Tessera touch screen. The page of the item shows the names, below **Also on**.
 - The mark **Direct** with a remote icon shows lights and switches that a remote controls directly. The page of the item recommends a group.
 - The mark **Direct** with a robot icon shows lights and switches that an automation controls directly.

@@ -4,7 +4,7 @@
 
 The start page has one block for each area. The blocks are below each other. Areas with many connections between them are adjacent. Areas without a connection to another area are after them, and items without an area are in the last block. Each block has three lists:
 
-- **Remotes and automations**: the remotes, automations and scripts that control lights and switches.
+- **Remotes and automations**: the remotes, automations and scripts that control lights and switches. **Dashboards and screens** can be below them.
 - **Groups**: each group, with its kind, the number of its lights and the number of its controls.
 - **Lights and switches**: each light and switch. The page of the item shows its groups and its controls.
 
@@ -31,9 +31,22 @@ The mark **Can be a light** shows a switch that you can show as a light.
 
 A dashboard icon or a screen icon on a card shows that the item is on a dashboard or on a Tessera touch screen. Point to the icon to see the names. The page of the item also shows them.
 
-The blocks show only the lights and switches that are in a group or have a control. To see the others, select **Show … others** at the end of an area. They show in these lists: **Lights**, **Switches**, **From remotes** and **Unavailable**. **From remotes** has the switches and lights that are a part of a remote. The search field also finds the others.
+The blocks show only the lights and switches that are in a group or have a control. If dashboards or screens show, their available lights and switches show too. To see the others, select **Show … others** at the end of an area. They show in these lists: **Lights**, **Switches**, **From remotes** and **Unavailable**. **From remotes** has the switches and lights that are a part of a remote. The search field also finds the others.
 
 A small window and a phone show the blocks without lines.
+
+## Show or hide types
+
+The buttons adjacent to **Show** have these types: **Remotes**, **Automations**, **Dashboards** and **Screens**. **Automations** also includes scripts and the rules of deCONZ. From the start, the page shows remotes and automations.
+
+1. Select a type to show it.
+2. Select the type again to hide it.
+
+Your browser keeps this choice. The numbers on the cards do not change, because hidden items still control their lights. A suggested group does not show when all its remotes and automations are hidden.
+
+A dashboard has one card in each area where it is used. This card shows only the lights and groups of that area. To open the dashboard, select the card, and select **Open dashboard**.
+
+**Screens** are Tessera touch screens. A screen has one card, in the area of its device. It can also control lights in other areas. To change its tiles, select the card, and select **Open screen editor**.
 
 ## See what is connected
 

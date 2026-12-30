@@ -2,11 +2,12 @@
 
 [All documentation](README.md)
 
-Remotes, automations, scripts, groups, lights and switches can each have an area. The start page shows the items of each area together.
+Remotes, automations, scripts, groups, lights, switches and Tessera screens can each have an area. The start page shows the items of each area together.
 
 Group Manager suggests an area for each item that has none. The suggestion comes from the items that are connected to it:
 
 - A remote or an automation: the lights and groups that it controls.
+- A screen: the area with the same name, or the lights and groups that it controls.
 - A light or a switch: its groups, and the remotes and automations that control it.
 - A group: its members, and what controls it.
 

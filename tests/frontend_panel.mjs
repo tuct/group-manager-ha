@@ -6,7 +6,7 @@ import { test } from "node:test";
 let Panel;
 globalThis.HTMLElement = class {};
 globalThis.customElements = { get: () => null, define: (_name, value) => { Panel = value; } };
-const { groupId, learn, linePaths, nearOrder } = await import("../custom_components/group_manager/frontend/group-manager-panel.js");
+const { groupId, learn, leftHidden, linePaths, nearOrder } = await import("../custom_components/group_manager/frontend/group-manager-panel.js");
 
 // what the backend sends; test_integrations.py checks that this file is the same
 learn(JSON.parse(readFileSync(new URL("integrations.json", import.meta.url), "utf8")));
@@ -39,7 +39,7 @@ const PLUGS = helper("Plugs", ["switch.p1", "switch.p2"], { domain: "switch", en
 function panel(groups = [COUNTER, KITCHEN, LIVING, MATTER, PLUGS], states = {}) {
   const p = Object.create(Panel.prototype);
   p._data = { groups, suggestions: [], controls: [], networks: {}, errors: [] };
-  Object.assign(p, { _search: "", _othersToo: [], _oldToo: false, _dismissedToo: false, _viewed: "all", _listScroll: 0, _draft: null, _sel: null, _page: null, _entry: null, _form: null });
+  Object.assign(p, { _search: "", _othersToo: [], _oldToo: false, _dismissedToo: false, _viewed: "all", _hiddenLeft: [], _listScroll: 0, _draft: null, _sel: null, _page: null, _entry: null, _form: null });
   p._zha = { device: "", reading: false, result: null };
   p._dismissedToo = false;
   p._pending = null;
@@ -871,8 +871,105 @@ test("dashboards and Tessera screens: an icon for each kind on the card, with th
   assert.equal(map.all.get(COUNTER.id).count, 0);
 });
 
-test("a light that is only on a dashboard stays folded, and the search finds dashboards", () => {
+const left = (p) => p._shown(p._map(), "control").map((n) => n.key);
+const linesOf = (p, key) => p._shownEdges(p._map()).filter((e) => e.a === key).map((e) => e.b);
+
+test("dashboards and screens are on the left, with lines; a dashboard has a card in each area", () => {
   const p = screened();
+  p._hass.entities["text.Hall"] = { platform: "esphome", device_id: "hall" };
+  p._hass.devices = { ...p._hass.devices, hall: { area_id: "office" } };
+  const map = p._map();
+  const boards = map.controls.filter((n) => n.board);
+  const cards = boards.filter((n) => n.board.kind === "dashboard");
+  assert.ok(cards.length);
+  for (const n of cards) {
+    assert.equal(n.key, `${DASHBOARD.id}|${n.section}`);
+    for (const e of map.edges.filter((x) => x.a === n.key)) assert.equal(map.all.get(e.b).section, n.section);
+  }
+  assert.deepEqual(boards.filter((n) => n.board.kind === "tessera").map((n) => [n.name, n.section, n.gone]).sort(), [["Desk", "No area", true], ["Hall", "Office", false]]);
+  const hall = boards.find((n) => n.name === "Hall").key;
+  assert.deepEqual(linesOf(p, hall), [COUNTER.id]);
+  assert.ok(p._shownEdges(map).filter((e) => e.a === hall).every((e) => !e.direct && !e.dev));
+  assert.match(p._colsHtml(map), /<h3 class="section">Dashboards and screens<[\s\S]*Hall/);
+  // the bar: what it is, where it is, and a link in place of a page
+  p._sel = hall;
+  assert.match(p._barHtml(map), /Tessera screen[\s\S]*Connected to 1 group[\s\S]*data-action="area"[\s\S]*Open screen editor/);
+  assert.doesNotMatch(p._barHtml(map), /Open details/);
+  p._sel = cards[0].key;
+  assert.match(p._barHtml(map), /Dashboard[\s\S]*Home[\s\S]*Open dashboard/);
+  assert.doesNotMatch(p._barHtml(map), /data-action="area"/);
+  p._sel = COUNTER.id;
+  assert.match(p._barHtml(map), /1 dashboard, 2 screens/);
+});
+
+test("a dashboard card is only about its own area, also through a group", () => {
+  const p = screened();
+  p._hass.entities["light.counter"] = { ...p._hass.entities["light.counter"], platform: "deconz", area_id: "kitchen" };
+  p._hass.entities["light.b"] = { ...p._hass.entities["light.b"], area_id: "office" };
+  p._hass.states["light.b"] = { entity_id: "light.b", state: "on", attributes: {} };
+  const map = p._map();
+  const card = `${DASHBOARD.id}|Kitchen`;
+  assert.ok(map.edges.some((e) => e.a === card && e.b === COUNTER.id) && map.edges.some((e) => e.a === COUNTER.id && e.b === "light.b"));
+  assert.ok(!p._path(map.edges, card).near.has("light.b"));
+  assert.ok(!p._path(map.edges, "light.b").near.has(card));
+  assert.ok(p._path(map.edges, COUNTER.id).near.has(card));
+});
+
+test("the user can hide each type on the left; the facts of the groups stay", () => {
+  // from the start: remotes and automations
+  assert.deepEqual(leftHidden(null), ["dashboard", "tessera"]);
+  assert.deepEqual([leftHidden([]), leftHidden(["remote", "gone"]), leftHidden("x")], [[], ["remote"], ["dashboard", "tessera"]]);
+  const p = moving(connected());
+  p._data.screens = [DASHBOARD, tessera("Hall", ["light.a"])];
+  const click = (value) => p._onClick({ target: { closest: () => ({ dataset: { action: "left", value } }) }, preventDefault() {}, composedPath: () => [] });
+  const has = () => [left(p).includes("r1"), left(p).includes("automation.leave"), left(p).some((k) => k.startsWith("dashboard:")), left(p).some((k) => k.startsWith("tessera:"))];
+  const counts = () => p._map().groups.map((n) => n.count);
+  const before = counts();
+  assert.deepEqual(has(), [true, true, true, true]);
+  p._sel = "r1";
+  click("remote");
+  assert.equal(p._sel, null); // a hidden item is not selected
+  assert.deepEqual(has(), [false, true, true, true]);
+  click("automation");
+  assert.deepEqual(has(), [false, false, true, true]);
+  assert.deepEqual(counts(), before);
+  assert.ok(p._shownEdges(p._map()).every((e) => e.a !== "r1"));
+  assert.match(p._leftHtml(), /data-value="remote" aria-pressed="false"[\s\S]*data-value="dashboard" aria-pressed="true"/);
+  p._hiddenLeft = ["remote", "automation", "dashboard", "tessera"];
+  assert.doesNotMatch(p._colsHtml(p._map()), /No remote or automation found/); // they are only hidden
+  click("remote");
+  assert.deepEqual(has(), [true, false, false, false]);
+});
+
+test("a suggested group goes away with the remotes and automations that it is for", () => {
+  const p = suggesting([OUTDOOR]);
+  const now = () => p._ideasNow(p._map()).map((s) => s.id);
+  p._data.controls = [{ id: "automation.on", entity_id: "automation.on", kind: "automation", name: "On", certain: true, triggers: [], does: Object.fromEntries(OUTDOOR.members.map((m) => [m.entity_id, []])) }];
+  assert.ok(now().includes(OUTDOOR.id));
+  p._hiddenLeft = ["remote"];
+  assert.ok(now().includes(OUTDOOR.id));
+  p._hiddenLeft = ["automation"];
+  assert.deepEqual(now(), []);
+});
+
+test("a screen without an area: the area with its name, or the one of its lights", () => {
+  const p = screened();
+  p._data.screens = [tessera("Kitchen", ["light.desk"]), tessera("Desk", ["light.desk"]), DASHBOARD];
+  for (const name of ["Kitchen", "Desk"]) {
+    p._hass.entities[`text.${name}`] = { platform: "esphome", device_id: `screen${name}` };
+    p._hass.devices = { ...p._hass.devices, [`screen${name}`]: { area_id: null } };
+  }
+  const items = p._areaItems().filter((x) => x.what === "Screen");
+  assert.deepEqual(items.map((x) => [x.name, p._areaName(x.suggested[0]?.area), x.suggested[0]?.why]), [["Desk", "Office", `It controls ${p._name("light.desk")}`], ["Kitchen", "Kitchen", "It has the name of this area"]]);
+});
+
+test("a light on a dashboard shows, unless it is unavailable; the search finds dashboards", () => {
+  const p = screened();
+  assert.deepEqual(names(p._others(p._map())), []);
+  p._hiddenLeft = ["dashboard", "tessera"];
+  assert.deepEqual(names(p._others(p._map())), ["light.plain"]);
+  p._hiddenLeft = [];
+  p._hass = { ...p._hass, states: { ...p._hass.states, "light.plain": { entity_id: "light.plain", state: "unavailable", attributes: {} } } };
   assert.deepEqual(names(p._others(p._map())), ["light.plain"]);
   p._search = "overview";
   assert.deepEqual(names(p._shown(p._map(), "light")), ["light.plain"]);
