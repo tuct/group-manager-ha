@@ -801,6 +801,10 @@ class GroupManagerPanel extends HTMLElement {
       for (const id of n.targets) if (sections.has(keyOf(id))) areas.set(sections.get(keyOf(id)), [...(areas.get(sections.get(keyOf(id))) || []), id]);
       for (const [section, targets] of areas) controls.push({ ...n, key: `${n.key}|${section}`, section, targets });
     }
+    // the area of each item, for _path: a dashboard card is only about its own area
+    for (const n of controls) sections.set(n.key, n.section);
+    this._sections = sections;
+    this._dashboards = new Set(controls.filter((n) => n.board?.kind === "dashboard").map((n) => n.key));
     const all = new Map([...controls.filter((n) => !n.off), ...groups, ...lights].map((n) => [n.key, n]));
     const edges = [];
     const known = new Set();
@@ -841,7 +845,10 @@ class GroupManagerPanel extends HTMLElement {
     const lit = new Set();
     for (const [from, to] of [["a", "b"], ["b", "a"]]) {
       const seen = new Set([key]);
-      for (const x of seen) for (const e of edges) if (e[from] === x) seen.add(e[to]) && lit.add(e);
+      const away = (x) => this._sections?.get(x) !== this._sections?.get(key);
+      // not from a dashboard card to another area, and not from an item to the card of another area
+      const skip = (x) => (this._dashboards?.has(key) || this._dashboards?.has(x)) && away(x);
+      for (const x of seen) for (const e of edges) if (e[from] === x && !skip(e[to])) seen.add(e[to]) && lit.add(e);
       for (const x of seen) near.add(x);
     }
     near.delete(key);
