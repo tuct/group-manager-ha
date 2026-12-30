@@ -118,7 +118,6 @@ const COLS = [
   { col: "light", title: "Lights and switches", empty: "No lights or switches yet. Add one to Home Assistant.", none: "No lights or switches." },
 ];
 const NO_AREA = "No area";
-const ALL_AREAS = "All areas"; // dashboards, which have no area: the first block
 // "No area" is the last one; in an area, what is not available is last
 const areaOrder = (a, b) => (a === NO_AREA) - (b === NO_AREA) || a.localeCompare(b);
 const byArea = (a, b) => areaOrder(a.section, b.section) || !!a.gone - !!b.gone || a.name.localeCompare(b.name);
@@ -757,7 +756,7 @@ class GroupManagerPanel extends HTMLElement {
   _boardNodes() {
     return (this._data?.screens || [])
       .map((s) => ({
-        col: "control", key: s.id, name: s.name, what: s.kind === "dashboard" ? "Dashboard" : "Tessera screen", icon: s.kind, section: s.entity_id ? this._areaName(this._areaOf(s.entity_id)) || NO_AREA : ALL_AREAS,
+        col: "control", key: s.id, name: s.name, what: s.kind === "dashboard" ? "Dashboard" : "Tessera screen", icon: s.kind, section: this._areaName(this._areaOf(s.entity_id)) || NO_AREA,
         gone: this._screenGone(s), connections: [], targets: [...new Set(s.places.flatMap((p) => p.entities))], starts: [], board: s,
       }))
       .sort((a, b) => a.what.localeCompare(b.what) || byArea(a, b));
@@ -790,6 +789,18 @@ class GroupManagerPanel extends HTMLElement {
         plug: !!this._switchOf(l.entity_id), connections: [this._connection(l.entity_id)], count: 0, groups: l.controls.through.length, gone: l.gone, screens: this._screensOf(l.entity_id), direct: directs.has(l.entity_id), automated: !directs.has(l.entity_id) && automated.has(l.entity_id), asLight: asLights.has(l.entity_id),
       }))
       .sort(byArea);
+    // a dashboard has no area: one card in each area that it has a light of
+    const keyOf = (entityId) => (this._wholeOf(entityId) || this._groupOf(entityId))?.id || entityId;
+    const sections = new Map([...groups, ...lights].map((n) => [n.key, n.section]));
+    for (const n of controls.splice(0)) {
+      if (n.board?.kind !== "dashboard") {
+        controls.push(n);
+        continue;
+      }
+      const areas = new Map();
+      for (const id of n.targets) if (sections.has(keyOf(id))) areas.set(sections.get(keyOf(id)), [...(areas.get(sections.get(keyOf(id))) || []), id]);
+      for (const [section, targets] of areas) controls.push({ ...n, key: `${n.key}|${section}`, section, targets });
+    }
     const all = new Map([...controls.filter((n) => !n.off), ...groups, ...lights].map((n) => [n.key, n]));
     const edges = [];
     const known = new Set();
@@ -799,7 +810,6 @@ class GroupManagerPanel extends HTMLElement {
       known.add(key);
       edges.push({ a: from.key, b: to, dev: !!dev, ...(from.board ? { board: true } : {}), ...(link ? { link } : {}) });
     };
-    const keyOf = (entityId) => (this._wholeOf(entityId) || this._groupOf(entityId))?.id || entityId;
     for (const n of controls) {
       if (n.old || n.off) continue;
       for (const id of n.targets) connect(n, keyOf(id), n.byDevice);
@@ -1382,7 +1392,7 @@ class GroupManagerPanel extends HTMLElement {
     // the page is drawn for each new state, so sort only after a change of the connections
     const key = JSON.stringify([names, links]);
     if (this._near?.key !== key) this._near = { key, order: nearOrder(names, links) };
-    return [ALL_AREAS, ...this._near.order.filter((name) => name !== ALL_AREAS)].filter((name) => blocks.has(name)).map((name) => [name, blocks.get(name)]);
+    return this._near.order.filter((name) => blocks.has(name)).map((name) => [name, blocks.get(name)]);
   }
 
   // One block for each area, with all types; below them what belongs to no block.
@@ -1651,7 +1661,7 @@ class GroupManagerPanel extends HTMLElement {
   }
 
   _controlMeta(node) {
-    if (node.board) return [[node.what, node.board.places.map((p) => p.name).join(", ")], node.board.entity_id, this._areaLink(this._placeOf(node))];
+    if (node.board) return [[node.what, node.board.kind === "dashboard" && node.section, node.board.places.filter((p) => p.entities.some((id) => node.targets.includes(id))).map((p) => p.name).join(", ")], node.board.entity_id, this._areaLink(this._placeOf(node))];
     const x = node.remote;
     const area = this._areaLink(this._placeOf(node));
     if (!x) return [[node.what], node.controls[0].entity_id, area];
