@@ -12,7 +12,11 @@
   },
   "config_subentries": {
     "group": {
-      "entry_type": "Group"
+      "entry_type": "Group",
+      "initiate_flow": {
+        "user": "Create group"
+      },
+      "step": {}
     }
   },
   "options": {
