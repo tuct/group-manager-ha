@@ -1,0 +1,44 @@
+name: Compatibility
+
+# Each night: does Group Manager still work with the real integrations, in the
+# newest Home Assistant and in its beta? compat/check.py tells what it checks.
+# GitHub sends an email if a run fails.
+on:
+  schedule:
+    - cron: '43 3 * * *'
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compat:
+    name: Home Assistant ${{ matrix.version }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - version: release
+            pre: ''
+          - version: beta
+            pre: '--pre'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+
+      - name: Install Home Assistant
+        run: pip install ${{ matrix.pre }} homeassistant
+
+      - name: Install what the integrations need
+        run: |
+          python compat/check.py --requirements > requirements.out
+          pip install $(cat requirements.out)
+
+      - name: Check
+        run: python compat/check.py

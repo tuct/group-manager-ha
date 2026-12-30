@@ -17,11 +17,7 @@ GROUP_DOMAINS: Final = ("light", "switch")
 SOURCE_HELPER: Final = "helper"  # a Group helper (Settings > Helpers)
 SOURCE_OWN: Final = "own"  # Group Manager's own group (own_groups.py)
 SOURCE_YAML: Final = "yaml_group"  # a group from configuration.yaml
-SOURCE_DECONZ: Final = "deconz"
-SOURCE_ZHA: Final = "zha"
-SOURCE_Z2M: Final = "z2m"
-SOURCE_HUE: Final = "hue"  # the rooms and zones of a Philips Hue bridge
-SOURCE_MATTER: Final = "matter_helper"  # Matter Binding Helper's group entities
+# the other ones are the keys of the integrations (integration.py)
 
 # how a group switches its members
 MECHANISM_NATIVE: Final = "native_multicast"  # one message on the network, all at once

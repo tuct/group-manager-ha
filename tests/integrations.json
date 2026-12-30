@@ -1,0 +1,126 @@
+{
+  "bilresa": {
+    "key": "bilresa",
+    "label": "IKEA BILRESA",
+    "where": "IKEA BILRESA",
+    "domain": "ikea_bilresa",
+    "platform": "",
+    "device_prefix": "",
+    "protocol": "matter",
+    "native_groups": false,
+    "group_domains": [
+      "light",
+      "switch"
+    ],
+    "group_attribute": "",
+    "group_is_device": false,
+    "remotes": true,
+    "by_device": false,
+    "sender": "The remote",
+    "reads": "IKEA BILRESA bindings",
+    "rule": ""
+  },
+  "deconz": {
+    "key": "deconz",
+    "label": "deCONZ",
+    "where": "deCONZ (Phoscon)",
+    "domain": "deconz",
+    "platform": "deconz",
+    "device_prefix": "",
+    "protocol": "zigbee",
+    "native_groups": true,
+    "group_domains": [
+      "light"
+    ],
+    "group_attribute": "is_deconz_group",
+    "group_is_device": true,
+    "remotes": true,
+    "by_device": true,
+    "sender": "The deCONZ gateway",
+    "reads": "deCONZ rules",
+    "rule": "deCONZ rule"
+  },
+  "hue": {
+    "key": "hue",
+    "label": "Philips Hue",
+    "where": "the Hue app",
+    "domain": "hue",
+    "platform": "hue",
+    "device_prefix": "",
+    "protocol": "zigbee",
+    "native_groups": true,
+    "group_domains": [
+      "light"
+    ],
+    "group_attribute": "is_hue_group",
+    "group_is_device": true,
+    "remotes": false,
+    "by_device": false,
+    "sender": "The remote",
+    "reads": "",
+    "rule": ""
+  },
+  "matter_helper": {
+    "key": "matter_helper",
+    "label": "Matter Binding Helper",
+    "where": "Matter Binding Helper",
+    "domain": "",
+    "platform": "",
+    "device_prefix": "",
+    "protocol": "",
+    "native_groups": false,
+    "group_domains": [
+      "light",
+      "switch"
+    ],
+    "group_attribute": "matter_group_id",
+    "group_is_device": false,
+    "remotes": false,
+    "by_device": false,
+    "sender": "The remote",
+    "reads": "",
+    "rule": ""
+  },
+  "z2m": {
+    "key": "z2m",
+    "label": "Zigbee2MQTT",
+    "where": "Zigbee2MQTT",
+    "domain": "mqtt",
+    "platform": "mqtt",
+    "device_prefix": "zigbee2mqtt_",
+    "protocol": "zigbee",
+    "native_groups": true,
+    "group_domains": [
+      "light",
+      "switch"
+    ],
+    "group_attribute": "",
+    "group_is_device": false,
+    "remotes": true,
+    "by_device": true,
+    "sender": "The remote",
+    "reads": "Zigbee2MQTT bindings",
+    "rule": ""
+  },
+  "zha": {
+    "key": "zha",
+    "label": "ZHA",
+    "where": "ZHA",
+    "domain": "zha",
+    "platform": "zha",
+    "device_prefix": "",
+    "protocol": "zigbee",
+    "native_groups": true,
+    "group_domains": [
+      "light",
+      "switch"
+    ],
+    "group_attribute": "",
+    "group_is_device": false,
+    "remotes": true,
+    "by_device": true,
+    "sender": "The remote",
+    "reads": "ZHA bindings",
+    "rule": ""
+  }
+}

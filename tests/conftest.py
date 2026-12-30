@@ -7,6 +7,8 @@ tests hand in as stubs.
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -16,6 +18,11 @@ from custom_components.group_manager.const import DOMAIN
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.setup import async_setup_component
+
+# the descriptions of the integrations, as the page gets them
+INTEGRATIONS_JSON = json.loads(
+    Path(__file__).with_name("integrations.json").read_text(encoding="utf-8")
+)
 
 
 @pytest.fixture(autouse=True)

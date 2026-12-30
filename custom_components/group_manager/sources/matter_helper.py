@@ -9,13 +9,18 @@ to each member's entity, so the members switch one after another.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from typing import Any
+
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 
-from ..const import GROUP_DOMAINS, MECHANISM_PER_MEMBER, SOURCE_MATTER
+from ..const import GROUP_DOMAINS, MECHANISM_PER_MEMBER
+from ..integration import Integration, register
 from ..model import Group, area_of, make_member
-from . import StaticSource
+from . import Parts, StaticSource
 
+SOURCE_MATTER = "matter_helper"
 MATTER_GROUP_ATTR = "matter_group_id"
 # the helper's sidebar page
 PANEL_PATH = "/matter-binding-helper-panel"
@@ -51,3 +56,18 @@ class MatterHelperSource(StaticSource):
                     )
                 )
         return groups
+
+
+MATTER_HELPER = register(
+    Integration(
+        key=SOURCE_MATTER,
+        label="Matter Binding Helper",
+        where="Matter Binding Helper",
+        group_attribute=MATTER_GROUP_ATTR,
+    )
+)
+
+
+def make(hass: HomeAssistant, options: Mapping[str, Any]) -> Parts:
+    """The Matter groups."""
+    return Parts(sources=[MatterHelperSource()])

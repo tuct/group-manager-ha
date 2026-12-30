@@ -13,12 +13,10 @@ from typing import Any
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 
-from .const import DOMAIN, PROTOCOL_GROUP, PROTOCOL_MATTER, PROTOCOL_ZIGBEE
+from .const import DOMAIN, PROTOCOL_GROUP, PROTOCOL_MATTER
+from .integration import INTEGRATIONS
 
 # integrations whose entities talk Zigbee by themselves
-_ZIGBEE_PLATFORMS = frozenset({"zha", "deconz", "hue"})
-# Zigbee2MQTT's devices in the MQTT integration: ("mqtt", "zigbee2mqtt_<ieee>")
-Z2M_ID_PREFIX = "zigbee2mqtt_"
 
 
 # the integration of "Show as": a switch that is shown as a light, for example
@@ -67,7 +65,7 @@ class Control:
     """Something that controls lights, switches or groups: an automation, or a remote's binding."""
 
     id: str  # unique on the page
-    kind: str  # automation, script, bilresa, deconz, z2m or zha
+    kind: str  # automation, script, or the key of an integration
     name: str  # the automation, or the remote
     # what each button does with each entity: {"light.a": [{"part": "Button 1", "press": "hold",
     # "does": ["dim"]}]}; the words are in controls.py. No part and press: it is not known, or
@@ -105,21 +103,23 @@ def member_protocol(hass: HomeAssistant, entry: er.RegistryEntry | None) -> str:
     if entry is None:
         return "unknown"
     platform = entry.platform
-    if platform in _ZIGBEE_PLATFORMS:
-        return PROTOCOL_ZIGBEE
     if platform == "matter":
         return PROTOCOL_MATTER
     if platform in ("group", DOMAIN):
         return PROTOCOL_GROUP
     if platform == SWITCH_AS_X and (switch := shown_switch(hass, entry)):
         return member_protocol(hass, switch)
-    if platform == "mqtt" and entry.device_id:
-        device = dr.async_get(hass).async_get(entry.device_id)
+    for integration in INTEGRATIONS.values():
+        if integration.platform != platform:
+            continue
+        if not integration.device_prefix:
+            return integration.protocol
+        device = dr.async_get(hass).async_get(entry.device_id) if entry.device_id else None
         if device and any(
-            domain == "mqtt" and ident.startswith(Z2M_ID_PREFIX)
+            domain == platform and ident.startswith(integration.device_prefix)
             for domain, ident in device.identifiers
         ):
-            return PROTOCOL_ZIGBEE
+            return integration.protocol
     return platform
 
 

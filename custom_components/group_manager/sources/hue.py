@@ -14,15 +14,20 @@ group. Its groups are not shown.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from typing import Any
+
 from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 
-from ..const import MECHANISM_NATIVE, SOURCE_HUE
+from ..const import MECHANISM_NATIVE, PROTOCOL_ZIGBEE
+from ..integration import Integration, register
 from ..model import Group, area_of, make_member
-from . import WARNING_OTHER_MEMBERS, StaticSource
+from . import WARNING_OTHER_MEMBERS, Parts, StaticSource
 
 HUE_DOMAIN = "hue"
+SOURCE_HUE = "hue"
 HUE_GROUP_ATTR = "is_hue_group"
 
 
@@ -77,3 +82,25 @@ class HueSource(StaticSource):
             )
         self._known = known
         return groups
+
+
+HUE = register(
+    Integration(
+        key=SOURCE_HUE,
+        label="Philips Hue",
+        where="the Hue app",
+        domain=HUE_DOMAIN,
+        platform=HUE_DOMAIN,
+        protocol=PROTOCOL_ZIGBEE,
+        native_groups=True,
+        # the switches of a bridge turn its automations on and off; they are not devices
+        group_domains=("light",),
+        group_attribute=HUE_GROUP_ATTR,
+        group_is_device=True,
+    )
+)
+
+
+def make(hass: HomeAssistant, options: Mapping[str, Any]) -> Parts:
+    """The rooms and zones."""
+    return Parts(sources=[HueSource()])

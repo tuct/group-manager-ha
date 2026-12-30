@@ -13,7 +13,7 @@ from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import area_registry as ar, entity_registry as er
 from homeassistant.util import dt as dt_util
 
-from .conftest import add_entity, setup_group_manager
+from .conftest import INTEGRATIONS_JSON, add_entity, setup_group_manager
 
 
 async def test_config_flow(hass: HomeAssistant) -> None:
@@ -58,6 +58,7 @@ async def test_websocket(hass: HomeAssistant, hass_ws_client, group_setup: None)
         "networks": {},
         "links": {},
         "show_as": {"switches": [], "lights": []},
+        "integrations": INTEGRATIONS_JSON,
         "errors": [],
     }
 

@@ -15,14 +15,14 @@ from custom_components.group_manager.sources.deconz import DeconzSource
 from custom_components.group_manager.sources.hue import HueSource
 from custom_components.group_manager.sources.matter_helper import MatterHelperSource
 from custom_components.group_manager.sources.yaml_group import YamlGroupSource
-from custom_components.group_manager.sources.z2m import GROUP_ID_PREFIX, Z2mSource
+from custom_components.group_manager.sources.z2m import Z2mSource, group_id_prefix
 from custom_components.group_manager.sources.zha import ZhaSource
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar, device_registry as dr
 from homeassistant.setup import async_setup_component
 
-from .conftest import add_device, add_entity, by_name
+from .conftest import INTEGRATIONS_JSON, add_device, add_entity, by_name
 
 
 def snapshot(hass: HomeAssistant, *sources) -> dict:
@@ -239,6 +239,7 @@ async def test_deconz_not_loaded(hass: HomeAssistant) -> None:
         "networks": {},
         "links": {},
         "show_as": {"switches": [], "lights": []},
+        "integrations": INTEGRATIONS_JSON,
         "errors": [],
     }
 
@@ -268,6 +269,7 @@ async def test_zha_component_without_setup(hass: HomeAssistant) -> None:
         "networks": {},
         "links": {},
         "show_as": {"switches": [], "lights": []},
+        "integrations": INTEGRATIONS_JSON,
         "errors": [],
     }
 
@@ -328,16 +330,22 @@ async def test_native_group_with_other_members(hass: HomeAssistant, zha_loaded: 
         assert [m["entity_id"] for m in group["members"]] == ["light.lamp"]
 
 
-async def test_z2m(hass: HomeAssistant) -> None:
+@pytest.mark.parametrize(
+    ("base", "code"),
+    [("zigbee2mqtt", "1221051039810110150109113116116"), ("z2m/up", "1225010947117112")],
+)
+async def test_z2m(hass: HomeAssistant, base: str, code: str) -> None:
     """Zigbee2MQTT's groups payload: group entity by its device, members by IEEE address."""
     entry, group_dev = add_device(
-        hass, "mqtt", "Office group", identifiers={("mqtt", f"{GROUP_ID_PREFIX}7")}
+        hass, "mqtt", "Office group", identifiers={("mqtt", f"zigbee2mqtt_{code}_7")}
     )
     add_entity(hass, "mqtt", "light.office", device=group_dev, entry=entry)
     _, bulb = add_device(hass, "mqtt", "Office bulb", identifiers={("mqtt", "zigbee2mqtt_0xabc")})
     add_entity(hass, "mqtt", "light.office_bulb", device=bulb, entry=entry)
-    source = Z2mSource("zigbee2mqtt")
-    assert source.topic == "zigbee2mqtt/bridge/groups"
+    source = Z2mSource(base)
+    assert source.topic == f"{base}/bridge/groups"
+    # another base topic is another code
+    assert group_id_prefix(base) == f"zigbee2mqtt_{code}_"
     source.update(
         json.dumps(
             [

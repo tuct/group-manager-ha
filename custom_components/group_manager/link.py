@@ -42,6 +42,7 @@ from homeassistant.helpers.target import TargetSelection, async_extract_referenc
 
 from .const import DOMAIN, GROUP_DOMAINS, MECHANISM_NATIVE, SOURCE_HELPER, SOURCE_OWN
 from .helpers_flow import ERR_INVALID, ERR_NOT_FOUND, HelperError
+from .integration import device_kinds
 from .model import Control, Group
 from .sources import WARNING_OTHER_MEMBERS
 
@@ -49,7 +50,6 @@ _LOGGER = logging.getLogger(__name__)
 
 _STORAGE_VERSION = 1
 # remotes that control their targets without Home Assistant
-DIRECT_KINDS = frozenset({"deconz", "z2m", "zha"})
 # the groups that can be kept together: the ones that this page makes
 _SOURCES = frozenset({SOURCE_HELPER, SOURCE_OWN})
 
@@ -430,7 +430,8 @@ def _is_known(state: State | None) -> bool:
 
 def _direct(controls: Iterable[Control]) -> set[str]:
     """What remotes control without Home Assistant."""
-    return {e for c in controls if c.kind in DIRECT_KINDS and not c.warning for e in c.does}
+    direct = device_kinds()
+    return {e for c in controls if c.kind in direct and not c.warning for e in c.does}
 
 
 def _link(

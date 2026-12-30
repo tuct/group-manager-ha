@@ -26,6 +26,7 @@ from .cards import use_on_cards
 from .const import DOMAIN, MECHANISM_PER_MEMBER, SOURCE_OWN
 from .follow import async_replaced
 from .helpers_flow import ERR_INVALID, ERR_NOT_FOUND, HelperError, id_name
+from .integration import device_kinds
 from .model import Control, Group, entity_name, make_member
 from .screens import Screen
 from .sources import WARNING_OTHER_MEMBERS
@@ -53,9 +54,6 @@ LEFT_YAML = "yaml"  # the editor of Home Assistant cannot save it
 LEFT_CARD = "card"  # a card selects its entity with a template
 LEFT_DEVICE = "device"  # the binding is in the remote, or in the gateway
 LEFT_TESSERA = "tessera"
-
-# remotes that control their targets without Home Assistant
-_DEVICE_KINDS = frozenset({"deconz", "z2m", "zha"})
 
 
 @dataclass(slots=True)
@@ -332,7 +330,7 @@ class GroupUsage:
         found += [
             _Item("remote", c.id, c.name, c.edit_url, left=[LEFT_DEVICE])
             for c in self._controls()
-            if c.kind in _DEVICE_KINDS and not c.warning and members & c.does.keys()
+            if c.kind in device_kinds() and not c.warning and members & c.does.keys()
         ]
         found += [
             _Item("tessera", s.id, s.name, s.url, left=[LEFT_TESSERA])

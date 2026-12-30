@@ -1,11 +1,15 @@
 // The panel's logic without a browser: commands, advice, the start page and its lines, the pages of one item, the form.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 let Panel;
 globalThis.HTMLElement = class {};
 globalThis.customElements = { get: () => null, define: (_name, value) => { Panel = value; } };
-const { groupId, linePaths, nearOrder } = await import("../custom_components/group_manager/frontend/group-manager-panel.js");
+const { groupId, learn, linePaths, nearOrder } = await import("../custom_components/group_manager/frontend/group-manager-panel.js");
+
+// what the backend sends; test_integrations.py checks that this file is the same
+learn(JSON.parse(readFileSync(new URL("integrations.json", import.meta.url), "utf8")));
 
 const PLATFORMS = {
   "light.a": "deconz", "light.b": "deconz", "light.c": "deconz", "light.sofa": "zha", "light.floor": "zha",
@@ -2111,7 +2115,7 @@ test("Philips Hue rooms are native groups, and the hint names the Hue app", () =
   assert.equal(p._areaPlace("light.den").key, "device:light.den");
   assert.equal(p._facts(["light.h1", "light.h2", "light.desk"], "light").advice.ready, den);
   assert.match(p._facts(["light.h1", "light.h3"], "light").advice.text, /^Create a native group in the Hue app with/);
-  // another bridge is another network, and the switches of a bridge are not devices
+  // another bridge is another network, and the switches of a bridge cannot be in a group
   assert.equal(p._facts(["light.h1", "light.other"], "light").advice, null);
-  assert.equal(p._talks("switch.rule").network, null);
+  assert.equal(p._canGroup("hue", "switch"), false);
 });

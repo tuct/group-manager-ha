@@ -36,6 +36,7 @@ from .const import DOMAIN, GROUP_DOMAINS, REFRESH_DELAY
 from .controls import Reader
 from .follow import async_followers
 from .group_usage import GroupUsage
+from .integration import INTEGRATIONS, for_page
 from .link import GroupLinks
 from .model import Control, Group
 from .networks import matter_networks
@@ -48,9 +49,8 @@ from .suggestions import async_suggestions
 _LOGGER = logging.getLogger(__name__)
 
 # config entries whose changes change groups, or what controls them
-_WATCHED_ENTRY_DOMAINS = frozenset(
-    {DOMAIN, "group", "deconz", "hue", "zha", "mqtt", "matter", "ikea_bilresa", "switch_as_x"}
-)
+# (and the ones of the integrations)
+_WATCHED_ENTRY_DOMAINS = frozenset({DOMAIN, "group", "matter", "switch_as_x"})
 # what the suggestions come from; a script has no event for a reload, but its state
 # goes and comes back
 _SUGGESTION_DOMAINS = frozenset({"automation", "script"})
@@ -159,6 +159,7 @@ class GroupIndex:
             "screens": [asdict(s) for s in screens],
             "networks": matter_networks(self.hass),
             "show_as": show_as,
+            "integrations": for_page(),
             "errors": errors,
         }
 
@@ -308,5 +309,6 @@ class GroupIndex:
 
     @callback
     def _on_entry(self, change: ConfigEntryChange, entry: ConfigEntry) -> None:
-        if entry.domain in _WATCHED_ENTRY_DOMAINS:
+        others = {integration.domain for integration in INTEGRATIONS.values()}
+        if entry.domain in _WATCHED_ENTRY_DOMAINS or entry.domain in others:
             self.async_schedule()

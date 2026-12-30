@@ -27,8 +27,8 @@ from homeassistant.helpers import config_validation as cv, entity_registry as er
 
 from . import helpers_flow
 from .const import DOMAIN, GROUP_DOMAINS, SOURCE_HELPER, SOURCE_OWN
-from .controls import ReadError, ZhaReader
 from .model import area_of
+from .sources.zha import ReadError, ZhaReader
 
 if TYPE_CHECKING:
     from .index import GroupIndex

@@ -1,9 +1,9 @@
 """Group Manager: every light and switch group in Home Assistant on one page.
 
-The sources (sources/) find the groups: Group helpers, YAML groups, deCONZ,
-ZHA and Zigbee2MQTT groups, and the Matter Binding Helper's Matter groups.
-The readers (controls.py) find what controls them, and on which dashboards and
-Tessera screens they are (screens.py). The index (index.py) collects all of it
+The sources (sources/) find the groups: Group helpers, YAML groups, and the groups
+of other integrations. Each integration has one file (sources/registry.py). The
+readers (controls.py, sources/) find what controls the groups, and on which
+dashboards and Tessera screens they are (screens.py). The index (index.py) collects all of it
 and follows changes. The sidebar panel
 (panel.py, frontend/) shows them through the WebSocket commands
 (websocket.py), and makes and changes groups: its own (own_groups.py, light.py)
@@ -20,18 +20,14 @@ from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.typing import ConfigType
 
 from . import websocket
-from .const import CONF_Z2M_BASE_TOPIC, DEFAULT_Z2M_BASE_TOPIC, DOMAIN
-from .controls import AutomationReader, BilresaReader, DeconzReader, Z2mReader, ZhaReader
+from .const import DOMAIN
+from .controls import AutomationReader
 from .index import GroupIndex
 from .panel import async_register_panel, async_remove_panel
 from .screens import DashboardReader, TesseraReader
-from .sources.deconz import DeconzSource
 from .sources.helper import HelperSource
-from .sources.hue import HueSource
-from .sources.matter_helper import MatterHelperSource
+from .sources.registry import make_all
 from .sources.yaml_group import YamlGroupSource
-from .sources.z2m import Z2mSource
-from .sources.zha import ZhaSource
 
 type GroupManagerConfigEntry = ConfigEntry[GroupIndex]
 
@@ -48,25 +44,11 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
 async def async_setup_entry(hass: HomeAssistant, entry: GroupManagerConfigEntry) -> bool:
     """Collect the groups; follow them once Home Assistant has started."""
-    z2m = Z2mSource(entry.options.get(CONF_Z2M_BASE_TOPIC, DEFAULT_Z2M_BASE_TOPIC))
+    parts = make_all(hass, entry.options)
     index = GroupIndex(
         hass,
-        [
-            HelperSource(),
-            YamlGroupSource(),
-            DeconzSource(),
-            ZhaSource(),
-            z2m,
-            HueSource(),
-            MatterHelperSource(),
-        ],
-        [
-            AutomationReader(z2m),
-            BilresaReader(),
-            DeconzReader(),
-            Z2mReader(z2m),
-            ZhaReader(hass),
-        ],
+        [HelperSource(), YamlGroupSource(), *parts.sources],
+        [AutomationReader(parts.trigger_readers), *parts.readers],
         [DashboardReader(), TesseraReader()],
         entry,
     )

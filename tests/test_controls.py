@@ -10,17 +10,14 @@ import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.group_manager import controls
-from custom_components.group_manager.controls import (
-    AutomationReader,
-    BilresaReader,
-    DeconzReader,
-    ReadError,
-    Z2mReader,
-    ZhaReader,
-)
+from custom_components.group_manager.controls import AutomationReader
 from custom_components.group_manager.diagnostics import async_get_config_entry_diagnostics
 from custom_components.group_manager.index import GroupIndex
-from custom_components.group_manager.sources.z2m import GROUP_ID_PREFIX, Z2mSource
+from custom_components.group_manager.sources import bilresa, deconz as deconz_file, zha as zha_file
+from custom_components.group_manager.sources.bilresa import BilresaReader
+from custom_components.group_manager.sources.deconz import DeconzReader
+from custom_components.group_manager.sources.z2m import Z2mReader, Z2mSource, group_id_prefix
+from custom_components.group_manager.sources.zha import ReadError, ZhaReader
 from homeassistant.config_entries import ConfigEntryState, ConfigSubentryData
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import (
@@ -289,15 +286,15 @@ async def test_bilresa(hass: HomeAssistant) -> None:
 
 def test_button_names() -> None:
     """The names from the device triggers, for people."""
-    assert controls._button_name("turn_on", ["turn_on", "left"]) == "On/off button"
-    assert controls._button_name("turn_on", ["turn_on", "turn_off"]) == "On button"
-    assert controls._button_name("button_3") == "Button 3"
-    assert controls._button_name("") == "Button"  # the TRADFRI shortcut button
+    assert controls.button_name("turn_on", ["turn_on", "left"]) == "On/off button"
+    assert controls.button_name("turn_on", ["turn_on", "turn_off"]) == "On button"
+    assert controls.button_name("button_3") == "Button 3"
+    assert controls.button_name("") == "Button"  # the TRADFRI shortcut button
 
 
 def test_bilresa_options() -> None:
     """Every kind of binding: colors, scenes in place of the press, double, triple, hold."""
-    does = controls._bilresa_does
+    does = bilresa._bilresa_does
     wheel = {"channel": "1", "target": "light.a"}
     assert does({**wheel, "mode": "color_temp", "click_action": "none"}) == [
         ("light.a", "turn", "white")
@@ -467,7 +464,7 @@ async def test_deconz_rules(hass: HomeAssistant, deconz: Any) -> None:
 )
 def test_deconz_words(body: Any, words: set[str]) -> None:
     """What a deCONZ command does."""
-    assert controls._body_words(body) == words
+    assert deconz_file._body_words(body) == words
 
 
 async def test_diagnostics(hass: HomeAssistant, deconz: Any) -> None:
@@ -507,8 +504,9 @@ async def test_deconz_no_answer(
 
 async def test_z2m_bindings(hass: HomeAssistant) -> None:
     """A binding to a group and to a light; reports to the coordinator do not count."""
+    prefix = group_id_prefix("zigbee2mqtt")
     _, lamp = add_device(hass, "mqtt", "Lamp", identifiers={("mqtt", "zigbee2mqtt_0xaa")})
-    _, group = add_device(hass, "mqtt", "Hall", identifiers={("mqtt", f"{GROUP_ID_PREFIX}3")})
+    _, group = add_device(hass, "mqtt", "Hall", identifiers={("mqtt", f"{prefix}3")})
     add_entity(hass, "mqtt", "light.lamp", device=lamp)
     add_entity(hass, "mqtt", "light.hall", device=group)
 
@@ -560,9 +558,10 @@ async def test_z2m_remote_starts_automation(hass: HomeAssistant) -> None:
         hass, "mqtt", "sensor.remote_battery", unique_id="0x01_battery_zigbee2mqtt", device=remote
     )
     source = Z2mSource("zigbee2mqtt/")
+    reader = Z2mReader(source)
 
     def found(**trigger: Any) -> list[tuple[Any, ...]]:
-        starts = controls._triggers(hass, {"triggers": [trigger]}, source)
+        starts = controls._triggers(hass, {"triggers": [trigger]}, [reader])
         return [(t["device_id"], t["part"], t["remote"]) for t in starts]
 
     topic = "zigbee2mqtt/hall/remote"
@@ -649,7 +648,7 @@ async def test_zha_read(
     hass: HomeAssistant, zha: dr.DeviceEntry, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """All pages, after the remote woke up; the result is there after a restart."""
-    monkeypatch.setattr(controls, "_ZHA_RETRY", 0)
+    monkeypatch.setattr(zha_file, "_RETRY", 0)
     asked, proxy = zdo(TimeoutError(), (0, 4, 0, TABLE[:3]), (0, 4, 3, TABLE[3:]))
     assert await ZhaReader(hass, proxy).async_read(hass, zha.id) == 2
     assert asked == [0, 0, 3]
@@ -673,8 +672,8 @@ async def test_zha_errors(
     code: str,
 ) -> None:
     """A remote that sleeps, and one that does not know the request."""
-    monkeypatch.setattr(controls, "_ZHA_TIMEOUT", 0.05)
-    monkeypatch.setattr(controls, "_ZHA_RETRY", 0.01)
+    monkeypatch.setattr(zha_file, "_TIMEOUT", 0.05)
+    monkeypatch.setattr(zha_file, "_RETRY", 0.01)
     reader = ZhaReader(hass, zdo(*answers)[1])
     with pytest.raises(ReadError) as err:
         await reader.async_read(hass, zha.id)

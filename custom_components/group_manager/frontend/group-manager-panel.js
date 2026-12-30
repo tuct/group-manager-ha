@@ -46,15 +46,11 @@ const ICONS = {
   puzzle: "M20.5,11H19V7C19,5.89 18.1,5 17,5H13V3.5A2.5,2.5 0 0,0 10.5,1A2.5,2.5 0 0,0 8,3.5V5H4A2,2 0 0,0 2,7V10.8H3.5C5,10.8 6.2,12 6.2,13.5C6.2,15 5,16.2 3.5,16.2H2V20A2,2 0 0,0 4,22H7.8V20.5C7.8,19 9,17.8 10.5,17.8C12,17.8 13.2,19 13.2,20.5V22H17A2,2 0 0,0 19,20V16H20.5A2.5,2.5 0 0,0 23,13.5A2.5,2.5 0 0,0 20.5,11Z",
 };
 
+// Other integrations add themselves to these tables: refer to learn().
 const SOURCES = {
   own: { label: "Group Manager group", where: "" },
   helper: { label: "Home Assistant group", where: "" },
   yaml_group: { label: "YAML group", where: "configuration.yaml" },
-  deconz: { label: "deCONZ", where: "deCONZ (Phoscon)" },
-  zha: { label: "ZHA", where: "ZHA" },
-  z2m: { label: "Zigbee2MQTT", where: "the Zigbee2MQTT frontend" },
-  hue: { label: "Philips Hue", where: "the Hue app" },
-  matter_helper: { label: "Matter Binding Helper", where: "Matter Binding Helper" },
 };
 
 const PROTOCOLS = { zigbee: "Zigbee", matter: "Matter", group: "Group", unknown: "Unknown", mqtt: "MQTT", esphome: "ESPHome", hue: "Hue", switch_as_x: "Switch as light" };
@@ -93,10 +89,6 @@ const SCREENS = { dashboard: "Dashboard", tessera: "Tessera" };
 const CONTROLS = {
   automation: { icon: "robot", label: "Automation" },
   script: { icon: "script", label: "Script" },
-  bilresa: { icon: "remote" },
-  deconz: { icon: "remote", byDevice: true },
-  z2m: { icon: "remote", byDevice: true },
-  zha: { icon: "remote", byDevice: true },
 };
 // what a button or automation does, in the order of the backend
 const DOES = {
@@ -117,7 +109,6 @@ const PRESSES = { turn: "Turn", press: "Press", double: "Double press", triple: 
 const capital = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 const isRemote = (control) => CONTROLS[control.kind]?.icon === "remote";
 
-const REMOTE_SOURCES = { bilresa: "IKEA BILRESA", deconz: "deCONZ", z2m: "Zigbee2MQTT", zha: "ZHA" };
 
 // the types in each area of the start page; none: the text on a phone when the selected item has none of these
 const COLS = [
@@ -246,16 +237,21 @@ const PARTS = {
   suggestions: "automations",
   show_as: "switches that can be lights",
   controls_automation: "automations and scripts",
-  controls_bilresa: "IKEA BILRESA bindings",
-  controls_deconz: "deCONZ rules",
   screens_dashboard: "dashboards",
   screens_tessera: "Tessera screens",
-  controls_z2m: "Zigbee2MQTT bindings",
-  controls_zha: "ZHA bindings",
 };
 
-// where a new native group is made, by the integration of its members
-const NETWORK_APPS = { deconz: "deCONZ (Phoscon)", zha: "ZHA", z2m: "Zigbee2MQTT", hue: "the Hue app" };
+// What the page must know about other integrations comes with the data, by key: each one describes
+// itself in its file in sources/ (integration.py has the fields).
+let INTEGRATIONS = {};
+export function learn(integrations = {}) {
+  INTEGRATIONS = integrations;
+  for (const [key, i] of Object.entries(integrations)) {
+    SOURCES[key] = { label: i.label, where: i.where };
+    if (i.remotes) CONTROLS[key] = { icon: "remote", byDevice: i.by_device };
+    if (i.reads) PARTS[`controls_${key}`] = i.reads;
+  }
+}
 
 // the words for a domain: one group of it, its entities
 const DOMAINS = { light: { group: "Light group", one: "light", many: "lights" }, switch: { group: "Switch group", one: "switch", many: "switches" } };
@@ -441,6 +437,7 @@ class GroupManagerPanel extends HTMLElement {
       // re-subscribes by itself after a reconnect
       this._unsub = this._hass.connection.subscribeMessage(
         (data) => {
+          learn(data.integrations);
           this._data = data;
           this._error = null;
           this._busy = false;
@@ -613,10 +610,10 @@ class GroupManagerPanel extends HTMLElement {
       .filter((l) => !l.extra || l.controls.names.length);
   }
 
-  // a motion sensor or a schedule in deCONZ has no buttons
+  // a motion sensor or a schedule in deCONZ has no buttons: it is a rule
   _hasButtons(c) {
     const parts = Object.values(c.does).flat();
-    return isRemote(c) && !(c.kind === "deconz" && parts.length && !parts.some((p) => p.part));
+    return isRemote(c) && !(INTEGRATIONS[c.kind]?.rule && parts.length && !parts.some((p) => p.part));
   }
 
   // the id of a control's page; an automation can have two controls, one for its templates
@@ -704,8 +701,8 @@ class GroupManagerPanel extends HTMLElement {
   }
 
   _remoteConnection({ kind, device_id: deviceId }) {
-    if (["deconz", "zha", "z2m"].includes(kind)) return "zigbee";
-    if (kind === "bilresa") return this._matter(deviceId);
+    const { protocol } = INTEGRATIONS[kind] || {};
+    if (protocol) return protocol === "matter" ? this._matter(deviceId) : protocol;
     const entity = deviceId && Object.entries(this._hass?.entities || {}).find(([, e]) => e.device_id === deviceId);
     return entity ? this._connection(entity[0]) : "";
   }
@@ -728,7 +725,7 @@ class GroupManagerPanel extends HTMLElement {
       const rule = isRemote(c);
       if (!others.has(key))
         others.set(key, {
-          col: "control", key, name: c.name, what: rule ? "deCONZ rule" : CONTROLS[c.kind].label, icon: rule ? "robot" : CONTROLS[c.kind].icon, section: this._areaName(this._areaOf(c.entity_id)) || NO_AREA,
+          col: "control", key, name: c.name, what: rule ? INTEGRATIONS[c.kind].rule : CONTROLS[c.kind].label, icon: rule ? "robot" : CONTROLS[c.kind].icon, section: this._areaName(this._areaOf(c.entity_id)) || NO_AREA,
           old: !!c.warning, off: this._isOff(c.entity_id), connections: rule ? ["zigbee"] : [], targets: [], starts: [], byDevice: rule, controls: [],
         });
       const node = others.get(key);
@@ -844,11 +841,13 @@ class GroupManagerPanel extends HTMLElement {
     const platform = reg?.platform;
     const device = reg?.device_id ? this._hass?.devices?.[reg.device_id] : undefined;
     const entry = device?.primary_config_entry || device?.config_entries?.[0] || "";
-    if (platform === "deconz" || platform === "zha") return { protocol: "zigbee", app: platform, network: `${platform}:${entry}` };
-    // the switches of a Hue bridge turn its automations on and off; they are not devices
-    if (platform === "hue") return entityId.startsWith("light.") ? { protocol: "zigbee", app: "hue", network: `hue:${entry}` } : { protocol: "zigbee", app: null, network: null };
-    if (platform === "mqtt" && (device?.identifiers || []).some(([d, id]) => d === "mqtt" && String(id).startsWith("zigbee2mqtt_")))
-      return { protocol: "zigbee", app: "z2m", network: `z2m:${device.via_device_id || ""}` };
+    for (const [app, i] of Object.entries(INTEGRATIONS)) {
+      if (!i.platform || i.platform !== platform) continue;
+      const prefix = i.device_prefix;
+      if (prefix && !(device?.identifiers || []).some(([d, id]) => d === platform && String(id).startsWith(prefix))) continue;
+      // with a prefix, all devices share one config entry, and the network is their bridge device
+      return { protocol: i.protocol, app, network: i.native_groups ? `${app}:${prefix ? device.via_device_id || "" : entry}` : null };
+    }
     return { protocol: platform || this._member(entityId)?.protocol || "unknown", app: null, network: null };
   }
 
@@ -898,11 +897,16 @@ class GroupManagerPanel extends HTMLElement {
     };
   }
 
+  // An integration can have native groups for lights only.
+  _canGroup(app, domain) {
+    return !!INTEGRATIONS[app]?.group_domains.includes(domain);
+  }
+
   // Why a software group cannot need fewer commands, when there is a known reason.
   _limit(leaves, domain) {
     const talks = leaves.map((id) => this._talks(id));
     if (talks.length > 1 && talks.every((t) => t.protocol === "matter")) return " Home Assistant has no native Matter groups yet.";
-    if (domain === "switch" && talks.length > 1 && talks.every((t) => t.app === "deconz")) return " deCONZ has no native groups for switches.";
+    if (talks.length > 1 && talks[0].network && talks.every((t) => t.app === talks[0].app) && !this._canGroup(talks[0].app, domain)) return ` ${SOURCES[talks[0].app].label} has no native groups for ${DOMAINS[domain].many}.`;
     return "";
   }
 
@@ -929,15 +933,15 @@ class GroupManagerPanel extends HTMLElement {
       const networks = new Map();
       for (const id of chosen) {
         const { app, network } = this._talks(id);
-        // a group entity on the network is not a device; deCONZ groups are light groups
-        if (!network || this._groupOf(id) || !id.startsWith(`${domain}.`) || (app === "deconz" && domain !== "light")) continue;
+        // a group entity on the network is not a device
+        if (!network || this._groupOf(id) || !id.startsWith(`${domain}.`) || !this._canGroup(app, domain)) continue;
         if (!networks.has(network)) networks.set(network, { app, ids: [] });
         networks.get(network).ids.push(id);
       }
       const best = [...networks.values()].sort((a, b) => b.ids.length - a.ids.length)[0];
       if (!best || best.ids.length < 2) return null;
       replaced = best.ids;
-      where = NETWORK_APPS[best.app];
+      where = SOURCES[best.app].where;
     }
     const whole = replaced.length === chosen.size;
     const names = listed(replaced.map((id) => this._name(id)));
@@ -1590,7 +1594,7 @@ class GroupManagerPanel extends HTMLElement {
     const area = this._areaLink(this._placeOf(node));
     if (!x) return [[node.what], node.controls[0].entity_id, area];
     const day = x.read_at ? new Date(x.read_at).toLocaleDateString(this._hass?.locale?.language || undefined, { dateStyle: "medium" }) : "";
-    return [["Remote", REMOTE_SOURCES[x.kind], ...node.connections.map((c) => this._connectionOf(c).label), day && `Read on ${day}`], "", area];
+    return [["Remote", INTEGRATIONS[x.kind]?.label, ...node.connections.map((c) => this._connectionOf(c).label), day && `Read on ${day}`], "", area];
   }
 
   _metaHtml([texts, entityId, area, groups = []]) {
@@ -1647,9 +1651,9 @@ class GroupManagerPanel extends HTMLElement {
     const box = !x.uses.length || x.warning
       ? ""
       : alone
-        ? `<div class="kind-box native"><strong>Works without Home Assistant</strong><div>${x.kind === "deconz" ? "The deCONZ gateway sends the commands." : "The remote sends its commands directly to the lights."}${starts.length ? ` Only ${esc(listed(starts))} ${starts.length === 1 ? "needs" : "need"} Home Assistant.` : ""}</div></div>`
+        ? `<div class="kind-box native"><strong>Works without Home Assistant</strong><div>${esc(INTEGRATIONS[x.kind].sender)} sends its commands directly to the lights.${starts.length ? ` Only ${esc(listed(starts))} ${starts.length === 1 ? "needs" : "need"} Home Assistant.` : ""}</div></div>`
         : '<div class="kind-box software"><strong>Needs Home Assistant</strong><div>Home Assistant receives each press and sends the commands.</div></div>';
-    const where = { bilresa: "IKEA BILRESA", deconz: "deCONZ (Phoscon)", z2m: "Zigbee2MQTT", zha: "ZHA" }[x.kind];
+    const where = INTEGRATIONS[x.kind]?.where;
     const place = this._areaPlace("", x.device_id);
     return `${this._head(x.name, this._controlMeta(node))}
       ${x.warning ? "" : this._areaBox(place)}
@@ -1675,7 +1679,7 @@ class GroupManagerPanel extends HTMLElement {
       ? `<a class="btn outlined" href="${esc(c.edit_url)}" data-action="navigate">Edit ${esc(node.what.toLowerCase())}</a>`
       : c.entity_id
         ? `<button class="btn outlined" data-action="more-info" data-entity="${esc(c.entity_id)}">Show ${esc(node.what.toLowerCase())}</button>`
-        : '<span class="muted">Change this rule in deCONZ.</span>';
+        : `<span class="muted">Change this rule in ${esc(INTEGRATIONS[c.kind]?.where)}.</span>`;
     const place = this._placeOf(node);
     return `${this._head(c.name, this._controlMeta(node))}
       ${this._areaBox(place)}
@@ -1773,7 +1777,7 @@ class GroupManagerPanel extends HTMLElement {
   _controlRow(c, entityId) {
     // a remote that controls the native part of the group
     const part = !c.does[entityId] && this._partOf(this._groupOf(entityId));
-    const what = this._hasButtons(c) ? "Remote" : isRemote(c) ? "deCONZ rule" : CONTROLS[c.kind].label;
+    const what = this._hasButtons(c) ? "Remote" : isRemote(c) ? INTEGRATIONS[c.kind].rule : CONTROLS[c.kind].label;
     return this._useRow([...this._does(c.does[entityId] || c.does[part?.entity_id] || []), ...(part ? [`Through ${part.name}. The other lights follow.`] : []), ...(c.certain ? [] : ["Can also control other lights"])], what, c.name, this._open("control", this._controlKey(c)));
   }
 
@@ -2793,7 +2797,7 @@ class GroupManagerPanel extends HTMLElement {
     const members = [...(c.group ? [] : [c.target]), ...c.ids].map((x) => this._useRow([x === c.target ? (native ? "Native part: one command" : "Leading light") : c.domain === "light" && x.startsWith("switch.") ? "New: only on and off" : "New"], this._groupOf(x) ? "Group" : capital(DOMAINS[x.split(".")[0]].one), this._name(x), "")).join("");
     const nameField = c.group || !live ? "" : `<label class="field">Name of the new group *<input type="text" data-add="name" required value="${esc(c.name)}"><span class="sub">Entity ID: ${esc(groupId(c.domain, c.name))}</span></label>`;
     const near = native ? c.ids.filter((x) => this._talks(x).network && this._talks(x).network === this._talks(this._groupOf(c.target).members[0].entity_id).network) : [];
-    const better = near.length ? alertBox("info", "One command can be enough", `${listed(near.map((x) => this._name(x)))} ${near.length === 1 ? "is" : "are"} on the same Zigbee network. Add ${near.length === 1 ? "it" : "them"} to ${target} in ${NETWORK_APPS[this._talks(near[0]).app]} instead.`) : "";
+    const better = near.length ? alertBox("info", "One command can be enough", `${listed(near.map((x) => this._name(x)))} ${near.length === 1 ? "is" : "are"} on the same Zigbee network. Add ${near.length === 1 ? "it" : "them"} to ${target} in ${SOURCES[this._talks(near[0]).app].where} instead.`) : "";
 
     // where things are used
     const useItems = c.useItems || (c.use?.items || []).filter((i) => (live ? i.choices.length : i.change));
@@ -3081,14 +3085,14 @@ class GroupManagerPanel extends HTMLElement {
   // Home Assistant keeps the area in the device, or in the entity if that one is different.
 
   // Where the area of an entity or a remote is kept; none if Home Assistant has no entry for it.
-  // A group can be in the device of a gateway, so only the groups of deCONZ and Hue, which are their own device, use the device.
+  // A group can be in the device of a gateway, so only a group that is its own device uses the device.
   _areaPlace(entityId, deviceId = "") {
     const reg = entityId ? this._hass?.entities?.[entityId] : null;
     if (entityId && !reg) return null;
     const id = reg ? reg.device_id : deviceId;
     const device = id && this._hass?.devices?.[id];
     const group = entityId && this._groupOf(entityId);
-    if (reg && (reg.area_id || !device || (group && !["deconz", "hue"].includes(group.source))))
+    if (reg && (reg.area_id || !device || (group && !INTEGRATIONS[group.source]?.group_is_device)))
       return { key: `entity:${entityId}`, entity_id: entityId, set: reg.area_id || "", behind: device?.area_id || "" };
     return device ? { key: `device:${id}`, device_id: id, set: device.area_id || "", behind: "" } : null;
   }

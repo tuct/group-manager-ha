@@ -8,13 +8,17 @@ Sources that need to follow something (an MQTT topic) do it in async_start.
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Protocol
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Protocol
 
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 
 from ..const import GROUP_DOMAINS, MECHANISM_NATIVE
 from ..model import Group, area_of, device_entities, make_member
+
+if TYPE_CHECKING:
+    from ..controls import Reader, TriggerReader
 
 # a native group with no entity in Home Assistant (ZHA makes none for an empty group)
 WARNING_NO_ENTITY = "no_entity"
@@ -36,6 +40,15 @@ class Source(Protocol):
         self, hass: HomeAssistant, notify: Callable[[], None]
     ) -> CALLBACK_TYPE | None:
         """Follow what the groups come from; call notify when they change."""
+
+
+@dataclass(slots=True)
+class Parts:
+    """What one integration has."""
+
+    sources: list[Source] = field(default_factory=list)
+    readers: list[Reader] = field(default_factory=list)
+    trigger_readers: list[TriggerReader] = field(default_factory=list)
 
 
 class StaticSource:
