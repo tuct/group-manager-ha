@@ -13,7 +13,7 @@ Status on 2026-12-28. For the next person or session that works on this repo.
 
 ## What it does
 
-A sidebar page **Groups** (administrators only). The start page has one block for each area, below each other, with three lists: remotes and automations, groups, lights and switches (owner's choice). Lines show the connections, also between areas and without a selection (owner's choice: no second card for a remote in the other area). A selection highlights what is connected, and hides and moves nothing. The user can change this to **Only connected** in the bar (owner's choice). The browser keeps it in `localStorage`. There are no toggles on the start page, only on the pages of groups and lights (owner's choice).
+A sidebar page **Groups** (administrators only). The start page has one block for each area, below each other, with three lists: remotes and automations, groups, lights and switches (owner's choice). Lines show the connections, also between areas and without a selection (owner's choice: no second card for a remote in the other area). A selection highlights what is connected, and hides and moves nothing. The user can change this to **Related** or **Only connected** below the bar (owner's choice). **Related** also keeps what each connected item is connected to, but not highlighted (`_related`). The browser keeps it in `localStorage`. There are no toggles on the start page, only on the pages of groups and lights (owner's choice).
 
 For each group:
 

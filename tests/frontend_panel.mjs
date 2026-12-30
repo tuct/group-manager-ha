@@ -39,7 +39,7 @@ const PLUGS = helper("Plugs", ["switch.p1", "switch.p2"], { domain: "switch", en
 function panel(groups = [COUNTER, KITCHEN, LIVING, MATTER, PLUGS], states = {}) {
   const p = Object.create(Panel.prototype);
   p._data = { groups, suggestions: [], controls: [], networks: {}, errors: [] };
-  Object.assign(p, { _search: "", _othersToo: [], _oldToo: false, _dismissedToo: false, _only: false, _listScroll: 0, _draft: null, _sel: null, _page: null, _entry: null, _form: null });
+  Object.assign(p, { _search: "", _othersToo: [], _oldToo: false, _dismissedToo: false, _viewed: "all", _listScroll: 0, _draft: null, _sel: null, _page: null, _entry: null, _form: null });
   p._zha = { device: "", reading: false, result: null };
   p._dismissedToo = false;
   p._pending = null;
@@ -597,23 +597,23 @@ test("each click is one step for the back button of the browser, and forward aga
   const click = (data) => p._onClick({ target: { closest: () => ({ dataset: data }) } });
   click({ action: "pick", id: "helper:Kitchen" });
   click({ action: "pick", id: "r1" });
-  click({ action: "only", value: "true" });
+  click({ action: "view", value: "only" });
   click({ action: "open", kind: "group", id: "helper:Kitchen" });
   click({ action: "old-too" });
-  const now = () => [p._sel, p._only, p._page?.id, p._oldToo];
+  const now = () => [p._sel, p._viewed, p._page?.id, p._oldToo];
   const seen = [now()];
   for (let i = 0; i < 5; i++) history.go(-1), seen.push(now());
   assert.deepEqual(seen, [
-    ["r1", true, "helper:Kitchen", true], ["r1", true, "helper:Kitchen", false], ["r1", true, undefined, false],
-    ["r1", false, undefined, false], ["helper:Kitchen", false, undefined, false], [null, false, undefined, false],
+    ["r1", "only", "helper:Kitchen", true], ["r1", "only", "helper:Kitchen", false], ["r1", "only", undefined, false],
+    ["r1", "all", undefined, false], ["helper:Kitchen", "all", undefined, false], [null, "all", undefined, false],
   ]);
   for (let i = 0; i < 5; i++) history.go(1);
   assert.deepEqual(now(), seen[0]);
   p._back(); // Back in the toolbar goes out of the page in one go
-  assert.deepEqual(now(), ["r1", true, undefined, false]);
+  assert.deepEqual(now(), ["r1", "only", undefined, false]);
   // the same again is not a step
   const { length } = history;
-  click({ action: "only", value: "true" });
+  click({ action: "view", value: "only" });
   assert.equal(history.length, length);
 });
 
@@ -761,9 +761,9 @@ test("a selection can show only what is connected, with the selected item in its
   p._sel = "helper:Kitchen";
   const keys = () => ["control", "group", "light"].flatMap((c) => p._shown(p._map(), c).map((n) => n.key)).sort();
   const all = keys();
-  assert.match(p._viewHtml(), /aria-pressed="true">Highlight<[\s\S]*aria-pressed="false">Only connected<[\s\S]*data-action="clear"/);
+  assert.match(p._viewHtml(), /aria-pressed="true">Highlight<[\s\S]*aria-pressed="false">Related<[\s\S]*aria-pressed="false">Only connected<[\s\S]*data-action="clear"/);
   assert.doesNotMatch(p._barHtml(p._map()), /data-action="(only|clear)"/); // the bar is for the item, not for the view
-  p._setOnly(true);
+  p._setView("only");
   assert.deepEqual(keys(), ["automation.leave", "helper:House", "helper:Kitchen", "light.a", "light.desk", "r1"]);
   assert.ok(all.length > keys().length);
   assert.equal(p._shownEdges(p._map()).filter((e) => e.state === "lit").length, 5);
@@ -779,9 +779,35 @@ test("a selection can show only what is connected, with the selected item in its
   assert.equal(p.scrolled, 0);
   p._select(null);
   assert.equal(p.scrolled, 300);
-  p._setOnly(false);
+  p._setView("all");
   p._sel = "helper:Kitchen";
   assert.deepEqual(keys(), all);
+});
+
+test("Related also shows what the connected items are connected to, but not highlighted", () => {
+  const p = moving(areas());
+  p._sel = "light.a";
+  const keys = () => ["control", "group", "light"].flatMap((c) => p._shown(p._map(), c).map((n) => n.key)).sort();
+  const all = keys();
+  p._setView("only");
+  const only = keys();
+  p._setView("related");
+  const related = keys();
+  assert.ok(only.every((k) => related.includes(k)));
+  assert.ok(related.length > only.length && related.length < all.length);
+  const html = p._colsHtml(p._map());
+  // highlighted: the same items as in the other views; the rest is dim
+  const marked = (mark) => [...html.matchAll(/class="item([^"]*)"[^>]*data-key="([^"]+)"/g)].filter(([, c]) => c.split(" ").includes(mark)).map(([, , k]) => k).sort();
+  assert.deepEqual(marked("near"), only.filter((k) => k !== p._sel));
+  assert.deepEqual(marked("dim"), related.filter((k) => !only.includes(k)));
+  assert.ok(p._shownEdges(p._map()).some((e) => e.state === "dim"));
+  assert.doesNotMatch(html, /others-too/);
+  p._narrow = true; // a phone has one list for each type, with only what is connected
+  assert.deepEqual(keys(), only.filter((k) => k !== p._sel));
+  p._narrow = false;
+  p._select(null);
+  assert.deepEqual(keys(), all);
+  assert.match(p._barHtml(p._map()), /not related are hidden/);
 });
 
 test("unavailable lights and switches are last in their area, with a crossed-out icon; a search finds their area", () => {
@@ -1527,7 +1553,7 @@ test("the start page: one block for each area with all types, and lines to other
   assert.match(html, /<h2>Kitchen<\/h2><span class="muted">1 remote<[\s\S]*<h2>Office<\/h2><span class="muted">1 group · 1 light<[\s\S]*<h2>No area<\/h2><span class="muted">1 automation · 3 lights</);
   assert.ok(p._shownEdges(p._map()).some((e) => e.a === "wheel" && e.b === "helper:Lamps" && e.state === ""));
   p._sel = "wheel";
-  p._only = true; // only the areas that it reaches
+  p._viewed = "only"; // only the areas that it reaches
   assert.deepEqual(p._areaBlocks(p._map()).map(([name, b]) => [name, b.light.map((n) => n.key)]), [["Kitchen", []], ["Office", ["light.a"]], ["No area", ["light.b"]]]);
 });
 
@@ -1594,7 +1620,7 @@ test("a selected light or switch: once on the page, with a button that adds it t
   assert.match(p._barHtml(p._map()), /Not connected to anything\.[\s\S]*data-kind="add-to" data-id="\|switch\.pump">Add to group</);
   p._othersToo = []; // hidden again: the selected one stays on the page
   assert.equal(times("switch.pump"), 1);
-  p._only = true;
+  p._viewed = "only";
   assert.equal(times("switch.pump"), 1);
   p._sel = "light.a";
   assert.match(p._barHtml(p._map()), />Add to group</);
@@ -1624,7 +1650,7 @@ test("a selection does not move the areas", () => {
   const order = () => p._areaBlocks(p._map()).map(([name]) => name);
   assert.deepEqual(order(), ["Attic", "Office", "Hall", "No area"]);
   p._sel = "wheel";
-  p._only = true;
+  p._viewed = "only";
   assert.deepEqual(order(), ["Attic", "Office", "No area"]);
 });
 

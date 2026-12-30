@@ -12,7 +12,7 @@ The first version.
 - **Group Manager groups**: a light group that can contain lights, native groups and switches. Its light shows each lamp, and each native group gets only one command.
 - A light Group helper can become a Group Manager group, and go back. The entity ID stays the same, so nothing that uses the group changes. A preview shows the change first.
 - Create, change and delete Group Manager groups, and light and switch Group helpers. For Group helpers, Group Manager uses the flows of the `group` integration.
-- The start page has one block for each area, with remotes and automations, groups, and lights and switches. Lines show what is connected, also between areas. Select an item to highlight everything that is connected to it, or to show only that.
+- The start page has one block for each area, with remotes and automations, groups, and lights and switches. Lines show what is connected, also between areas. Select an item to highlight everything that is connected to it, or to show only that. The view **Related** also shows what these items are connected to.
 - Each item has its own page. Icons show the connection: Zigbee, Matter over Thread or Wi-Fi, WLED, ESPHome, Tasmota and others.
 - The search field finds names, areas, kinds, sources and connections.
 - The page follows the Home Assistant design guidelines, in light and dark, on a desktop and on a phone.

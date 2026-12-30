@@ -127,7 +127,14 @@ const plugLight = () => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${
 const GONE = '<p class="muted">This is not in Home Assistant any more.</p>';
 
 // what a selection does is kept in this browser
-const ONLY_KEY = "group-manager-only-connected";
+const VIEW_KEY = "group-manager-only-connected"; // the first version kept "true" or "false" in it
+// what the start page shows for a selection
+const VIEWS = {
+  all: ["Highlight", "Everything that it is connected to is then highlighted."],
+  related: ["Related", "Everything that it is connected to is then highlighted. Items that are not related are hidden."],
+  only: ["Only connected", "Group Manager then shows only what is connected to it."],
+};
+const viewOf = (kept) => (Object.hasOwn(VIEWS, kept) ? kept : String(kept) === "true" ? "only" : "all");
 
 // the places that can use a switch, on the page that shows it as a light
 const PLACES = {
@@ -368,9 +375,9 @@ class GroupManagerPanel extends HTMLElement {
     this._subscribing = false;
     this._search = "";
     this._sel = null; // the key of the selected item on the start page
-    this._only = false; // a selection hides what is not connected to it
+    this._viewed = "all"; // what a selection shows, a key of VIEWS
     try {
-      this._only = localStorage.getItem(ONLY_KEY) === "true";
+      this._viewed = viewOf(localStorage.getItem(VIEW_KEY));
     } catch {} // no storage: highlight only
     this._listScroll = 0; // where the lists were before the selection
     this._page = null; // the open page, {kind: "group", "light", "control" or "suggestion", id}; none: the start page
@@ -809,6 +816,15 @@ class GroupManagerPanel extends HTMLElement {
     return { near, lit };
   }
 
+  // The selected item and what it is connected to, and also what each of these is connected to:
+  // for a remote, for example, the other remotes and the groups of its lights.
+  _related(edges, key) {
+    const { near } = this._path(edges, key);
+    const found = new Set([key, ...near]);
+    for (const x of near) for (const y of this._path(edges, x).near) found.add(y);
+    return found;
+  }
+
   // on a phone: how an item is connected to the selected one
   _how({ all, edges }, { lit }, key, n) {
     const lines = [];
@@ -1208,15 +1224,21 @@ class GroupManagerPanel extends HTMLElement {
 
   // ---- the start page ----
 
-  // Only the selected item and what is connected to it: on a phone always, or as the user selected.
-  _connectedOnly() {
-    return !!this._sel && (!!this._narrow || !!this._only);
+  // The items that the selection keeps; null: all of them. A phone shows only what is connected.
+  _kept(edges) {
+    if (!this._fewer()) return null;
+    return this._narrow || this._viewed === "only" ? this._path(edges, this._sel).near : this._related(edges, this._sel);
+  }
+
+  // The selection hides other items: on a phone always, or as the user selected.
+  _fewer() {
+    return !!this._sel && (!!this._narrow || this._viewed !== "all");
   }
 
   // one list as it shows now: the search, and only what is connected if that is selected
   _shown(map, col) {
     const q = this._search.trim().toLowerCase();
-    const near = this._connectedOnly() ? this._path(map.edges, this._sel).near : null;
+    const near = this._kept(map.edges);
     const others = col === "light" ? new Set(this._others(map)) : null;
     return map[`${col}s`].filter((n) => {
       // the selected item always shows, but only once: not here if the others of its area are open
@@ -1231,7 +1253,7 @@ class GroupManagerPanel extends HTMLElement {
   // The lights and switches with no group and no control: most are settings of a device.
   // They are behind a button, but a search finds them. None if nothing is connected yet.
   _others(map) {
-    if (this._search.trim() || this._connectedOnly()) return [];
+    if (this._search.trim() || this._fewer()) return [];
     const others = map.lights.filter((n) => !n.groups && !n.count);
     return others.length < map.lights.length ? others : [];
   }
@@ -1277,7 +1299,7 @@ class GroupManagerPanel extends HTMLElement {
 
   _barHtml(map) {
     const n = map.all.get(this._sel);
-    if (!n) return '<div class="bar"><div><strong>See what is connected</strong><div>Select a remote, a group, a light, or a switch. ' + (this._only ? "Group Manager then shows only what is connected to it." : "Everything that it is connected to is then highlighted.") + "</div></div></div>";
+    if (!n) return '<div class="bar"><div><strong>See what is connected</strong><div>Select a remote, a group, a light, or a switch. ' + VIEWS[this._viewed][1] + "</div></div></div>";
     const near = [...this._path(map.edges, n.key).near].map((key) => map.all.get(key));
     const place = this._placeOf(n);
     const count = (col) => near.filter((x) => x.col === col).length;
@@ -1295,8 +1317,8 @@ class GroupManagerPanel extends HTMLElement {
 
   // What the start page shows for a selection. The bar above has what the user can do with the item.
   _viewHtml() {
-    const choice = (only, text) => `<button class="${this._only === only ? "on" : ""}" data-action="only" data-value="${only}" aria-pressed="${this._only === only}">${text}</button>`;
-    return `<div class="seg" role="group" aria-label="When you select an item">${choice(false, "Highlight")}${choice(true, "Only connected")}</div><button class="btn plain" data-action="clear">Clear selection</button>`;
+    const choices = Object.entries(VIEWS).map(([key, [text]]) => `<button class="${this._viewed === key ? "on" : ""}" data-action="view" data-value="${key}" aria-pressed="${this._viewed === key}">${text}</button>`);
+    return `<div class="seg" role="group" aria-label="When you select an item">${choices.join("")}</div><button class="btn plain" data-action="clear">Clear selection</button>`;
   }
 
   // "3 lights", "2 switches", "3 lights and 2 switches"
@@ -1313,7 +1335,7 @@ class GroupManagerPanel extends HTMLElement {
     const at = (name) => blocks.get(name) || blocks.set(name, { control: [], group: [], light: [], ideas: [], others: [] }).get(name);
     for (const { col } of COLS) for (const n of this._shown(map, col)) at(n.section)[col].push(n);
     for (const n of this._others(map)) at(n.section).others.push(n);
-    if (!this._connectedOnly())
+    if (!this._fewer())
       for (const s of this._ideas().filter((x) => !x.dismissed)) {
         const areas = new Set(s.members.map((m) => this._areaName(this._areaOf(m.entity_id))));
         at((areas.size === 1 && [...areas][0]) || NO_AREA).ideas.push(s);
@@ -1346,7 +1368,7 @@ class GroupManagerPanel extends HTMLElement {
       if (!lists.some((l) => l.includes("<h3"))) return "";
       return `<section class="area-block" aria-label="${esc(name)}"><div class="area-head"><h2>${esc(name)}</h2><span class="muted">${esc(this._blockFacts(b))}</span></div><div class="area-cols">${lists.join("")}</div></section>`;
     });
-    const only = this._connectedOnly();
+    const only = this._fewer();
     const more = cols.map(({ col, title, empty, none }) => {
       const text = blocks.some(([, b]) => b[col].length || (col === "group" && b.ideas.length)) ? "" : only && !this._search.trim() ? none : this._search.trim() ? "No results found. Try changing the search." : empty;
       const extra = only ? "" : col === "control" ? this._offHtml(map) + this._oldHtml(map) + this._zhaHtml() : col === "group" ? this._dismissedHtml() : this._notLightsHtml();
@@ -3728,8 +3750,8 @@ class GroupManagerPanel extends HTMLElement {
       case "pick":
         this._go(() => this._select(this._sel === id ? null : id));
         break;
-      case "only":
-        this._go(() => this._setOnly(target.dataset.value === "true"));
+      case "view":
+        this._go(() => this._setView(target.dataset.value));
         break;
       case "clear":
         this._go(() => this._select(null));
@@ -3979,7 +4001,7 @@ class GroupManagerPanel extends HTMLElement {
 
   // what an entry must know to show the same again
   _view() {
-    return { page: this._page, sel: this._sel, only: this._only, old: this._oldToo, off: this._offToo, others: this._othersToo, dismissed: this._dismissedToo, form: this._draft ? this._form : null };
+    return { page: this._page, sel: this._sel, view: this._viewed, old: this._oldToo, off: this._offToo, others: this._othersToo, dismissed: this._dismissedToo, form: this._draft ? this._form : null };
   }
 
   // the page, form or selection of an entry: Back in the toolbar goes out of it in one go
@@ -4058,7 +4080,7 @@ class GroupManagerPanel extends HTMLElement {
 
   _show(entry) {
     this._entry = entry;
-    Object.assign(this, { _page: entry.page, _sel: entry.sel, _only: entry.only, _oldToo: entry.old, _offToo: entry.off, _othersToo: [entry.others || []].flat().filter((x) => typeof x === "string"), _dismissedToo: entry.dismissed, _draft: null });
+    Object.assign(this, { _page: entry.page, _sel: entry.sel, _viewed: viewOf(entry.view), _oldToo: entry.old, _offToo: entry.off, _othersToo: [entry.others || []].flat().filter((x) => typeof x === "string"), _dismissedToo: entry.dismissed, _draft: null });
     const group = entry.form?.id && this._groupById(entry.form.id);
     if (entry.form && (group || !entry.form.id)) this._openForm(group, entry.form.start);
   }
@@ -4068,16 +4090,16 @@ class GroupManagerPanel extends HTMLElement {
     this._sel = key;
     this._renderLive();
     // the lists get shorter with a selection; without one they are again where they were
-    if (this._narrow || this._only) window.scrollTo(0, key ? 0 : this._listScroll);
+    if (this._narrow || this._viewed !== "all") window.scrollTo(0, key ? 0 : this._listScroll);
   }
 
-  _setOnly(only) {
-    this._only = only;
+  _setView(view) {
+    this._viewed = view;
     try {
-      localStorage.setItem(ONLY_KEY, String(only));
+      localStorage.setItem(VIEW_KEY, view);
     } catch {} // no storage: until the page closes
     this._renderLive();
-    if (only) window.scrollTo(0, 0);
+    if (view !== "all") window.scrollTo(0, 0);
     else this.shadowRoot.querySelector(".item.sel")?.scrollIntoView({ block: "center" });
   }
 

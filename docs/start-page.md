@@ -38,12 +38,20 @@ A small window and a phone show the blocks without lines.
 ## See what is connected
 
 1. Select an item on the start page. Group Manager highlights all connected items.
-2. Optional: select **Only connected** to hide all other items. Your browser keeps this choice.
+2. Optional: select a different view. Your browser keeps this choice.
 3. Select **Open details** to see the page of the item.
 4. Select **Back** to go to the page before.
 5. Select **Clear selection** to go back to the full lists.
 
-To show all items again after step 2, select **Highlight**.
+These are the views:
+
+| View | What it shows |
+|---|---|
+| **Highlight** | All items. The connected items are highlighted |
+| **Related** | The connected items, highlighted, and the items that share a connection with them. All other items are hidden |
+| **Only connected** | Only the connected items |
+
+For example, select a light. **Only connected** shows its groups and its remotes. **Related** also shows the other groups and lights of these remotes.
 
 The bar at the top shows the entity ID, the area, the type and the connection of the item. For a group with other groups in it, the bar also shows these groups. The bar has these links:
 
