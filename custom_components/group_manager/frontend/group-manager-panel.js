@@ -779,13 +779,14 @@ class GroupManagerPanel extends HTMLElement {
   _map() {
     // hidden items still count: a group does not lose its remote because the user hides the remotes
     const controls = [...this._controlNodes(), ...this._boardNodes()].map((n) => ({ ...n, hide: this._hiddenLeft.includes(leftOf(n)) }));
+    const growing = this._growing();
     const groups = (this._data?.groups || [])
       .filter((g) => !this._wholeOf(g.entity_id))
       .map((g) => {
         const facts = this._factsOf(g);
         const part = this._partOf(g);
         return {
-          col: "group", key: g.id, name: g.name, what: "Group", icon: "group", section: this._areaName(g.area_id || this._areaOf(g.entity_id)) || NO_AREA, kind: facts.kind, faster: !!facts.advice, canBeOwn: this._canBeOwn(g) && !this._ownDismissed(g), wrap: this._wrapFor(g).length > 0 && !this._wrapDismissed(g),
+          col: "group", key: g.id, name: g.name, what: "Group", icon: "group", section: this._areaName(g.area_id || this._areaOf(g.entity_id)) || NO_AREA, kind: facts.kind, faster: !!facts.advice, canBeOwn: this._canBeOwn(g) && !this._ownDismissed(g), wrap: this._wrapFor(g).length > 0 && !this._wrapDismissed(g) && !growing.has(g.entity_id),
           connections: [...new Set(facts.leaves.filter((id) => !this._isMissing(id)).map((id) => this._connection(id)))].sort(), leaves: facts.leaves, missing: facts.leaves.filter((id) => this._isMissing(id)).length, members: g.members.map((m) => m.entity_id), byDevice: this._isNative(g),
           count: 0, words: [SOURCES[g.source]?.label || g.source, part?.name].filter(Boolean).join(" "), part, screens: [...new Map([...this._screensOf(g.entity_id), ...(part ? this._screensOf(part.entity_id) : [])].map((x) => [x.screen.id, x])).values()],
         };
@@ -1603,9 +1604,13 @@ class GroupManagerPanel extends HTMLElement {
       <span class="sub">${esc(existing ? `${existing.name} has the same members` : how)}</span>${
         s.dismissed ? "" : `<button class="icon-btn" data-action="dismiss" data-id="${esc(s.id)}" aria-label="${esc(`Dismiss the suggestion for ${name}`)}" title="Dismiss">${icon(ICONS.close)}</button>`
       }
-      <div class="actions"><button class="btn plain" data-action="open" data-kind="suggestion" data-id="${esc(s.id)}">Open details</button>${
+      <div class="actions">${
         fit
-          ? `<button class="btn outlined" ${this._openAdd(fit)}>Add to ${esc(this._name(fit.target))}</button>`
+          ? `<button class="btn outlined" ${this._openAdd(fit)}>Add to ${esc(this._fitName(fit))}</button>${s.follow ? "" : `<button class="btn plain" data-action="create-suggested" data-id="${esc(s.id)}">Create new group</button>`}`
+          : ""
+      }<button class="btn plain" data-action="open" data-kind="suggestion" data-id="${esc(s.id)}">Open details</button>${
+        fit
+          ? ""
           : existing || s.dismissed
             ? ""
             : `<button class="btn outlined" data-action="create-suggested" data-id="${esc(s.id)}">Create group</button>`
@@ -2589,6 +2594,16 @@ class GroupManagerPanel extends HTMLElement {
     return [...new Set([...controls.map((c) => c.name), ...this._screensOf(g.entity_id).map((x) => x.screen.name)])];
   }
 
+  // The name on the card of the group. The entity can have another one.
+  _fitName(fit) {
+    return this._groupOf(fit.target)?.name || this._name(fit.target);
+  }
+
+  // The groups that a suggestion adds lights to. For a native group, this makes the hybrid group too.
+  _growing() {
+    return new Set(this._ideas().filter((s) => !s.dismissed).map((s) => this._fits(s)?.target).filter(Boolean));
+  }
+
   _wrapDismissed(g) {
     return (this._data?.dismissed || []).includes(`hybrid:${g.entity_id}`);
   }
@@ -2596,7 +2611,7 @@ class GroupManagerPanel extends HTMLElement {
   // on the page of a native group
   _wrapHtml(g) {
     const uses = this._wrapFor(g);
-    if (!uses.length || this._wrapDismissed(g)) return "";
+    if (!uses.length || this._wrapDismissed(g) || this._growing().has(g.entity_id)) return "";
     const more = uses.length - 3;
     const who = listed(more > 1 ? [...uses.slice(0, 3), `${more} others`] : uses);
     return alertBox(
@@ -2717,6 +2732,14 @@ class GroupManagerPanel extends HTMLElement {
     let found = inside;
     if (!found.length) found = usable.filter((g) => g.members.length > 1 && g.members.every((m) => ids.includes(m.entity_id)));
     if (!found.length && s.remote && buttons(ids[0])) found = usable.filter((g) => buttons(g.entity_id) === buttons(ids[0]));
+    // tiles that are together on a screen: a group with some of these lights is enough, if they are most of it
+    if (!found.length && s.screens) {
+      const leaves = (g) => this._factsOf(g).leaves;
+      const both = (g) => leaves(g).filter((id) => ids.includes(id)).length;
+      const [best] = usable.filter((g) => !this._wholeOf(g.entity_id) && both(g) > 1 && both(g) * 2 >= leaves(g).length).sort((a, b) => both(b) - both(a) || !!b.editable - !!a.editable);
+      const more = best ? ids.filter((id) => !leaves(best).includes(id)) : [];
+      return more.length ? { target: best.entity_id, ids: more } : null;
+    }
     const [g] = found.sort((a, b) => !!b.editable - !!a.editable || b.members.length - a.members.length);
     const rest = g ? ids.filter((id) => id !== g.entity_id && !g.members.some((m) => m.entity_id === id)) : [];
     return rest.length ? { target: g.entity_id, ids: rest } : null;
@@ -3132,7 +3155,7 @@ class GroupManagerPanel extends HTMLElement {
     const existing = this._existing(s);
     const { one, many, group } = DOMAINS[s.domain];
     const fit = this._fits(s);
-    const into = fit && this._name(fit.target);
+    const into = fit && this._fitName(fit);
     const facts = this._facts([...(s.follow ? [s.follow.leader] : []), ...s.members.map((m) => m.entity_id)], s.domain);
     const what = s.by ? listed(s.by) : this._usedBy(s);
     const hint = existing
@@ -3145,7 +3168,7 @@ class GroupManagerPanel extends HTMLElement {
       : s.follow
       ? alertBox("info", `${capital(what)} ${s.uses.length === 1 ? "makes" : "make"} ${s.members.length === 1 ? `this ${one}` : `these ${many}`} follow ${s.follow.name}`, `They belong together. Add ${s.members.length === 1 ? "it" : "them"} to ${into}: you then control all of them as one light, and Group Manager keeps them together. You see a preview first.`)
       : fit
-      ? alertBox("info", `${into} fits`, `Add ${listed(fit.ids.map((id) => this._name(id)))} to ${into}. You see a preview first. Or create a new group.`)
+      ? alertBox("info", `${into} fits`, `Add ${listed(fit.ids.map((id) => this._name(id)))} to ${into}. ${this._isNative(this._groupOf(fit.target)) ? "This makes a hybrid group with a new entity ID, and automations, dashboards and screens can use it. " : ""}You see a preview first. Or create a new group.`)
       : s.by
       ? alertBox("info", ...this._directAdvice(s))
       : s.screens
@@ -4689,6 +4712,7 @@ h3.section, h4.section { margin: ${sp(4)} ${sp(1)} ${sp(2)}; font-size: ${fs("m"
 .idea > .icon-btn { position: absolute; top: 0; inset-inline-end: 0; width: 40px; height: 40px; margin: 0; color: var(--secondary-text-color); }
 .idea > .icon-btn svg { width: 20px; height: 20px; }
 .idea .actions { justify-content: flex-start; gap: ${sp(2)}; }
+.idea .actions .btn.plain { padding-inline: ${sp(2)}; }
 .page { background: var(--gm-card); border: 1px solid var(--ha-card-border-color, var(--gm-line));
   border-radius: var(--ha-card-border-radius, 12px); padding: ${sp(6)}; }
 .narrow .page { padding: ${sp(4)}; }

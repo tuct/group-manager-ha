@@ -49,6 +49,11 @@ There is no suggestion in these conditions:
 - The tiles are for switches. Plugs that are adjacent on a screen are often for different devices.
 - The lights have no area.
 
+A group can have some of these lights already. If it has two or more, and they are at least half of the group, you have two choices:
+
+- **Add to** and the name of the group: adds the other lights to this group. For a native group, this makes a hybrid group.
+- **Create new group**: makes a separate group with only the lights of the suggestion.
+
 With the group, you can replace one tile and keep the others, or replace all of them.
 
 ## Select where a group is used

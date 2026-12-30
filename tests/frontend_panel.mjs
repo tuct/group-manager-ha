@@ -1917,7 +1917,7 @@ test("other suggestions that fit a group: it is in the set, all its lights are, 
   assert.deepEqual(direct("light.desk"), { target: "light.pair", ids: ["light.desk"] });
   assert.equal(direct("light.sofa"), null);
   const html = p._suggestionHtml.call(Object.assign(p, { _suggestion: () => suggestion("Trio", ["light.a", "light.b", "light.desk"], ["automation.on"]) }), "x");
-  assert.match(html, /light\.pair fits[\s\S]*btn outlined" data-action="create-suggested"[^>]*>Create new group[\s\S]*btn accent"[^>]*>Add to light\.pair</);
+  assert.match(html, /Pair fits[\s\S]*btn outlined" data-action="create-suggested"[^>]*>Create new group[\s\S]*btn accent"[^>]*>Add to Pair</);
 });
 
 test("the preview: a new group around a native one, with each step, and nothing is changed", async () => {
@@ -2014,6 +2014,31 @@ test("a native group that Home Assistant uses: a hybrid group is recommended", (
   // the native part of a hybrid group is done already
   p._data = { ...p._data, groups: [COUNTER, helper("Solo", ["light.counter"], { source: "own" })] };
   assert.doesNotMatch(p._detailHtml(COUNTER.id), /We recommend/);
+});
+
+test("separate tiles on a screen: a group with most of these lights gets the others", () => {
+  const tiles = (ids) => ({ id: `light:${ids}`, domain: "light", name: "Office", members: ids.map((id) => member(id)), uses: [], existing: null, dismissed: false, screens: [{ name: "Hall", page: "Page 1", url: "/t" }] });
+  const s = tiles(["light.a", "light.b", "light.desk"]);
+  const p = suggesting([s]);
+  p._hass.states["light.counter"] = { entity_id: "light.counter", state: "on", attributes: { friendly_name: "Counter on/off" } };
+  p._data.controls = [control("Evening", ["light.counter"])];
+  // 2 of the 3 lights of Counter
+  assert.deepEqual(p._fits(s), { target: "light.counter", ids: ["light.desk"] });
+  // both ways on the card
+  assert.match(p._ideaHtml(s), /Add to Counter<[\s\S]*data-action="create-suggested"[^>]*>Create new group<[\s\S]*>Open details</);
+  assert.match(p._suggestionHtml(s.id), /Counter fits<[\s\S]*This makes a hybrid group with a new entity ID/);
+  // this makes the hybrid group too, so there is no second advice
+  const mark = () => /Hybrid group recommended/.test(p._cardHtml(p._map().all.get(COUNTER.id), null, null));
+  assert.equal(mark(), false);
+  assert.doesNotMatch(p._detailHtml(COUNTER.id), /We recommend/);
+  s.dismissed = true;
+  assert.equal(mark(), true);
+  // one common light is not enough; and what automations switch together still needs the whole group
+  assert.equal(p._fits(tiles(["light.a", "light.desk"])), null);
+  assert.equal(p._fits({ ...s, screens: undefined }), null);
+  // a hybrid group counts with all its lights, and not its native part
+  p._data = { ...p._data, groups: [COUNTER, helper("Solo", ["light.counter"], { source: "own" })] };
+  assert.equal(p._fits(s).target, "light.solo");
 });
 
 test("a hybrid group and the native group in it are one card; more lights go in the hybrid group", async () => {
