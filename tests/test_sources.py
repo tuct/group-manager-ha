@@ -1,4 +1,4 @@
-"""The read-only sources: YAML groups, Matter Binding Helper groups, deCONZ, ZHA, Zigbee2MQTT."""
+"""The read-only sources: YAML, Matter Binding Helper, deCONZ, ZHA, Zigbee2MQTT and Hue groups."""
 
 from __future__ import annotations
 
@@ -12,13 +12,14 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from custom_components.group_manager.index import GroupIndex
 from custom_components.group_manager.networks import matter_networks
 from custom_components.group_manager.sources.deconz import DeconzSource
+from custom_components.group_manager.sources.hue import HueSource
 from custom_components.group_manager.sources.matter_helper import MatterHelperSource
 from custom_components.group_manager.sources.yaml_group import YamlGroupSource
 from custom_components.group_manager.sources.z2m import GROUP_ID_PREFIX, Z2mSource
 from custom_components.group_manager.sources.zha import ZhaSource
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import area_registry as ar, device_registry as dr
 from homeassistant.setup import async_setup_component
 
 from .conftest import add_device, add_entity, by_name
@@ -171,6 +172,60 @@ async def test_matter_networks(hass: HomeAssistant) -> None:
     entry.runtime_data = NS(adapter=NS(matter_client=client))
     assert matter_networks(hass) == {bulb: "thread", plug: "wifi"}
     entry.mock_state(hass, ConfigEntryState.NOT_LOADED)
+
+
+async def test_hue(hass: HomeAssistant) -> None:
+    """A Hue room, as the integration shows it; it stays while the bridge is unavailable."""
+    entry, room = add_device(hass, "hue", "Den")
+    room = dr.async_get(hass).async_update_device(
+        room.id, area_id=ar.async_get(hass).async_create("Den").id
+    )
+    for name in ("one", "two"):
+        add_entity(hass, "hue", f"light.{name}", entry=entry)
+    attributes = {
+        "friendly_name": "Den",
+        "is_hue_group": True,
+        "hue_type": "room",
+        "lights": {"One", "Two"},
+        "entity_id": {"light.two", "light.one"},
+    }
+    add_entity(
+        hass, "hue", "light.den", unique_id="g1", device=room, entry=entry, attributes=attributes
+    )
+    index = GroupIndex(hass, [YamlGroupSource(), HueSource()])
+
+    def groups() -> list[dict]:
+        return index.snapshot()["groups"]
+
+    (group,) = groups()
+    assert (group["id"], group["source"], group["name"]) == ("hue:g1", "hue", "Den")
+    assert group["mechanism"] == "native_multicast"
+    assert group["area_id"] == "den"
+    assert not group["editable"]
+    assert [m["entity_id"] for m in group["members"]] == ["light.one", "light.two"]
+    assert group["protocols"] == ["zigbee"]
+    assert group["warnings"] == []
+
+    hass.states.async_set("light.den", "unavailable", {"friendly_name": "Den"})
+    assert groups() == [group]
+    # one light has no entity
+    more = attributes | {"lights": {"One", "Two", "Three"}}
+    hass.states.async_set("light.den", "on", more)
+    assert groups()[0]["warnings"] == ["other_members"]
+    # no lights, then no group
+    hass.states.async_set("light.den", "off", attributes | {"lights": set(), "entity_id": set()})
+    assert groups() == []
+    hass.states.async_remove("light.den")
+    assert groups() == []
+
+
+async def test_hue_without_lights(hass: HomeAssistant) -> None:
+    """A first generation bridge does not tell the lights; other platforms do not count."""
+    add_entity(hass, "hue", "light.old", attributes={"is_hue_group": True})
+    add_entity(hass, "x", "light.x", attributes={"is_hue_group": True, "entity_id": ["light.old"]})
+    # never seen before it became unavailable
+    add_entity(hass, "hue", "light.away", state="unavailable")
+    assert snapshot(hass, HueSource())["groups"] == []
 
 
 async def test_deconz_not_loaded(hass: HomeAssistant) -> None:

@@ -10,7 +10,7 @@ All remotes, groups, lights and switches in Home Assistant on one page.
 <img src="https://raw.githubusercontent.com/tuct/group-manager-ha/main/images/overview.png?v=0.1.0-6" width="720" alt="The start page with example data. It has one block for each area, with remotes and automations, groups, and lights and switches. Lines connect the items. A remote in the kitchen is selected. The groups and lights that it controls in the kitchen and in the living room are highlighted">
 
 **Status: 0.1.0, the first version.** It shows what is connected, and it makes and changes groups.
-It runs on one real Home Assistant installation, with deCONZ and Matter. The tests of ZHA and Zigbee2MQTT use simulated data only.
+It runs on one real Home Assistant installation, with deCONZ and Matter. The tests of ZHA, Zigbee2MQTT and Philips Hue use simulated data only.
 
 [![HACS custom repository](https://img.shields.io/badge/HACS-custom-41BDF5)](#installation)
 [![Home Assistant 2026.10 or newer](https://img.shields.io/badge/Home%20Assistant-%E2%89%A5%202026.10-18BCF2?logo=homeassistant&logoColor=white)](#requirements)
@@ -24,6 +24,7 @@ Home Assistant has groups, but they are in many places:
 
 - Group helpers are in *Settings > Devices & services > Helpers*. You open them one at a time.
 - deCONZ, ZHA and Zigbee2MQTT keep their own Zigbee groups, each in their own page.
+- Philips Hue keeps its rooms and zones in the Hue app.
 - Home Assistant has no Matter groups yet.
 
 A group also switches its members in one of three ways:
@@ -46,6 +47,7 @@ Group Manager shows all groups together, with the kind and the number of command
 | deCONZ | The groups of the deCONZ gateway, but not the internal group `Phoscon_All_Off` | In deCONZ (Phoscon) |
 | ZHA | The ZHA groups | On the ZHA *Groups* page |
 | Zigbee2MQTT | The topic `zigbee2mqtt/bridge/groups` | In the Zigbee2MQTT frontend |
+| Philips Hue | The rooms and zones of the Hue bridge, but not of the first, square bridge | In the Hue app |
 | Matter | The group entities of the [Matter Binding Helper](https://github.com/cedricziel/ha-matter-binding-helper) | In the Matter Binding Helper |
 
 The start page has one block for each area. The blocks are below each other. Areas with many connections between them are adjacent. Areas without a connection to another area are after them, and items without an area are in the last block. Each block has three lists:
@@ -477,7 +479,7 @@ Group Manager gets the button names of a deCONZ remote from the deCONZ integrati
 
 | Control | What Group Manager reads |
 |---|---|
-| Automations and scripts | The lights and switches in all actions, also through areas, floors and labels |
+| Automations and scripts | The lights and switches in all actions, also through areas, floors and labels. Also the remote that starts them |
 | IKEA BILRESA | The bindings of the [IKEA BILRESA integration](https://github.com/Vituhlos/ha-ikea-bilresa) |
 | deCONZ | The rules of the gateway. Phoscon makes these rules for remotes and motion sensors |
 | Zigbee2MQTT | The bindings of each device, from the topic `zigbee2mqtt/bridge/devices` |
@@ -497,7 +499,8 @@ Group Manager does not find these controls:
 
 - Bindings that you make in the deCONZ application.
 - Matter bindings.
-- Automations in other applications, for example Node-RED or the Hue app.
+- Remotes and automations that you set in the Hue app.
+- Automations in other applications, for example Node-RED.
 
 ### Read the bindings of a ZHA remote
 

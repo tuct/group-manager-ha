@@ -5,7 +5,7 @@
 The first version.
 
 - The **Groups** page in the sidebar, for administrators.
-- Sources: Group helpers (light, switch), YAML groups, deCONZ, ZHA, Zigbee2MQTT and the Matter groups of the Matter Binding Helper.
+- Sources: Group helpers (light, switch), YAML groups, deCONZ, ZHA, Zigbee2MQTT, the rooms and zones of Philips Hue, and the Matter groups of the Matter Binding Helper.
 - Each group shows its source, its members with their protocol, its kind and its number of commands. The kinds are **Native**, **Hybrid** and **Software**.
 - **Can be faster**: Group Manager finds groups that can need fewer commands. If a native group already contains some of the members, one button puts it in their place. **Undo** puts the members back.
 - **Suggested**: Group Manager finds lights or switches that automations and scripts switch together, and suggests a group. It does not change the automations.
@@ -17,6 +17,7 @@ The first version.
 - The search field finds names, areas, kinds, sources and connections.
 - The page follows the Home Assistant design guidelines, in light and dark, on a desktop and on a phone.
 - Each group, light and switch shows what controls it: automations, scripts, IKEA BILRESA bindings, deCONZ rules, and Zigbee bindings from Zigbee2MQTT and ZHA. For a remote, it shows what each button does.
+- An automation shows the remote that starts it, also if it listens to the MQTT topic of a Zigbee2MQTT remote.
 - Icons on a card show that the item is on a dashboard or on a Tessera touch screen. The page of the item shows the names, below **Also on**.
 - The mark **Direct** with a remote icon shows lights and switches that a remote controls directly. The page of the item recommends a group.
 - The mark **Direct** with a robot icon shows lights and switches that an automation controls directly.
@@ -44,4 +45,4 @@ The first version.
 - Remotes, automations and scripts show their area. **Set areas** suggests an area for each item that has none, from its connections, and sets many areas together. You can change the area of one item on its page or on the start page.
 - A switch that Home Assistant shows as a light has its own icon, and the connection of the switch.
 
-Tested with the automatic tests on Home Assistant 2026.10.4. Every module also imports on Home Assistant 2026.12.3. It runs on one real installation, with deCONZ and Matter. The tests of ZHA and Zigbee2MQTT use simulated data only.
+Tested with the automatic tests on Home Assistant 2026.10.4. Every module also imports on Home Assistant 2026.12.3. It runs on one real installation, with deCONZ and Matter. The tests of ZHA, Zigbee2MQTT and Philips Hue use simulated data only.

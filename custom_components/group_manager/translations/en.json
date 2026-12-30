@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Group Manager",
-        "description": "Add the Groups page to the sidebar. It shows every light and switch group: Group helpers, YAML groups, deCONZ, ZHA and Zigbee2MQTT groups, and Matter groups from the Matter Binding Helper."
+        "description": "Add the Groups page to the sidebar. It shows every light and switch group: Group helpers, YAML groups, deCONZ, ZHA and Zigbee2MQTT groups, Philips Hue rooms and zones, and Matter groups from the Matter Binding Helper."
       }
     },
     "abort": {

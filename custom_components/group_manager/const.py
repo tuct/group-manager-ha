@@ -20,6 +20,7 @@ SOURCE_YAML: Final = "yaml_group"  # a group from configuration.yaml
 SOURCE_DECONZ: Final = "deconz"
 SOURCE_ZHA: Final = "zha"
 SOURCE_Z2M: Final = "z2m"
+SOURCE_HUE: Final = "hue"  # the rooms and zones of a Philips Hue bridge
 SOURCE_MATTER: Final = "matter_helper"  # Matter Binding Helper's group entities
 
 # how a group switches its members

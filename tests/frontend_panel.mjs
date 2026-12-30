@@ -2096,3 +2096,22 @@ test("lights are added to a group with a member that is gone: it is not sent aga
   await p._runAdd(p._change);
   assert.deepEqual(sent.find((m) => m.type?.endsWith("helper/update")).entities, ["light.a", "light.desk"]);
 });
+
+test("Philips Hue rooms are native groups, and the hint names the Hue app", () => {
+  const den = native("Den", ["light.h1", "light.h2"], { id: "hue:g1", source: "hue", entity_id: "light.den", edit_url: null });
+  const p = panel([den, helper("Evening", ["light.h1", "light.h2", "light.desk"])]);
+  for (const id of ["light.h1", "light.h2", "light.h3", "light.other", "light.den", "switch.rule"]) {
+    p._hass.entities[id] = { platform: "hue", device_id: id };
+    p._hass.devices = { ...p._hass.devices, [id]: { area_id: "office", primary_config_entry: id === "light.other" ? "bridge2" : "bridge1" } };
+  }
+  assert.equal(p._factsOf(den).label, "Native · 1 command");
+  assert.deepEqual(p._factsOf(den).protocols, ["Zigbee"]);
+  assert.match(p._detailHtml("hue:g1"), /Philips Hue[\s\S]*Edit this group in the Hue app\./);
+  // the room is its own device, so its area is the area of the device
+  assert.equal(p._areaPlace("light.den").key, "device:light.den");
+  assert.equal(p._facts(["light.h1", "light.h2", "light.desk"], "light").advice.ready, den);
+  assert.match(p._facts(["light.h1", "light.h3"], "light").advice.text, /^Create a native group in the Hue app with/);
+  // another bridge is another network, and the switches of a bridge are not devices
+  assert.equal(p._facts(["light.h1", "light.other"], "light").advice, null);
+  assert.equal(p._talks("switch.rule").network, null);
+});

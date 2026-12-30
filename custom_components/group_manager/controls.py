@@ -4,7 +4,8 @@ One reader for each place a remote can be tied to a light. A reader only
 reads: changes are made where the binding is. A reader that fails is logged
 and reported (index.py); the others still count.
 
-* AutomationReader: the automations and scripts that are loaded.
+* AutomationReader: the automations and scripts that are loaded. A Zigbee2MQTT
+  remote can start them through its MQTT topic; Z2mSource knows whose topic it is.
 * BilresaReader: the bindings of the IKEA BILRESA integration (HACS).
 * DeconzReader: the rules in the deCONZ gateway, which Phoscon makes.
 * Z2mReader: the Zigbee bindings that Zigbee2MQTT publishes.
@@ -82,6 +83,9 @@ _TARGET_KEYS = ("entity_id", "device_id", "area_id", "floor_id", "label_id")
 _DEVICE_ID = re.compile(r"\b[0-9a-f]{32}\b")
 _ENTITY_ID = re.compile(rf"\b(?:{'|'.join(GROUP_DOMAINS)})\.[a-z0-9_]+\b")
 _EVENT_ENTITY_ID = re.compile(r"\bevent\.[a-z0-9_]+\b")
+_ACTION = re.compile(r"^\w+$")
+# the older action sensor of a Zigbee2MQTT remote, by platform and unique id
+_Z2M_ACTION_SENSOR = re.compile(r"^mqtt:0x[0-9a-f]+_action_")
 
 
 class Reader(Protocol):
@@ -160,6 +164,11 @@ def _button_name(subtype: str, subtypes: Iterable[str] = ()) -> str:
     return _BUTTON_NAMES.get(subtype) or subtype.replace("_", " ").capitalize() or "Button"
 
 
+def _action_name(action: Any) -> str:
+    """The name of a Zigbee2MQTT action, for example "on_press"; "" for a template or a list."""
+    return _button_name(action) if isinstance(action, str) and _ACTION.match(action) else ""
+
+
 # ---- automations and scripts ----
 
 
@@ -167,6 +176,10 @@ class AutomationReader:
     """The automations and scripts that switch or dim something."""
 
     name = "controls_automation"
+
+    def __init__(self, z2m: Z2mSource | None = None) -> None:
+        """z2m: knows which device sends on a topic."""
+        self._z2m = z2m
 
     @callback
     def controls(self, hass: HomeAssistant) -> list[Control]:
@@ -176,7 +189,7 @@ class AutomationReader:
         for entity_id, config, edit_url in loaded_configurations(hass):
             try:
                 fixed, selected = _targets(hass, actions_of(config), resolver)
-                triggers = _triggers(hass, config)
+                triggers = _triggers(hass, config, self._z2m)
             except Exception:
                 _LOGGER.exception("Could not read what %s controls", entity_id)
                 continue
@@ -313,7 +326,9 @@ def _in_template(text: str, resolver: Resolver) -> set[str]:
     return found
 
 
-def _triggers(hass: HomeAssistant, config: dict[str, Any]) -> list[dict[str, Any]]:
+def _triggers(
+    hass: HomeAssistant, config: dict[str, Any], z2m: Z2mSource | None = None
+) -> list[dict[str, Any]]:
     """The devices whose buttons or states start an automation, with the button if it is known."""
     devices = dr.async_get(hass)
     entities = er.async_get(hass)
@@ -341,6 +356,22 @@ def _triggers(hass: HomeAssistant, config: dict[str, Any]) -> list[dict[str, Any
             press = _PRESS_TYPES.get(kind.removeprefix("remote_button_"), "")
             part = _button_name(subtype) if isinstance(subtype, str) else ""
             add(device_name(device), device, remote=bool(part), part=part, press=press)
+        topic = trigger.get("topic")
+        if z2m and isinstance(topic, str) and (sender := z2m.sender(topic)):
+            ieee, action = sender
+            # the topic of the device has all its values; a remote has its button in "action"
+            action = action or "action" in str(trigger.get("value_template", ""))
+            key = (MQTT_DOMAIN, f"{Z2M_ID_PREFIX}{ieee}")
+            for device in devices.async_get_devices(identifiers={key})[:1]:
+                part = _action_name(trigger.get("payload")) if action else ""
+                add(device_name(device), device, remote=action, part=part)
+        for entity_id in as_list(trigger.get("entity_id")):
+            entry = entities.async_get(entity_id) if isinstance(entity_id, str) else None
+            if entry is None or not _Z2M_ACTION_SENSOR.match(f"{entry.platform}:{entry.unique_id}"):
+                continue
+            if entry.device_id and (device := devices.async_get(entry.device_id)):
+                part = _action_name(trigger.get("to"))
+                add(device_name(device), device, remote=True, part=part)
         data = trigger.get("event_data")
         device_id = data.get("device_id") if isinstance(data, dict) else None
         if isinstance(device_id, str) and (device := devices.async_get(device_id)):

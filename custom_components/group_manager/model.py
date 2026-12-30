@@ -16,7 +16,7 @@ from homeassistant.helpers import device_registry as dr, entity_registry as er
 from .const import DOMAIN, PROTOCOL_GROUP, PROTOCOL_MATTER, PROTOCOL_ZIGBEE
 
 # integrations whose entities talk Zigbee by themselves
-_ZIGBEE_PLATFORMS = frozenset({"zha", "deconz"})
+_ZIGBEE_PLATFORMS = frozenset({"zha", "deconz", "hue"})
 # Zigbee2MQTT's devices in the MQTT integration: ("mqtt", "zigbee2mqtt_<ieee>")
 Z2M_ID_PREFIX = "zigbee2mqtt_"
 

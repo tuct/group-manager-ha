@@ -6,7 +6,9 @@ discovery a device gets the identifier ("mqtt", "zigbee2mqtt_<ieee>"), and a
 group's device gets ("mqtt", "zigbee2mqtt_1221051039810110150109113116116_<id>").
 
 <base>/bridge/devices, retained too, has the bindings of each device: which
-groups and devices a remote controls by itself (controls.py reads them).
+groups and devices a remote controls by itself (controls.py reads them). It has
+the name of each device too: a remote sends its buttons on <base>/<name>/action,
+or in the "action" of <base>/<name>, and automations can listen to these topics.
 """
 
 from __future__ import annotations
@@ -37,11 +39,13 @@ class Z2mSource:
 
     def __init__(self, base_topic: str) -> None:
         """Follow <base_topic>/bridge/groups and bridge/devices."""
-        self.topic = f"{base_topic.rstrip('/')}/bridge/groups"
-        self.devices_topic = f"{base_topic.rstrip('/')}/bridge/devices"
+        self._base = f"{base_topic.rstrip('/')}/"
+        self.topic = f"{self._base}bridge/groups"
+        self.devices_topic = f"{self._base}bridge/devices"
         self._groups: list[dict[str, Any]] = []
         # each device with bindings: {ieee_address, name, bindings: [{cluster, target}]}
         self.bound: list[dict[str, Any]] = []
+        self._names: dict[str, str] = {}  # the ieee address of each device by its name
 
     async def async_start(
         self, hass: HomeAssistant, notify: Callable[[], None]
@@ -58,9 +62,9 @@ class Z2mSource:
 
         @callback
         def received_devices(msg: Any) -> None:
-            before = self.bound
+            before = self.bound, self._names
             self.update_devices(msg.payload)
-            if self.bound != before:
+            if (self.bound, self._names) != before:
                 notify()
 
         unsubs = [
@@ -83,9 +87,14 @@ class Z2mSource:
 
     @callback
     def update_devices(self, payload: str | bytes) -> None:
-        """New devices from Zigbee2MQTT; only their bindings are kept."""
+        """New devices from Zigbee2MQTT; only their names and bindings are kept."""
         if (data := self._list(self.devices_topic, payload)) is None:
             return
+        self._names = {
+            str(device["friendly_name"]): str(device["ieee_address"])
+            for device in data
+            if device.get("friendly_name") and device.get("ieee_address")
+        }
         self.bound = [
             {
                 "ieee_address": device.get("ieee_address"),
@@ -101,6 +110,19 @@ class Z2mSource:
                 ]
             )
         ]
+
+    @callback
+    def sender(self, topic: str) -> tuple[str, bool] | None:
+        """The address of the device that sends on this topic, and if it is the action topic."""
+        if not topic.startswith(self._base):
+            return None
+        name = topic.removeprefix(self._base)
+        if ieee := self._names.get(name):
+            return ieee, False
+        # a name can have a slash in it
+        if name.endswith("/action") and (ieee := self._names.get(name.removesuffix("/action"))):
+            return ieee, True
+        return None
 
     @staticmethod
     def _list(topic: str, payload: str | bytes) -> list[dict[str, Any]] | None:

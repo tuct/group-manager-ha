@@ -27,6 +27,7 @@ from .panel import async_register_panel, async_remove_panel
 from .screens import DashboardReader, TesseraReader
 from .sources.deconz import DeconzSource
 from .sources.helper import HelperSource
+from .sources.hue import HueSource
 from .sources.matter_helper import MatterHelperSource
 from .sources.yaml_group import YamlGroupSource
 from .sources.z2m import Z2mSource
@@ -56,10 +57,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: GroupManagerConfigEntry)
             DeconzSource(),
             ZhaSource(),
             z2m,
+            HueSource(),
             MatterHelperSource(),
         ],
         [
-            AutomationReader(),
+            AutomationReader(z2m),
             BilresaReader(),
             DeconzReader(),
             Z2mReader(z2m),

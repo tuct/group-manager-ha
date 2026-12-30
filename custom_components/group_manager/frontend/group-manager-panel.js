@@ -53,6 +53,7 @@ const SOURCES = {
   deconz: { label: "deCONZ", where: "deCONZ (Phoscon)" },
   zha: { label: "ZHA", where: "ZHA" },
   z2m: { label: "Zigbee2MQTT", where: "the Zigbee2MQTT frontend" },
+  hue: { label: "Philips Hue", where: "the Hue app" },
   matter_helper: { label: "Matter Binding Helper", where: "Matter Binding Helper" },
 };
 
@@ -254,7 +255,7 @@ const PARTS = {
 };
 
 // where a new native group is made, by the integration of its members
-const NETWORK_APPS = { deconz: "deCONZ (Phoscon)", zha: "ZHA", z2m: "Zigbee2MQTT" };
+const NETWORK_APPS = { deconz: "deCONZ (Phoscon)", zha: "ZHA", z2m: "Zigbee2MQTT", hue: "the Hue app" };
 
 // the words for a domain: one group of it, its entities
 const DOMAINS = { light: { group: "Light group", one: "light", many: "lights" }, switch: { group: "Switch group", one: "switch", many: "switches" } };
@@ -844,6 +845,8 @@ class GroupManagerPanel extends HTMLElement {
     const device = reg?.device_id ? this._hass?.devices?.[reg.device_id] : undefined;
     const entry = device?.primary_config_entry || device?.config_entries?.[0] || "";
     if (platform === "deconz" || platform === "zha") return { protocol: "zigbee", app: platform, network: `${platform}:${entry}` };
+    // the switches of a Hue bridge turn its automations on and off; they are not devices
+    if (platform === "hue") return entityId.startsWith("light.") ? { protocol: "zigbee", app: "hue", network: `hue:${entry}` } : { protocol: "zigbee", app: null, network: null };
     if (platform === "mqtt" && (device?.identifiers || []).some(([d, id]) => d === "mqtt" && String(id).startsWith("zigbee2mqtt_")))
       return { protocol: "zigbee", app: "z2m", network: `z2m:${device.via_device_id || ""}` };
     return { protocol: platform || this._member(entityId)?.protocol || "unknown", app: null, network: null };
@@ -3078,14 +3081,14 @@ class GroupManagerPanel extends HTMLElement {
   // Home Assistant keeps the area in the device, or in the entity if that one is different.
 
   // Where the area of an entity or a remote is kept; none if Home Assistant has no entry for it.
-  // A group can be in the device of a gateway, so only a deCONZ group, which is its own device, uses the device.
+  // A group can be in the device of a gateway, so only the groups of deCONZ and Hue, which are their own device, use the device.
   _areaPlace(entityId, deviceId = "") {
     const reg = entityId ? this._hass?.entities?.[entityId] : null;
     if (entityId && !reg) return null;
     const id = reg ? reg.device_id : deviceId;
     const device = id && this._hass?.devices?.[id];
     const group = entityId && this._groupOf(entityId);
-    if (reg && (reg.area_id || !device || (group && group.source !== "deconz")))
+    if (reg && (reg.area_id || !device || (group && !["deconz", "hue"].includes(group.source))))
       return { key: `entity:${entityId}`, entity_id: entityId, set: reg.area_id || "", behind: device?.area_id || "" };
     return device ? { key: `device:${id}`, device_id: id, set: device.area_id || "", behind: "" } : null;
   }

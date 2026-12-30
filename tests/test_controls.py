@@ -549,6 +549,53 @@ async def test_z2m_bindings(hass: HomeAssistant) -> None:
     assert len(Z2mReader(source).controls(hass)) == 1
 
 
+async def test_z2m_remote_starts_automation(hass: HomeAssistant) -> None:
+    """An automation on the topic or the action sensor of a remote shows the remote."""
+    _, remote = add_device(hass, "mqtt", "Remote", identifiers={("mqtt", "zigbee2mqtt_0x01")})
+    _, motion = add_device(hass, "mqtt", "Motion", identifiers={("mqtt", "zigbee2mqtt_0x02")})
+    add_entity(
+        hass, "mqtt", "sensor.remote_action", unique_id="0x01_action_zigbee2mqtt", device=remote
+    )
+    add_entity(
+        hass, "mqtt", "sensor.remote_battery", unique_id="0x01_battery_zigbee2mqtt", device=remote
+    )
+    source = Z2mSource("zigbee2mqtt/")
+
+    def found(**trigger: Any) -> list[tuple[Any, ...]]:
+        starts = controls._triggers(hass, {"triggers": [trigger]}, source)
+        return [(t["device_id"], t["part"], t["remote"]) for t in starts]
+
+    topic = "zigbee2mqtt/hall/remote"
+    assert found(trigger="mqtt", topic=f"{topic}/action") == []  # no names yet
+    source.update_devices(
+        json.dumps(
+            [
+                {"ieee_address": "0x01", "friendly_name": "hall/remote"},
+                {"ieee_address": "0x02", "friendly_name": "Motion"},
+                {"ieee_address": "0x03", "friendly_name": "Not in Home Assistant"},
+            ]
+        )
+    )
+    on = (remote.id, "On press", True)
+    assert found(trigger="mqtt", topic=f"{topic}/action", payload="on_press") == [on]
+    assert found(platform="mqtt", topic=f"{topic}/action") == [(remote.id, "", True)]
+    template = "{{ value_json.action }}"
+    assert found(trigger="mqtt", topic=topic, payload="on_press", value_template=template) == [on]
+    assert found(trigger="mqtt", topic=f"{topic}/action", payload="{{ x }}")[0][1] == ""
+    # all values of a device: not a button
+    assert found(trigger="mqtt", topic="zigbee2mqtt/Motion") == [(motion.id, "", False)]
+    for other in (
+        "other/hall/remote/action",
+        "zigbee2mqtt/hall",
+        "zigbee2mqtt/+/action",
+        "zigbee2mqtt/Not in Home Assistant/action",
+    ):
+        assert found(trigger="mqtt", topic=other) == []
+    assert found(trigger="state", entity_id=["sensor.remote_action"], to="on_press") == [on]
+    assert found(trigger="state", entity_id="sensor.remote_action", to=["a", "b"])[0][1] == ""
+    assert found(trigger="state", entity_id="sensor.remote_battery") == []
+
+
 # ---- ZHA ----
 
 GROUP, DEVICE = 1, 3

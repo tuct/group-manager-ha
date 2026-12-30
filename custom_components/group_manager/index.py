@@ -49,7 +49,7 @@ _LOGGER = logging.getLogger(__name__)
 
 # config entries whose changes change groups, or what controls them
 _WATCHED_ENTRY_DOMAINS = frozenset(
-    {DOMAIN, "group", "deconz", "zha", "mqtt", "matter", "ikea_bilresa", "switch_as_x"}
+    {DOMAIN, "group", "deconz", "hue", "zha", "mqtt", "matter", "ikea_bilresa", "switch_as_x"}
 )
 # what the suggestions come from; a script has no event for a reload, but its state
 # goes and comes back
