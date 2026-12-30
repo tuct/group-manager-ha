@@ -1,0 +1,73 @@
+# The start page
+
+[All documentation](README.md)
+
+The start page has one block for each area. The blocks are below each other. Areas with many connections between them are adjacent. Areas without a connection to another area are after them, and items without an area are in the last block. Each block has three lists:
+
+- **Remotes and automations**: the remotes, automations and scripts that control lights and switches.
+- **Groups**: each group, with its kind, the number of its lights and the number of its controls.
+- **Lights and switches**: each light and switch. The page of the item shows its groups and its controls.
+
+Icons at the left show how an item is connected, for example with Zigbee, or with Matter over Thread. For lights and switches, they are adjacent to the icon of the item. Remotes and groups show them in place of an icon. Matter over Thread has the Thread icon. Matter over Wi-Fi or Ethernet has the Matter icon. Point to an icon to see its name.
+
+The cards of remotes, automations, lights and switches show only the name, the icons and the hints. Lines connect the items, also between areas. For example, a remote in the kitchen can also control lights in the living room.
+
+- A thin line: Home Assistant sends the commands.
+- A thick line: the devices do it. This also works without Home Assistant.
+- A dashed line: these lights follow a different light. Refer to [Add lights to a group](hybrid-groups.md#add-lights-to-a-group).
+- A red line: a direct connection, without a group. If a suggested group can replace the connection, the line goes through the card of that group. This card has a dashed border. If you dismiss the suggestion, the line is gray.
+
+Groups that no remote, automation or script controls are at the end of their area, with the mark **No remote or automation**. A crossed-out icon shows a remote, light or switch that is not available. Items that are not available are at the end of their list.
+
+The mark **1 member not found** shows a group with a light or switch that Home Assistant does not have any more. Open the group, select **Edit group**, and select **Save**. This removes the member. If you added the device again, it has a new entity ID. Then select its new light or switch before you save.
+
+The mark **Direct** with a remote icon shows a light or switch that a remote controls directly, or through an automation. We recommend a group between a remote and its lights. To replace, add or remove a light later, you change only the group. The remote and the automations stay the same. Group Manager suggests a group for each of these lights and switches. Refer to [Create a group from a suggestion](suggestions.md#create-a-group-from-a-suggestion).
+
+The mark **Direct** with a robot icon shows a light or switch that an automation controls directly. A group is optional here, but it can make later changes easier. The mark does not show for scripts, and for automations that are off or not available.
+
+Some automations select their lights with a template. Group Manager can put the group in a template that only selects a light. The preview shows this change, and you can clear it. Group Manager does not change a template that also reads states or compares lights. Put the entity ID of the group in these templates yourself. They are below **Change these yourself**.
+
+The mark **Can be a light** shows a switch that you can show as a light.
+
+A dashboard icon or a screen icon on a card shows that the item is on a dashboard or on a Tessera touch screen. Point to the icon to see the names. The page of the item also shows them.
+
+The blocks show only the lights and switches that are in a group or have a control. To see the others, select **Show … others** at the end of an area. They show in these lists: **Lights**, **Switches**, **From remotes** and **Unavailable**. **From remotes** has the switches and lights that are a part of a remote. The search field also finds the others.
+
+A small window and a phone show the blocks without lines.
+
+## See what is connected
+
+1. Select an item on the start page. Group Manager highlights all connected items.
+2. Optional: select **Only connected** to hide all other items. Your browser keeps this choice.
+3. Select **Open details** to see the page of the item.
+4. Select **Back** to go to the page before.
+5. Select **Clear selection** to go back to the full lists.
+
+To show all items again after step 2, select **Highlight**.
+
+The bar at the top shows the entity ID, the area, the type and the connection of the item. For a group with other groups in it, the bar also shows these groups. The bar has these links:
+
+- The entity ID opens the entity in Home Assistant.
+- The area opens the dialog that changes it.
+- The name of a group opens the page of that group.
+
+The back button of the browser, the mouse or the phone goes back one step. A step is, for example, a selection or an opened page.
+
+On a phone, Group Manager shows only the connected items, and the type of each connection.
+
+The search field finds names, areas, kinds, sources and connections. Examples are "Kitchen", "native" and "Zigbee".
+
+## The page of an item
+
+Each item has a page with its details. The page of a group shows:
+
+- The name, the state and a toggle.
+- The kind and the number of commands, for example **Software · 4 commands**.
+- The source and the protocols of the members.
+- The members, with their state and protocol.
+- **Controlled by**: the automations, scripts and remotes that control the group. For a remote, it shows what each button does.
+- **Also on**: the dashboards and Tessera screens with this group, and the view or page.
+- **Keep the lights together**, for a group with a part that a remote can control directly.
+- **Can be hybrid** or **Can be native**, when the group can need fewer commands.
+
+The page also suggests new groups for lights and switches that your automations switch together.

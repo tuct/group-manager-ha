@@ -151,6 +151,7 @@ In this order:
 
 - Group Manager links to automations. Each change has a preview (owner's decision on 2026-12-30). It changes automations only after a preview that the user confirms: to show a switch as a light, or back, and to put a group in place of its members (owner's decision on 2026-12-29). For a group, the user selects each place. Only the automations that already control all members are selected from the start.
 - Follow https://contributors.home-assistant.io/design/ for all UI work.
+- The README is short: what it does, installation and first steps. All other user documentation is in `docs/`, with one page for each task. Links from the README are absolute, because HACS shows it in Home Assistant.
 - Write READMEs and user docs in ASD-STE100 (Simplified Technical English).
 - Do not commit secrets, tokens or photo EXIF data.
 - The owner merges PRs and decides about pushes. Ask before an outward action.

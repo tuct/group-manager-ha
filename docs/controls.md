@@ -1,0 +1,63 @@
+# Lights and their controls
+
+[All documentation](README.md)
+
+## Find what controls a light
+
+1. Select the light on the start page. Group Manager highlights the remotes, automations and groups that control it.
+2. Select **Open details**.
+3. Read **Controlled by**. It shows the automations, scripts and remotes that control the light itself.
+4. Read **Together with …**. It shows the automations, scripts and remotes that control a group with this light in it.
+5. Read **Also on**. It shows the dashboards and Tessera screens with this light, or with a group of this light.
+6. Select a control to see its page.
+
+To change the control, use the button on its page. For a remote in deCONZ, use Phoscon.
+
+For a remote, each line shows one button and its actions. An example is "Button 1 · Press: turn on · Hold: brighten".
+
+Group Manager reads the cards, badges and actions of your dashboards. It does not include these items:
+
+- Dashboards that Home Assistant makes automatically, because they have no list of cards.
+- Cards that only show data, for example graphs.
+- Cards that find their entities with a template or an area.
+
+Tessera screens need the Tessera Screen Manager app on the same Home Assistant. Group Manager reads the screens each time that you open the page. A crossed-out icon shows a screen that is not available.
+
+## Find what a remote does
+
+1. Select the remote on the start page.
+2. Select **Open details**.
+3. Read the list below each button. It shows the lights, groups and automations of the button.
+
+**No use found** means that Group Manager did not find an action for this button. An automation can still use the button in a way that Group Manager cannot read.
+
+These are the actions that Group Manager can show for a button:
+
+| Remote | How you use the button | Actions |
+|---|---|---|
+| IKEA BILRESA | Turn, press, double press, triple press, hold | Toggle, turn on, turn off, brighten, dim, change color temperature, change color, next scene |
+| deCONZ | Press, double press, triple press, hold | The same actions, and also previous scene and activate scene |
+| Philips Hue | Turn, press, hold | Toggle, turn on, turn off, brighten, dim, next scene, activate scene |
+
+Group Manager gets the button names of a deCONZ remote from the deCONZ integration. If the integration does not know the model, the names are "Button 1", "Button 2" and so on.
+
+To see which controls Group Manager can read, refer to [Integrations](integrations.md#controls).
+
+## Texts that show with a control
+
+- **Can also control other lights**: the automation selects its targets when it runs. Group Manager shows all lights and switches that the template names.
+- **Show 1 automation that is off**: an automation that is off controls nothing. It has no card and no line, and it does not count as a control. Turn it on to see it again.
+- **Show 1 old remote**: these are remotes that you removed, but their settings are still there. You can delete the settings in the IKEA BILRESA integration or in deCONZ.
+- **Works without Home Assistant**: the remote sends its commands directly to the lights, or the deCONZ gateway or the Hue bridge sends them.
+- **Needs Home Assistant**: Home Assistant receives each press and sends the commands.
+
+## Read the bindings of a ZHA remote
+
+ZHA does not know which lights a remote controls directly. Group Manager must ask the remote. A remote with a battery answers only when it is awake.
+
+1. Go to **ZHA remotes** below the remotes and automations. It is there only if you use ZHA.
+2. Select the remote.
+3. Select **Read bindings**.
+4. Press a button on the remote immediately.
+
+Group Manager keeps the result and shows its date. Do these steps again after you change the bindings.
