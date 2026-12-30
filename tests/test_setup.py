@@ -114,8 +114,10 @@ async def test_websocket_create_like(hass: HomeAssistant, hass_ws_client) -> Non
         )
         created = await client.receive_json()
         assert created["success"], created
-        (entity,) = er.async_entries_for_config_entry(registry, created["result"]["entry_id"])
-        assert entity.area_id == expected
+        key = created["result"]["entry_id"]
+        assert created["result"]["id"] == f"own:{key}"
+        entity_id = registry.async_get_entity_id("light", DOMAIN, key)
+        assert registry.async_get(entity_id).area_id == expected
 
 
 async def test_websocket_not_loaded(hass: HomeAssistant, hass_ws_client) -> None:

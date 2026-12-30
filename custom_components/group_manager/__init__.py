@@ -6,12 +6,14 @@ The readers (controls.py) find what controls them, and on which dashboards and
 Tessera screens they are (screens.py). The index (index.py) collects all of it
 and follows changes. The sidebar panel
 (panel.py, frontend/) shows them through the WebSocket commands
-(websocket.py), and makes and changes Group helpers (helpers_flow.py).
+(websocket.py), and makes and changes groups: its own (own_groups.py, light.py)
+and Group helpers (helpers_flow.py).
 """
 
 from __future__ import annotations
 
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.start import async_at_started
@@ -31,6 +33,8 @@ from .sources.z2m import Z2mSource
 from .sources.zha import ZhaSource
 
 type GroupManagerConfigEntry = ConfigEntry[GroupIndex]
+
+PLATFORMS = [Platform.LIGHT]
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
@@ -62,9 +66,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: GroupManagerConfigEntry)
             ZhaReader(hass),
         ],
         [DashboardReader(), TesseraReader()],
+        entry,
     )
     await index.async_load()
     entry.runtime_data = index
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
     async def _start(_hass: HomeAssistant) -> None:
         await index.async_start()
@@ -80,7 +86,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: GroupManagerConfigEntry)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: GroupManagerConfigEntry) -> bool:
-    """Unload: nothing runs but the index, which the unload callbacks stop."""
+    """Unload the lights of the own groups; the unload callbacks stop the index."""
+    if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
+        return False
+    entry.runtime_data.own.async_unload()
     return True
 
 

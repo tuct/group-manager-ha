@@ -10,6 +10,11 @@
       "single_instance_allowed": "Group Manager is already set up."
     }
   },
+  "config_subentries": {
+    "group": {
+      "entry_type": "Group"
+    }
+  },
   "options": {
     "step": {
       "init": {

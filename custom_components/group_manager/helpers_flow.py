@@ -100,7 +100,7 @@ async def async_update(
     all_on: bool = False,
 ) -> None:
     """Change a Group helper's members and options, and its name if one is given."""
-    entry = _helper_entry(hass, entry_id)
+    entry = helper_entry(hass, entry_id)
     domain = entry.options["group_type"]
     own = next(
         (
@@ -134,12 +134,12 @@ async def async_update(
 
 async def async_delete(hass: HomeAssistant, entry_id: str) -> None:
     """Delete a Group helper."""
-    _helper_entry(hass, entry_id)
+    helper_entry(hass, entry_id)
     await hass.config_entries.async_remove(entry_id)
 
 
 @callback
-def _helper_entry(hass: HomeAssistant, entry_id: str) -> ConfigEntry:
+def helper_entry(hass: HomeAssistant, entry_id: str) -> ConfigEntry:
     """A light or switch Group helper's config entry."""
     entry = hass.config_entries.async_get_entry(entry_id)
     if (

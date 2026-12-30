@@ -15,6 +15,7 @@ GROUP_DOMAINS: Final = ("light", "switch")
 
 # where a group comes from
 SOURCE_HELPER: Final = "helper"  # a Group helper (Settings > Helpers)
+SOURCE_OWN: Final = "own"  # Group Manager's own group (own_groups.py)
 SOURCE_YAML: Final = "yaml_group"  # a group from configuration.yaml
 SOURCE_DECONZ: Final = "deconz"
 SOURCE_ZHA: Final = "zha"

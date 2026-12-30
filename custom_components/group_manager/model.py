@@ -13,7 +13,7 @@ from typing import Any
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 
-from .const import PROTOCOL_GROUP, PROTOCOL_MATTER, PROTOCOL_ZIGBEE
+from .const import DOMAIN, PROTOCOL_GROUP, PROTOCOL_MATTER, PROTOCOL_ZIGBEE
 
 # integrations whose entities talk Zigbee by themselves
 _ZIGBEE_PLATFORMS = frozenset({"zha", "deconz"})
@@ -50,7 +50,7 @@ class Group:
     area_id: str | None = None
     editable: bool = False
     edit_url: str | None = None
-    entry_id: str | None = None  # a Group helper's config entry
+    entry_id: str | None = None  # a Group helper's config entry, or an own group's subentry
     options: dict[str, Any] = field(default_factory=dict)  # hide_members, all
     members: list[Member] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
@@ -109,7 +109,7 @@ def member_protocol(hass: HomeAssistant, entry: er.RegistryEntry | None) -> str:
         return PROTOCOL_ZIGBEE
     if platform == "matter":
         return PROTOCOL_MATTER
-    if platform == "group":
+    if platform in ("group", DOMAIN):
         return PROTOCOL_GROUP
     if platform == SWITCH_AS_X and (switch := shown_switch(hass, entry)):
         return member_protocol(hass, switch)

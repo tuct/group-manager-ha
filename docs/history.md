@@ -9,7 +9,9 @@ The first version.
 - Each group shows its source, its members with their protocol, its kind and its number of commands. The kinds are **Native**, **Hybrid** and **Software**.
 - **Can be faster**: Group Manager finds groups that can need fewer commands. If a native group already contains some of the members, one button puts it in their place. **Undo** puts the members back.
 - **Suggested**: Group Manager finds lights or switches that automations and scripts switch together, and suggests a group. It does not change the automations.
-- Create, change and delete light and switch Group helpers. Group Manager uses the flows of the `group` integration.
+- **Group Manager groups**: a light group that can contain lights, native groups and switches. Its light shows each lamp, and each native group gets only one command.
+- A light Group helper can become a Group Manager group, and go back. The entity ID stays the same, so nothing that uses the group changes. A preview shows the change first.
+- Create, change and delete Group Manager groups, and light and switch Group helpers. For Group helpers, Group Manager uses the flows of the `group` integration.
 - The start page has one block for each area, with remotes and automations, groups, and lights and switches. Lines show what is connected, also between areas. Select an item to highlight everything that is connected to it, or to show only that.
 - Each item has its own page. Icons show the connection: Zigbee, Matter over Thread or Wi-Fi, WLED, ESPHome, Tasmota and others.
 - The search field finds names, areas, kinds, sources and connections.
@@ -26,7 +28,7 @@ The first version.
 - **Add lights** to a group, also to a native Zigbee group: Group Manager makes a hybrid group around it, uses it where the native group was used, and shows a preview first. **Undo** puts everything back.
 - **Keep the lights together**: when a remote controls a part of a hybrid group directly, the other lights follow with the same state, brightness and color.
 - Group Manager finds automations that make lights follow a group, and suggests to add these lights to the group. It can turn off the automations that the group replaces.
-- The form of a light group also shows switches. Group Manager shows a selected switch as a light when you save, and names the places that change first.
+- The form of a light group also shows switches. They stay switches in the group.
 - A group with a member that does not exist any more: the page tells you, and the next save removes the member.
 - A hybrid group and its native group are one card while the lights are kept together.
 - The entity ID of a new group starts with `light.group_` or `switch.group_`.

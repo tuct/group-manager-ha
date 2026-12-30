@@ -312,9 +312,14 @@ def _remotes(hass: HomeAssistant, entities: Entities) -> Iterator[Usage]:
 
 @callback
 def _groups(hass: HomeAssistant, entities: Entities, without: Collection[str]) -> Iterator[Usage]:
-    """A group cannot have lights and switches, so its members cannot be replaced."""
+    """A Group helper cannot have lights and switches, so its members cannot be replaced."""
     registry = er.async_get(hass)
     helpers = set()
+    own = {
+        e.entity_id
+        for entry in hass.config_entries.async_entries(DOMAIN)
+        for e in er.async_entries_for_config_entry(registry, entry.entry_id)
+    }
     for entry in hass.config_entries.async_entries(GROUP_DOMAIN):
         helpers |= {
             e.entity_id for e in er.async_entries_for_config_entry(registry, entry.entry_id)
@@ -324,8 +329,16 @@ def _groups(hass: HomeAssistant, entities: Entities, without: Collection[str]) -
             yield Usage("group", entry.entry_id, entry.title, manual=True)
     for state in hass.states.async_all((*GROUP_DOMAINS, GROUP_DOMAIN)):
         members = state.attributes.get("entity_id")
-        if state.entity_id not in helpers and any(m in entities.ids for m in _ids(members)):
+        if state.entity_id in own or state.entity_id in helpers:
+            continue
+        if any(m in entities.ids for m in _ids(members)):
             yield Usage("group", state.entity_id, state.name, manual=True)
+    # an own group can keep a switch, which continues to work when a light replaces it
+    for entry in hass.config_entries.async_entries(DOMAIN):
+        for subentry in entry.subentries.values():
+            members = _ids(subentry.data.get("entities"))
+            if any(m in entities.ids and not m.startswith("switch.") for m in members):
+                yield Usage("group", subentry.subentry_id, subentry.title, manual=True)
 
 
 def _ids(value: Any) -> list[str]:

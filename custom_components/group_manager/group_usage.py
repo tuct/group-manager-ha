@@ -23,7 +23,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import slugify
 
 from .cards import use_on_cards
-from .const import DOMAIN, MECHANISM_PER_MEMBER, SOURCE_HELPER
+from .const import DOMAIN, MECHANISM_PER_MEMBER, SOURCE_OWN
 from .follow import async_replaced
 from .helpers_flow import ERR_INVALID, ERR_NOT_FOUND, HelperError, id_name
 from .model import Control, Group, entity_name, make_member
@@ -120,6 +120,7 @@ class GroupUsage:
         *,
         part: str | None = None,
         name: str = "",
+        domain: str | None = None,
         skip: Collection[str] = (),
         to: str | None = None,
     ) -> dict[str, Any]:
@@ -132,7 +133,9 @@ class GroupUsage:
         to: the other way, before the user deletes the group: each use of the group, with this
         member in its place. Then "off" has the automations that did the work of the group before.
         """
-        group = self._group(group_id) if group_id or not part else self._new_group(part, name)
+        group = (
+            self._group(group_id) if group_id or not part else self._new_group(part, name, domain)
+        )
         off: list[str] = []
         if to:
             others = {m.entity_id for m in group.members} - {to}
@@ -203,6 +206,12 @@ class GroupUsage:
             return
         raise HelperError(ERR_NOT_FOUND, "This binding does not exist any more")
 
+    async def async_move(self, old: str, new: str) -> None:
+        """The group has another id now."""
+        if (record := self._records.pop(old, None)) is not None:
+            self._records[new] = record
+            await self._store.async_save({"groups": self._records})
+
     # ---- parts ----
 
     @callback
@@ -215,12 +224,12 @@ class GroupUsage:
         return group
 
     @callback
-    def _new_group(self, part: str, name: str) -> Group:
+    def _new_group(self, part: str, name: str, domain: str | None = None) -> Group:
         """The group that the user is about to make around this light or group."""
-        domain = part.split(".", 1)[0]
+        domain = domain or part.split(".", 1)[0]
         return Group(
             id="",
-            source=SOURCE_HELPER,
+            source=SOURCE_OWN,
             name=name,
             domain=domain,
             mechanism=MECHANISM_PER_MEMBER,
@@ -239,10 +248,12 @@ class GroupUsage:
 
     @callback
     def _forget(self) -> None:
-        """Drop the records of Group helpers that do not exist any more."""
+        """Drop the records of groups from this page that do not exist any more."""
         known = {g.id for g in self._groups()}
         self._records = {
-            key: r for key, r in self._records.items() if key in known or key[:7] != "helper:"
+            key: r
+            for key, r in self._records.items()
+            if key in known or not key.startswith(("helper:", "own:"))
         }
 
     async def _async_places(self) -> dict[str, _Place]:

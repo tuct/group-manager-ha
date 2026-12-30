@@ -44,6 +44,7 @@ const ICONS = {
 };
 
 const SOURCES = {
+  own: { label: "Group Manager group", where: "" },
   helper: { label: "Home Assistant group", where: "" },
   yaml_group: { label: "YAML group", where: "configuration.yaml" },
   deconz: { label: "deCONZ", where: "deCONZ (Phoscon)" },
@@ -255,7 +256,7 @@ export const groupId = (domain, name) => {
   return `${domain}.${slug === "group" || slug.startsWith("group_") ? slug : ["group", slug].filter(Boolean).join("_")}`;
 };
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : word === "switch" ? "es" : "s"}`;
-const TO_LIGHT = "If you add a switch to a light group, Group Manager shows it as a light.";
+const OWN_WHY = "A Home Assistant light group cannot contain a switch. The entity ID, the name, the area, and everything that uses the group stay the same.";
 const goneText = (ids) => `${listed(ids)} ${ids.length === 1 ? "does" : "do"} not exist any more. The change removes ${ids.length === 1 ? "it" : "them"} from the group.`;
 const listed = (names) => {
   if (names.length < 3) return names.join(" and ");
@@ -735,7 +736,7 @@ class GroupManagerPanel extends HTMLElement {
         const facts = this._factsOf(g);
         const part = this._partOf(g);
         return {
-          col: "group", key: g.id, name: g.name, what: "Group", icon: "group", section: this._areaName(g.area_id || this._areaOf(g.entity_id)) || NO_AREA, kind: facts.kind, faster: !!facts.advice,
+          col: "group", key: g.id, name: g.name, what: "Group", icon: "group", section: this._areaName(g.area_id || this._areaOf(g.entity_id)) || NO_AREA, kind: facts.kind, faster: !!facts.advice, canBeOwn: this._canBeOwn(g) && !this._ownDismissed(g),
           connections: [...new Set(facts.leaves.filter((id) => !this._isMissing(id)).map((id) => this._connection(id)))].sort(), leaves: facts.leaves, missing: facts.leaves.filter((id) => this._isMissing(id)).length, members: g.members.map((m) => m.entity_id), byDevice: this._isNative(g),
           count: 0, words: [SOURCES[g.source]?.label || g.source, part?.name].filter(Boolean).join(" "), part, screens: [...new Map([...this._screensOf(g.entity_id), ...(part ? this._screensOf(part.entity_id) : [])].map((x) => [x.screen.id, x])).values()],
         };
@@ -1148,6 +1149,7 @@ class GroupManagerPanel extends HTMLElement {
     if (kind === "as-light" || kind === "as-switch") return [kind === "as-light" ? "Show as light" : "Show as switch", this._changeName()].filter(Boolean);
     if (kind === "use-group") return ["Group", this._groupById(id)?.name, "Where it is used"].filter(Boolean);
     if (kind === "delete-group") return ["Group", this._groupById(id)?.name, "Delete"].filter(Boolean);
+    if (kind === "own-group") return ["Group", this._groupById(id)?.name, "Change the type"].filter(Boolean);
     if (kind === "add-to") return ["Group", id.split("|")[0] && this._name(id.split("|")[0]), id.split("|")[0] ? "Add lights" : "Add to a group"].filter(Boolean);
     if (kind === "suggestion") {
       const s = this._suggestion(id);
@@ -1261,7 +1263,7 @@ class GroupManagerPanel extends HTMLElement {
       count("light") && this._counted(near.filter((x) => x.col === "light").map((x) => x.key)),
     ].filter(Boolean);
     const choice = (only, text) => `<button class="${this._only === only ? "on" : ""}" data-action="only" data-value="${only}" aria-pressed="${this._only === only}">${text}</button>`;
-    return `<div class="bar on"><div><strong>${esc(n.name)}</strong><div>${parts.length ? `Connected to ${esc(listed(parts.flatMap((p) => p.split(" and "))))}.` : "Not connected to anything."}${n.key.startsWith("switch.") && n.col === "light" ? ` ${TO_LIGHT}` : ""}</div></div>
+    return `<div class="bar on"><div><strong>${esc(n.name)}</strong><div>${parts.length ? `Connected to ${esc(listed(parts.flatMap((p) => p.split(" and "))))}.` : "Not connected to anything."}</div></div>
       ${this._narrow ? "" : `<div class="seg" role="group" aria-label="When you select an item">${choice(false, "Highlight")}${choice(true, "Only connected")}</div>`}
       ${place ? `<button class="btn outlined" data-action="area" data-id="${esc(place.key)}" data-entity="${n.col === "light" ? esc(n.key) : ""}">${place.set || place.behind ? "Change area" : "Set area"}</button>` : ""}
       ${n.col === "light" ? `<button class="btn outlined" ${this._openAdd({ ids: [n.key] })}>Add to group</button>` : ""}
@@ -1406,7 +1408,7 @@ class GroupManagerPanel extends HTMLElement {
         line = words && sub(words);
         if (!line) small = " one";
       }
-      const hints = how ? "" : (n.missing ? tip(icon(ICONS.info), `${plural(n.missing, "member")} not found`) : "") + (n.part ? tip(this._connectionHtml(this._connection(n.part.entity_id)), `With ${n.part.name}`) : "") + (n.faster ? tip(icon(ICONS.info), "Can be faster") : "") + (n.col === "group" && !n.count ? tip(crossedOut(ICONS.remote), "No remote or automation", true) : "");
+      const hints = how ? "" : (n.missing ? tip(icon(ICONS.info), `${plural(n.missing, "member")} not found`) : "") + (n.part ? tip(this._connectionHtml(this._connection(n.part.entity_id)), `With ${n.part.name}`) : "") + (n.faster ? tip(icon(ICONS.info), "Can be faster") : "") + (n.canBeOwn ? tip(icon(ICONS.info), "Can be a Group Manager group") : "") + (n.col === "group" && !n.count ? tip(crossedOut(ICONS.remote), "No remote or automation", true) : "");
       body = `<span class="text">${name}${line}${hints}</span><span class="side">${this._screensHtml(n.screens)}</span>`;
     }
     const shape = `<span class="what${n.gone ? " gone" : ""}" role="img" aria-label="${esc(what)}" title="${esc(what)}">${n.gone ? crossedOut(ICONS[n.icon]) : n.plug ? plugLight() : icon(ICONS[n.icon])}</span>`;
@@ -1538,6 +1540,7 @@ class GroupManagerPanel extends HTMLElement {
     if (kind === "as-light" || kind === "as-switch") return this._changeHtml(kind, id);
     if (kind === "use-group") return this._useGroupHtml(id);
     if (kind === "delete-group") return this._deleteHtml(id);
+    if (kind === "own-group") return this._ownHtml(id);
     if (kind === "add-to") return this._addHtml(id);
     if (kind === "areas") return this._areasHtml();
     const node = this._controlNodes().find((n) => n.key === id);
@@ -1780,13 +1783,12 @@ class GroupManagerPanel extends HTMLElement {
     const what = ["automation", "script"].filter((d) => s.uses.some((u) => u.entity_id.startsWith(`${d}.`)));
     const who = s.uses.length === 1 ? `This ${what[0]}` : `These ${what.map((d) => `${d}s`).join(" and ")}`;
     const names = listed(ids.map((id) => this._name(id)));
-    // a switch group cannot be in a light group
-    const all = [...ids, ...s.members.map((m) => m.entity_id)].filter((id) => id.startsWith("light.") || !this._groupOf(id));
+    const all = [...ids, ...s.members.map((m) => m.entity_id)];
     return alertBox(
       "info",
       `${who} also ${s.uses.length === 1 ? "controls" : "control"} ${plural(ids.length, DOMAINS[other].one)}`,
-      `${names}. You can have all of them in one light group. Group Manager then shows the switches as lights.`,
-      all.some((id) => id.startsWith("switch.")) ? `<button class="btn plain" data-action="create-for" data-id="${esc(all.join(","))}">Create one group</button>` : "",
+      `${names}. You can have all of them in one light group.`,
+      `<button class="btn plain" data-action="create-for" data-id="${esc(all.join(","))}">Create one group</button>`,
     );
   }
 
@@ -1815,7 +1817,7 @@ class GroupManagerPanel extends HTMLElement {
       return alertBox(
         "info",
         "Is a lamp connected to this switch?",
-        "Show it as a light. Then you can add it to light groups. Group Manager shows you where the switch is used, and can use the light there.",
+        "Show it as a light. Then dashboards and voice assistants use it as a light. Group Manager shows you where the switch is used, and can use the light there. For a light group this is not necessary: it can also contain a switch.",
         `<div class="alert-actions"><button class="btn outlined" ${this._open("as-light", entityId)}>Show as light</button>${dismiss("Dismiss")}</div>`,
       );
     const shown = (this._data?.show_as?.lights || []).find((x) => x.entity_id === entityId || x.switch === entityId);
@@ -2422,6 +2424,86 @@ class GroupManagerPanel extends HTMLElement {
       <div class="actions"><button class="btn plain" data-action="back">Cancel</button><button class="btn plain danger-text" data-action="run-delete" ${c.phase !== "review" || c.waiting || !c.review ? "disabled" : ""}>${saving ? "Deleting…" : "Delete group"}</button></div>`;
   }
 
+  // ---- a Home Assistant group as a Group Manager group, and back ----
+
+  // The entity stays the same, so nothing that uses the group changes.
+  _canBeOwn(g) {
+    return g?.source === "helper" && g.domain === "light" && !!this._state(g.entity_id);
+  }
+
+  _ownDismissed(g) {
+    return (this._data?.dismissed || []).includes(`own:${g.entity_id}`);
+  }
+
+  // on the page of a group
+  _typeHtml(g) {
+    if (g.source === "own")
+      return g.members.some((m) => m.entity_id.startsWith("switch.")) ? "" : `<button class="btn plain" data-action="to-helper" data-id="${esc(g.id)}">Change to a Home Assistant group</button>`;
+    if (!this._canBeOwn(g)) return "";
+    const open = this._open("own-group", g.id);
+    if (this._ownDismissed(g)) return `<button class="btn plain" ${open}>Change to a Group Manager group</button>`;
+    return alertBox(
+      "info",
+      "This can be a Group Manager group",
+      "Then its light shows each lamp, and the group can also contain switches. Nothing that uses the group changes. You see a preview first.",
+      `<div class="alert-actions"><button class="btn outlined" ${open}>Show preview</button><button class="btn plain" data-action="dismiss-own" data-id="${esc(g.id)}">Dismiss</button></div>`,
+    );
+  }
+
+  _ownHtml(id) {
+    const g = this._groupById(id);
+    if (!g) return GONE;
+    if (this._change?.kind !== "own-group" || this._change.id !== id) this._change = { kind: "own-group", id, phase: "review", error: "" };
+    const c = this._change;
+    const saving = c.phase === "saving";
+    const facts = this._factsOf(g);
+    const gone = this._gone(g);
+    const lamps = facts.leaves.filter((x) => !gone.includes(x));
+    const uses = [...new Set([...this._groupControls(g.entity_id), ...this._screensOf(g.entity_id).map((x) => x.screen.name)])];
+    const inside = g.members.map((m) => this._groupOf(m.entity_id)).filter((x) => x && this._isNative(x));
+    const rows = (list) => `<ul class="changes">${list.filter(Boolean).map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`;
+    return `<div class="d-head"><div class="d-title"><h2>Change ${esc(g.name)} to a Group Manager group</h2></div></div>
+      <div aria-live="polite">${c.error ? alertBox("error", "The group did not change", c.error) : ""}</div>
+      ${gone.length ? alertBox("info", "", goneText(gone)) : ""}
+      <div class="two"><div class="stack">
+      <div><h3>What changes</h3>${rows([
+        `The light ${g.name} shows each of its lights.`,
+        "You can add switches. They turn on and off with the lights.",
+        "Group Manager controls the group. If you remove Group Manager, the group goes too.",
+      ])}</div>
+      <div><h3>The light shows ${esc(this._counted(lamps))}</h3>${lamps.map((x) => this._memberRow(this._member(x) || { entity_id: x, name: this._name(x), protocol: this._talks(x).protocol })).join("")}</div></div>
+      <div class="stack"><div><h3>What stays the same</h3>${rows([
+        `The entity ID ${g.entity_id}, and its name, area, icon, labels, and voice assistants.`,
+        inside.length && `${listed(inside.map((x) => x.name))} still ${inside.length === 1 ? "gets" : "get"} one command for all ${inside.length === 1 ? "its" : "their"} lights.`,
+        this._linkOf(g)?.enabled && "Group Manager keeps the lights together.",
+        "You can change the group back while it has no switches.",
+      ])}</div>
+      <div><h3>Uses the group</h3><p>${uses.length ? `${esc(listed(uses))} ${uses.length === 1 ? "continues" : "continue"} to work without a change.` : "No remote, automation, or dashboard found."}</p></div></div></div>
+      <div class="actions"><button class="btn plain" data-action="back">Cancel</button><button class="btn accent" data-action="run-own" data-id="${esc(id)}" ${saving ? "disabled" : ""}>${saving ? "Changing…" : "Change group"}</button></div>`;
+  }
+
+  // To the other type; the page follows the group, which gets a new id here.
+  async _changeType(entryId, name, undo = true) {
+    const { entry_id: entry, id } = await this._hass.connection.sendMessagePromise({ type: "group_manager/helper/change", entry_id: entryId });
+    if (["group", "own-group"].includes(this._page?.kind) && this._page.id.endsWith(`:${entryId}`) && !this._draft) this._toGroup(id);
+    const back = () => this._changeType(entry, name, false).catch((err) => this._toast(`Could not change ${name}: ${reason(err)}`));
+    this._toast(undo ? `${name} is now a ${SOURCES[id.split(":")[0]].label}` : "Change undone", undo ? back : undefined);
+  }
+
+  async _runOwn(g) {
+    const c = this._change;
+    if (!g || c?.kind !== "own-group" || c.phase === "saving") return;
+    Object.assign(c, { phase: "saving", error: "" });
+    this._renderLive();
+    try {
+      await this._changeType(g.entry_id, g.name);
+      c.phase = "done";
+    } catch (err) {
+      Object.assign(c, { phase: "review", error: reason(err) });
+      this._renderLive();
+    }
+  }
+
   // ---- add lights to a group that exists ----
 
   // The hybrid group that a light or native group leads already; else the light or group itself.
@@ -2463,7 +2545,7 @@ class GroupManagerPanel extends HTMLElement {
   async _loadAdd(id) {
     const [target, list] = id.split("|");
     const ids = list.split(",").filter(Boolean);
-    const c = { kind: "add-to", id, target, ids, phase: "loading", picked: new Set(), search: "", show: null, use: null, selected: null, off: new Set(), replaces: [], missing: [], keep: false, open: new Set(), progress: {}, steps: {}, error: "", notice: "", undone: false };
+    const c = { kind: "add-to", id, target, ids, phase: "loading", picked: new Set(), search: "", use: null, selected: null, off: new Set(), replaces: [], missing: [], keep: false, open: new Set(), progress: {}, steps: {}, error: "", notice: "", undone: false };
     this._change = c;
     if (!target || !ids.length) {
       c.phase = "pick";
@@ -2472,19 +2554,16 @@ class GroupManagerPanel extends HTMLElement {
     const g = this._groupOf(target);
     const follow = this._suggestions().find((s) => s.follow && this._fits(s).target === target && s.members.some((m) => ids.includes(m.entity_id)))?.follow;
     c.domain = [target, ...ids].some((x) => x.startsWith("light.")) ? "light" : "switch";
-    c.group = g?.editable ? g : null; // else a new group goes around it
+    // else a new group goes around it; a switch group cannot contain a light
+    c.group = g?.editable && (g.domain === "light" || c.domain === "switch") ? g : null;
+    // a Home Assistant light group cannot contain a switch
+    c.own = c.group?.source === "helper" && c.domain === "light" && ids.some((x) => x.startsWith("switch."));
     c.name = c.group ? g.name : `${this._name(target)} all`;
-    c.switches = c.domain === "light" ? ids.filter((x) => x.startsWith("switch.")) : [];
     c.linked = !!this._linkOf(c.group)?.enabled;
     c.leader = c.group ? this._linkOf(c.group)?.leaders[0] : follow || this._isNative(g) || this._directly(target).length ? target : "";
     c.keep = !!c.leader && !c.linked;
     // only a group with all of these lights replaces them
     if (follow && (c.keep || c.linked)) Object.assign(c, { replaces: follow.replaces, off: new Set(follow.replaces), missing: follow.missing });
-    if (c.domain === "light" && target.startsWith("switch.")) {
-      c.error = `${this._name(target)} is a ${g ? "switch group" : "switch"}. Show it as a light first.`;
-      c.phase = "blocked";
-      return;
-    }
     try {
       Object.assign(c, await this._previewAdd(c));
       c.selected = new Set((c.use?.items || []).flatMap((i) => i.choices).filter((x) => x.selected).map((x) => x.id));
@@ -2498,11 +2577,7 @@ class GroupManagerPanel extends HTMLElement {
   // What the steps change, from the backend. It changes nothing.
   async _previewAdd(c) {
     const selected = c.selected ? { selected: [...c.selected] } : {};
-    const [show, use] = await Promise.all([
-      c.switches.length ? this._send("preview", { switches: c.switches }) : null,
-      c.group ? null : this._useSend("preview", { group: "", part: c.target, name: c.name, skip: c.replaces, ...selected }),
-    ]);
-    return { show, use };
+    return { use: c.group ? null : await this._useSend("preview", { group: "", part: c.target, name: c.name, domain: c.domain, skip: c.replaces, ...selected }) };
   }
 
   async _refreshAdd() {
@@ -2536,8 +2611,7 @@ class GroupManagerPanel extends HTMLElement {
       this._renderLive();
       return;
     }
-    const places = [...(c.show?.items || []), ...(c.use?.items || [])].filter((i) => i.change);
-    const count = new Set(places.map((i) => `${i.kind}:${i.key}`)).size;
+    const count = (c.use?.items || []).filter((i) => i.change).length;
     const text = [
       count ? `${plural(count, "place")} will change.` : "",
       c.off.size ? `${plural(c.off.size, "automation")} will be turned off, not deleted.` : "",
@@ -2560,30 +2634,26 @@ class GroupManagerPanel extends HTMLElement {
     };
     const call = (message) => this._hass.connection.sendMessagePromise(message);
     try {
-      if (!Object.keys(c.steps).length && !c.record) {
+      if (!Object.keys(c.steps).length) {
         const fresh = await this._previewAdd(c);
-        if (!same(fresh, { show: c.show, use: c.use })) {
+        if (!same(fresh, { use: c.use })) {
           Object.assign(c, fresh, { phase: "review", notice: "Something changed since you opened this page. Check the list again." });
           this._renderLive();
           return;
         }
       }
-      if (c.switches.length)
-        await step("show", async () => {
-          const { record, lights, items } = await this._send("start", { switches: c.switches });
-          Object.assign(c, { record, lights });
-          await this._saveAdd(c, "show", items, { kind: "as-light", record, back: false });
-          await this._send("finish", { record });
-        });
+      const change = async () => {
+        c.group = { ...c.group, ...(await call({ type: "group_manager/helper/change", entry_id: c.group.entry_id })) };
+      };
+      if (c.own) await step("own", change);
       await step("group", async () => {
-        const added = c.ids.map((id) => c.lights?.[id] || id);
         if (c.group) {
           c.members = this._present(c.group);
-          await call(this._memberMessage(c.group, [...c.members, ...added]));
+          await call(this._memberMessage(c.group, [...c.members, ...c.ids]));
           c.made = c.group.id;
         } else {
-          const { entry_id: entry } = await call({ ...this._saveMessage({ mode: "create", domain: c.domain, name: c.name.trim(), entities: [c.target, ...added], hide_members: false, all: false }), like: c.target });
-          Object.assign(c, { entry, made: `helper:${entry}` });
+          const { entry_id: entry, id: made } = await call({ ...this._saveMessage({ mode: "create", domain: c.domain, name: c.name.trim(), entities: [c.target, ...c.ids], hide_members: false, all: false }), like: c.target });
+          Object.assign(c, { entry, made });
         }
       });
       if (c.keep)
@@ -2653,14 +2723,8 @@ class GroupManagerPanel extends HTMLElement {
       delete steps.keep;
       if (steps.group) await call(c.group ? this._memberMessage(c.group, c.members) : { type: "group_manager/helper/delete", entry_id: c.entry });
       delete steps.group;
-      if (c.record) {
-        const { items } = await this._send("start", { record: c.record });
-        await this._saveAdd(c, "show", items, { kind: "as-switch", record: c.record, back: true });
-        const { left } = await this._send("finish", { record: c.record, back: true });
-        if (left.length) throw new Error(`${listed(left.map((i) => i.name))} still ${left.length === 1 ? "uses" : "use"} the lights, so the switches stay lights.`);
-      }
-      delete steps.show;
-      c.record = null;
+      if (steps.own) await call({ type: "group_manager/helper/change", entry_id: c.group.entry_id });
+      delete steps.own;
     } catch (err) {
       c.error = reason(err);
     }
@@ -2673,7 +2737,6 @@ class GroupManagerPanel extends HTMLElement {
     if (this._change?.kind !== "add-to" || this._change.id !== id) this._loadAdd(id);
     const c = this._change;
     if (c.phase === "pick") return this._pickHtml(c);
-    if (c.phase === "blocked") return alertBox("warning", "This is not possible yet", c.error, `<button class="btn plain" ${this._open(this._groupOf(c.target) ? "group" : "as-light", this._groupOf(c.target)?.id || c.target)}>${this._groupOf(c.target) ? "Show group" : "Show as light"}</button>`);
     if (c.phase === "loading") return '<p class="muted" role="status">Looking for each use…</p>';
     const target = this._name(c.target);
     const native = this._isNative(this._groupOf(c.target));
@@ -2695,15 +2758,13 @@ class GroupManagerPanel extends HTMLElement {
 
     // the group
     const facts = this._facts([...(c.group ? c.group.members.map((m) => m.entity_id) : [c.target]), ...c.ids], c.domain);
-    const members = [...(c.group ? [] : [c.target]), ...c.ids].map((x) => this._useRow([x === c.target ? (native ? "Native part: one command" : "Leading light") : c.switches.includes(x) ? "New: a switch, shown as a light" : "New"], this._groupOf(x) ? "Group" : capital(DOMAINS[x.split(".")[0]].one), this._name(x), "")).join("");
+    const members = [...(c.group ? [] : [c.target]), ...c.ids].map((x) => this._useRow([x === c.target ? (native ? "Native part: one command" : "Leading light") : c.domain === "light" && x.startsWith("switch.") ? "New: only on and off" : "New"], this._groupOf(x) ? "Group" : capital(DOMAINS[x.split(".")[0]].one), this._name(x), "")).join("");
     const nameField = c.group || !live ? "" : `<label class="field">Name of the new group *<input type="text" data-add="name" required value="${esc(c.name)}"><span class="sub">Entity ID: ${esc(groupId(c.domain, c.name))}</span></label>`;
     const near = native ? c.ids.filter((x) => this._talks(x).network && this._talks(x).network === this._talks(this._groupOf(c.target).members[0].entity_id).network) : [];
     const better = near.length ? alertBox("info", "One command can be enough", `${listed(near.map((x) => this._name(x)))} ${near.length === 1 ? "is" : "are"} on the same Zigbee network. Add ${near.length === 1 ? "it" : "them"} to ${target} in ${NETWORK_APPS[this._talks(near[0]).app]} instead.`) : "";
 
     // where things are used
-    const showItems = c.showItems || (c.show?.items || []).filter((i) => i.change);
     const useItems = c.useItems || (c.use?.items || []).filter((i) => (live ? i.choices.length : i.change));
-    const showLeft = (c.show?.items || []).filter((i) => i.manual || i.notes.some((n) => LEFT[n]));
     const useLeft = (c.use?.items || []).filter((i) => i.left.length);
     const also = c.group ? this._groupControls(c.group.entity_id) : [];
     const boards = c.group ? this._screensOf(c.group.entity_id).map((x) => x.screen.name) : [];
@@ -2722,7 +2783,7 @@ class GroupManagerPanel extends HTMLElement {
       }
       const again = c.error && !c.undone;
       const shown = c.made && !c.undone && this._groupById(c.made);
-      actions = `${(Object.keys(c.steps).length || c.record) && !c.undone ? '<button class="btn plain" data-action="undo-add">Undo</button>' : ""}${shown ? `<button class="btn plain" ${this._open("group", c.made)}>Show group</button>` : ""}<button class="btn ${again ? "plain" : "accent"}" data-action="back">Close</button>${again ? '<button class="btn accent" data-action="retry-add">Try again</button>' : ""}`;
+      actions = `${Object.keys(c.steps).length && !c.undone ? '<button class="btn plain" data-action="undo-add">Undo</button>' : ""}${shown ? `<button class="btn plain" ${this._open("group", c.made)}>Show group</button>` : ""}<button class="btn ${again ? "plain" : "accent"}" data-action="back">Close</button>${again ? '<button class="btn accent" data-action="retry-add">Try again</button>' : ""}`;
     } else {
       if (c.error) head += alertBox("error", "", c.error);
       const saving = c.phase === "saving";
@@ -2746,7 +2807,7 @@ class GroupManagerPanel extends HTMLElement {
       .join("");
     return `<div class="d-head"><div class="d-title"><h2>Add ${esc(this._counted(c.ids))} to ${esc(c.group ? c.name : target)}</h2></div></div>
       <div aria-live="polite">${head}</div>
-      ${live ? `<p>${esc(why)}</p>` : ""}${live && gone.length ? alertBox("info", "", goneText(gone)) : ""}
+      ${live ? `<p>${esc(why)}</p>` : ""}${live && gone.length ? alertBox("info", "", goneText(gone)) : ""}${live && c.own ? alertBox("info", `${c.name} will change to a Group Manager group`, OWN_WHY) : ""}
       <div class="two"><div class="stack">
       <div>${nameField}<div class="kind-box ${facts.kind}"><strong>${esc(facts.label)}</strong><div>${esc(facts.text)}</div></div>${better}${members}</div>
       ${part("Keep together", "", follows)}
@@ -2754,10 +2815,8 @@ class GroupManagerPanel extends HTMLElement {
       ${c.missing.length && live ? "<div>" + alertBox("info", "", `${listed(c.missing)} ${c.missing.length === 1 ? "does" : "do"} not exist any more, but these automations still name ${c.missing.length === 1 ? "it" : "them"}.`) + "</div>" : ""}</div>
       <div class="stack">
       ${part("Will use the new group", `They control or show only ${target} now.`, rows("use", useItems))}
-      ${part("Will use the new lights", "They use the switches now.", rows("show", showItems))}
-      ${part("Also controls the new lights", `They use ${c.name} already.`, [...also, ...boards].length ? `<p>${esc(listed([...new Set([...also, ...boards])]))}</p>` : "")}
+      ${part("Also controls the new members", `They use ${c.name} already.`, [...also, ...boards].length ? `<p>${esc(listed([...new Set([...also, ...boards])]))}</p>` : "")}
       ${linked ? part("Works without a change", `They control only ${target}. The other lights follow.`, useLeft.map((i) => this._itemRow(i, [])).join("")) : part("Change these yourself", `They continue to use only ${target}.`, useLeft.map((i) => this._itemRow(i, Object.keys(APART).filter((n) => i.left.includes(n)).map((n) => APART[n]))).join(""))}
-      ${part("Check these yourself", "They still use a switch, which is hidden but continues to work.", showLeft.map((i) => this._itemRow(i, this._whyLeft(i, false))).join(""))}
       </div></div>
       <div class="actions">${actions}</div>`;
   }
@@ -2783,7 +2842,7 @@ class GroupManagerPanel extends HTMLElement {
         .filter(found)
         .sort(near);
       const row = (x) => `<button class="member" data-action="add-pick" data-id="${esc(x.entity_id)}"><span class="m-name"><span class="name">${esc(x.name)}</span><span class="line sub">${esc([this._areaName(x.area), this._counted(x.g.members.map((m) => m.entity_id))].filter(Boolean).join(" · "))}</span></span><span class="m-state sub">${KINDS[this._factsOf(x.g).kind].label}</span>${icon(ICONS.next)}</button>`;
-      return `<div class="d-head"><div class="d-title"><h2>Add ${esc(listed(c.ids.map((x) => this._name(x))))} to a group</h2></div></div><p>Select a group. You see a preview first.</p>${switches ? alertBox("info", "", TO_LIGHT) : ""}${search}
+      return `<div class="d-head"><div class="d-title"><h2>Add ${esc(listed(c.ids.map((x) => this._name(x))))} to a group</h2></div></div><p>Select a group. You see a preview first.</p>${search}
         <div>${groups.map(row).join("") || `<p class="muted">${q ? "No results found. Try changing the search." : "No groups yet."}</p>`}</div>
         <div class="actions"><button class="btn plain" data-action="back">Cancel</button><button class="btn outlined" data-action="create-for" data-id="${esc(c.ids.join(","))}">Create new group</button></div>`;
     }
@@ -2794,7 +2853,7 @@ class GroupManagerPanel extends HTMLElement {
       .map((l) => ({ entity_id: l.entity_id, name: l.name, area: this._areaOf(l.entity_id) }))
       .filter((x) => found(x) || c.picked.has(x.entity_id))
       .sort(near);
-    const row = (x) => `<label class="pick"><input type="checkbox" data-action="add-light" data-id="${esc(x.entity_id)}" ${c.picked.has(x.entity_id) ? "checked" : ""}><span class="m-name">${esc(x.name)}<span class="sub">${esc(this._areaName(x.area) || x.entity_id)}</span></span><span class="sub">${esc([x.entity_id.startsWith("switch.") && g?.domain !== "switch" && "Switch, shown as a light", this._connectionOf(this._connection(x.entity_id)).label].filter(Boolean).join(" · "))}</span></label>`;
+    const row = (x) => `<label class="pick"><input type="checkbox" data-action="add-light" data-id="${esc(x.entity_id)}" ${c.picked.has(x.entity_id) ? "checked" : ""}><span class="m-name">${esc(x.name)}<span class="sub">${esc(this._areaName(x.area) || x.entity_id)}</span></span><span class="sub">${esc([x.entity_id.startsWith("switch.") && g?.domain !== "switch" && "Switch", this._connectionOf(this._connection(x.entity_id)).label].filter(Boolean).join(" · "))}</span></label>`;
     return `<div class="d-head"><div class="d-title"><h2>Add lights to ${esc(this._name(c.target))}</h2></div></div><p>Select lights with any connection. You see a preview first.</p>${search}
       <div class="picker" role="group" aria-label="Lights and switches">${lights.map(row).join("") || '<p class="muted">No results found. Try changing the search.</p>'}</div>
       <div class="actions"><button class="btn plain" data-action="back">Cancel</button><button class="btn accent" data-action="add-next" ${c.picked.size ? "" : "disabled"}>Show preview</button></div>`;
@@ -2909,11 +2968,10 @@ class GroupManagerPanel extends HTMLElement {
     const part = this._partOf(g);
     if (!part) return `<h3>${plural(g.members.length, "member")}</h3>${g.members.map((m) => this._memberRow(m)).join("")}`;
     const rest = g.members.filter((m) => m.entity_id !== part.entity_id);
-    const { many } = DOMAINS[g.domain];
     return `<div class="stack"><div><h3>${esc(this._counted(part.members.map((m) => m.entity_id)))} in the native part</h3>
       <p class="muted">One command for all of them, through <button class="link" ${this._open("group", part.id)}>${esc(part.name)}</button>.</p>${part.members.map((m) => this._memberRow(m)).join("")}</div>
       <div><h3>${esc(this._counted(rest.map((m) => m.entity_id)))} that ${rest.length === 1 ? "follows" : "follow"}</h3>
-      <p class="muted">Each of these ${many} gets its own command.</p>${rest.map((m) => this._memberRow(m)).join("")}</div></div>`;
+      <p class="muted">Each one gets its own command.</p>${rest.map((m) => this._memberRow(m)).join("")}</div></div>`;
   }
 
   _detailHtml(id) {
@@ -2943,7 +3001,7 @@ class GroupManagerPanel extends HTMLElement {
       ${whole ? alertBox("info", `This is the native part of ${whole.name}`, `Use ${whole.name} to control all its lights. When something controls only ${g.name}, the other lights follow.`, `<button class="btn plain" ${this._open("group", whole.id)}>Show ${esc(whole.name)}</button>`) : ""}
       <div class="two"><div>
       <div class="kind-box ${facts.kind}"><strong>${esc(facts.label)}</strong><div>${esc(facts.text)}</div></div>
-      ${gone.length && g.editable ? alertBox("warning", `${plural(gone.length, "member")} not found`, `${listed(gone)} ${gone.length === 1 ? "does" : "do"} not exist any more. If you added the device again, it has a new entity ID. Edit the group, and select the new light or switch.`, `<button class="btn plain" data-action="edit" data-id="${esc(g.id)}">Edit group</button>`) : ""}${this._linkHtml(g)}${this._useGroupBox(g)}${a ? alertBox("info", a.title, a.text, swap) : ""}
+      ${gone.length && g.editable ? alertBox("warning", `${plural(gone.length, "member")} not found`, `${listed(gone)} ${gone.length === 1 ? "does" : "do"} not exist any more. If you added the device again, it has a new entity ID. Edit the group, and select the new light or switch.`, `<button class="btn plain" data-action="edit" data-id="${esc(g.id)}">Edit group</button>`) : ""}${this._linkHtml(g)}${this._typeHtml(g)}${this._useGroupBox(g)}${a ? alertBox("info", a.title, a.text, swap) : ""}
       ${(g.warnings || []).map((w) => alertBox("warning", "", WARNINGS[w] || w)).join("")}
       ${this._membersHtml(g)}</div>
       <div class="stack">${g.entity_id ? this._controlsHtml(g.entity_id, "group", { ...controls, direct: this._controlsOfGroup(g) }) + this._alsoOnHtml(g.entity_id, [part, ...controls.through.map((t) => t.group)].filter(Boolean)) : ""}</div></div>
@@ -3280,19 +3338,18 @@ class GroupManagerPanel extends HTMLElement {
     const ready = own.advice?.ready && !own.advice.whole ? own.advice : null;
     const facts = saved === d.entities ? own : this._facts(saved, d.domain);
     const native = ready
-      ? alertBox("info", d.separate ? ready.title : `Uses the native group ${ready.ready.name}`, d.separate ? ready.text : `It already contains ${listed(ready.replaced.map((id) => this._name(id)))}, and needs only one command.`, `<button class="btn plain" data-action="keep-separate">${d.separate ? `Use ${esc(ready.ready.name)}` : "Keep the lights separate"}</button>`)
+      ? alertBox("info", d.separate ? ready.title : `Uses the native group ${ready.ready.name}`, d.separate ? ready.text : `It already contains ${listed(ready.replaced.map((id) => this._name(id)))}, and needs only one command.`, d.domain === "light" && !d.helper ? "" : `<button class="btn plain" data-action="keep-separate">${d.separate ? `Use ${esc(ready.ready.name)}` : "Keep the lights separate"}</button>`)
       : own.advice
         ? alertBox("info", own.advice.title, own.advice.text)
         : "";
     const separate = d.mode === "create" && this._separate(d.entities, true);
     const switches = this._formSwitches(d);
-    const one = switches.length === 1;
     this._put(
       ".facts-slot",
       `<div class="kind-box ${facts.kind}"><strong>${esc(facts.label)}</strong><div>${esc(
         d.entities.length ? facts.text : "Each member you select gets one command. A native group counts as one member.",
       )}</div></div>${d.gone.length ? alertBox("info", "", goneText(d.gone)) : ""}${
-        switches.length ? alertBox("info", `${listed(switches.map((id) => this._name(id)))} will be shown as ${one ? "a light" : "lights"}`, `Home Assistant makes a light for ${one ? "the" : "each"} switch and hides the switch. If other places use the ${one ? "switch" : "switches"}, you see them before anything changes.`) : ""
+        switches.length ? alertBox("info", `${d.name.trim() || "This group"} will change to a Group Manager group`, OWN_WHY) : ""
       }${native}${
         separate || (d.mode === "create" && this._usedAlone(d.entities))
           ? alertBox("info", separate ? `${capital(this._usedBy(separate))} can use this group` : "Other places use these members now", "Create the group to see a preview. You then select where the group is used.")
@@ -3487,6 +3544,18 @@ class GroupManagerPanel extends HTMLElement {
         if (x) await this._dismiss({ id: `show_as:${id}` }, !x.dismissed);
         break;
       }
+      case "dismiss-own":
+        if (group) await this._dismiss({ id: `own:${group.entity_id}` }, true);
+        break;
+      case "run-own":
+        await this._runOwn(group);
+        break;
+      case "to-helper":
+        if (group)
+          this._ask({ title: "Change to a Home Assistant group?", text: `${group.name} keeps its entity ID, name, area, and members, and everything that uses it continues to work. Its light then shows a native group as one light, and the group cannot contain switches.`, label: "Change group", tone: "accent" }, () =>
+            this._changeType(group.entry_id, group.name).catch((err) => this._toast(`Could not change ${group.name}: ${reason(err)}`)),
+          );
+        break;
       case "no-lights-too":
         this._noLightsToo = !this._noLightsToo;
         this._renderLive();
@@ -3742,7 +3811,7 @@ class GroupManagerPanel extends HTMLElement {
   // a page of something that was deleted since then
   _isGone(page) {
     if (!page || !this._data) return false;
-    if (["group", "use-group", "delete-group"].includes(page.kind)) return page.id !== this._pending && !this._groupById(page.id);
+    if (["group", "use-group", "delete-group", "own-group"].includes(page.kind)) return page.id !== this._pending && !this._groupById(page.id);
     return page.kind === "suggestion" && !this._suggestion(page.id);
   }
 
@@ -3831,6 +3900,7 @@ class GroupManagerPanel extends HTMLElement {
       mode: group ? "edit" : "create",
       entryId: group?.entry_id,
       ownEntity: group?.entity_id,
+      helper: group?.source === "helper",
       domain: group?.domain || start.domain || "light",
       name: group?.name || start.name || "",
       entities,
@@ -3849,46 +3919,9 @@ class GroupManagerPanel extends HTMLElement {
       : { type: "group_manager/helper/update", entry_id: d.entryId, ...base };
   }
 
-  // the switches that a light group in the form contains
+  // A Home Assistant group cannot contain these switches, so it changes to a Group Manager group.
   _formSwitches(d) {
-    return d.domain === "light" ? d.entities.filter((id) => id.startsWith("switch.")) : [];
-  }
-
-  // The places that use the switches now, for the question before the save. None: no question.
-  async _askSwitches(d, switches) {
-    const { items } = await this._send("preview", { switches });
-    if (this._draft !== d) return;
-    const change = items.filter((i) => i.change);
-    const left = items.filter((i) => i.manual);
-    const names = (list) => listed([...new Set(list.map((i) => i.name))]);
-    if (!change.length && !left.length) return this._save(true);
-    const [it, them] = switches.length === 1 ? ["a light", "the light"] : ["lights", "the lights"];
-    const text = [
-      change.length && `${names(change)} will use ${them}.`,
-      left.length && `${names(left)} will continue to use the hidden ${switches.length === 1 ? "switch" : "switches"}.`,
-      "You can go back later on the page of a light.",
-    ];
-    d.saving = false;
-    this._renderForm();
-    this._ask({ title: `Show ${this._short(switches.map((id) => this._name(id)))} as ${it}?`, text: text.filter(Boolean).join(" "), label: d.mode === "create" ? "Create group" : "Save group", tone: "accent" }, () => this._draft === d && this._save(true));
-  }
-
-  // Make the lights, and use them where the switches are used. Returns the places that did not change.
-  async _showSwitches(d, switches) {
-    const { record, lights, items } = await this._send("start", { switches });
-    // from now on the form has the lights, also if a later step fails
-    const now = (ids) => ids.map((id) => lights[id] || id);
-    Object.assign(d, { entities: now(d.entities), order: now(d.order) });
-    const failed = [];
-    for (const item of items.filter((i) => i.change)) {
-      try {
-        await this._saveItem(item, { kind: "as-light", record, back: false });
-      } catch {
-        failed.push(item.name);
-      }
-    }
-    await this._send("finish", { record });
-    return failed;
+    return d.helper && d.domain === "light" ? d.entities.filter((id) => id.startsWith("switch.")) : [];
   }
 
   // confirmed: the user knows what else changes
@@ -3908,26 +3941,30 @@ class GroupManagerPanel extends HTMLElement {
     try {
       const switches = this._formSwitches(d);
       if (switches.length && !confirmed) {
-        await this._askSwitches(d, switches);
+        d.saving = false;
+        this._renderForm();
+        this._ask({ title: `Change ${d.name.trim()} to a Group Manager group?`, text: `${OWN_WHY} You can change it back when it has no switches.`, label: "Change and save", tone: "accent" }, () => this._draft === d && this._save(true));
         return;
       }
-      if (switches.length) d.failed = await this._showSwitches(d, switches);
+      if (switches.length) {
+        // from now on the form changes the new group, also if the save fails
+        const { entry_id: entryId, id } = await this._hass.connection.sendMessagePromise({ type: "group_manager/helper/change", entry_id: d.entryId });
+        Object.assign(d, { entryId, moved: id, helper: false });
+      }
       const result = await this._hass.connection.sendMessagePromise(this._saveMessage({ ...d, entities: this._formEntities(d) }));
-      this._toast(d.failed?.length ? `Group saved. ${listed(d.failed)} did not change and still ${d.failed.length === 1 ? "uses" : "use"} a switch. Open the page of the light to try again.` : "Successfully saved");
+      this._toast("Successfully saved");
       // the form can be closed, or another one opened, while the save ran
       if (this._draft !== d) return;
+      if (d.moved) {
+        this._toGroup(d.moved);
+        return;
+      }
       if (d.mode === "edit") {
         this._back();
         return;
       }
-      const id = `helper:${result?.entry_id}`;
-      if (!this._groupById(id)) this._pending = id;
-      // in place of the form: Back does not go to the form again
-      this._go(() => {
-        this._draft = null;
-        this._page = { kind: "group", id };
-        this._moved(0);
-      }, true);
+      const id = result.id;
+      this._toGroup(id);
       // then the preview of the automations that can use it; Back goes to the group
       if (this._separate(d.entities, true) || this._usedAlone(d.entities)) {
         this._created = id;
@@ -3941,6 +3978,16 @@ class GroupManagerPanel extends HTMLElement {
         this._renderForm();
       }
     }
+  }
+
+  // The page of a group that is new, or has a new id, in place of this one: Back does not come here again.
+  _toGroup(id) {
+    if (!this._groupById(id)) this._pending = id;
+    this._go(() => {
+      this._draft = null;
+      this._page = { kind: "group", id };
+      this._moved(0);
+    }, true);
   }
 
   // The members with the suggested native group in place of the ones it has.
@@ -4228,6 +4275,7 @@ a.member { color: inherit; text-decoration: none; }
 .press .muted { flex: none; min-width: 92px; }
 .m-name + .which { flex: 0 1 auto; max-width: 50%; text-align: end; overflow-wrap: anywhere; }
 .m-state { text-align: end; }
+.changes { display: flex; flex-direction: column; gap: ${sp(1)}; margin: 0; padding-inline-start: ${sp(5)}; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: ${sp(3)}; margin-top: ${sp(2)}; }
 .btn { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: ${sp(1)} ${sp(4)};
   border: 1px solid transparent; border-radius: ${br("pill")}; background: none; color: var(--gm-link);

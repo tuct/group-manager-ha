@@ -100,11 +100,12 @@ class Home:
         self.source = Native()
         self.index: GroupIndex = None  # type: ignore[assignment]
         self.entry_id = ""
+        self.kind = "helper"
 
     @property
     def group(self) -> str:
         """The id of the hybrid group."""
-        return f"helper:{self.entry_id}"
+        return f"{self.kind}:{self.entry_id}"
 
     async def wait(self, seconds: float = 0.4) -> None:
         """Let time pass; the clock of the link too."""
@@ -134,8 +135,13 @@ class Home:
         return self.strip.is_on, self.plug.is_on
 
 
-@pytest.fixture
-async def home(hass: HomeAssistant, group_setup: None, monkeypatch: pytest.MonkeyPatch) -> Home:
+@pytest.fixture(params=["helper", "own"])
+async def home(
+    hass: HomeAssistant,
+    group_setup: None,
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+) -> Home:
     """The hybrid group, kept together."""
     made = Home(hass)
     monkeypatch.setattr(link_module.time, "monotonic", lambda: made.clock)
@@ -150,9 +156,12 @@ async def home(hass: HomeAssistant, group_setup: None, monkeypatch: pytest.Monke
     entry = await setup_group_manager(hass)
     made.index = entry.runtime_data
     made.index.sources.append(made.source)
-    made.entry_id = await async_create(
-        hass, domain="light", name="Living", entities=[NATIVE, STRIP, PLUG]
-    )
+    made.kind = request.param
+    members = [NATIVE, STRIP, PLUG]
+    if made.kind == "own":
+        made.entry_id = await made.index.own.async_create(name="Living", entities=members)
+    else:
+        made.entry_id = await async_create(hass, domain="light", name="Living", entities=members)
     await made.index.links.async_set(made.group, True)
     await hass.async_block_till_done()
     return made
@@ -356,7 +365,10 @@ async def test_stop(home: Home, hass_storage: dict[str, Any]) -> None:
     await home.wait()
     assert home.lit == (True, True)
     assert hass_storage[f"{DOMAIN}.link"]["data"]["groups"][home.entry_id]["enabled"]
-    await async_delete(home.hass, home.entry_id)
+    if home.kind == "own":
+        await home.index.own.async_delete(home.entry_id)
+    else:
+        await async_delete(home.hass, home.entry_id)
     await home.wait(2)
     home.native.change(False)
     await home.wait()

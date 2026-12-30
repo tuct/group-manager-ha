@@ -39,6 +39,7 @@ from .group_usage import GroupUsage
 from .link import GroupLinks
 from .model import Control, Group
 from .networks import matter_networks
+from .own_groups import OwnGroups
 from .screens import KIND_TESSERA, Screen, ScreenReader
 from .show_as import ShowAs
 from .sources import Source
@@ -48,7 +49,7 @@ _LOGGER = logging.getLogger(__name__)
 
 # config entries whose changes change groups, or what controls them
 _WATCHED_ENTRY_DOMAINS = frozenset(
-    {"group", "deconz", "zha", "mqtt", "matter", "ikea_bilresa", "switch_as_x"}
+    {DOMAIN, "group", "deconz", "zha", "mqtt", "matter", "ikea_bilresa", "switch_as_x"}
 )
 # what the suggestions come from; a script has no event for a reload, but its state
 # goes and comes back
@@ -66,10 +67,12 @@ class GroupIndex:
         sources: list[Source],
         readers: Sequence[Reader] = (),
         screen_readers: Sequence[ScreenReader] = (),
+        entry: ConfigEntry | None = None,
     ) -> None:
         """Ask the sources for groups, and the readers for what controls them and shows them."""
         self.hass = hass
-        self.sources = sources
+        self.own = OwnGroups(hass, entry, lambda: self.groups()[0])
+        self.sources = [*sources, self.own]
         self.readers = readers
         self.screen_readers = screen_readers
         self.show_as = ShowAs(hass, self._tessera_screens)
@@ -205,6 +208,20 @@ class GroupIndex:
         await self._store.async_save({"ids": sorted(self._dismissed)})
         self._notify()
 
+    async def async_change_group(self, entry_id: str) -> str:
+        """Change a Group helper to an own group, or back; the new id on the page.
+
+        What Group Manager knows about the group goes with it.
+        """
+        if self.own.has(entry_id):
+            new, old_source, source = await self.own.async_to_helper(entry_id), "own", "helper"
+        else:
+            new, old_source, source = await self.own.async_from_helper(entry_id), "helper", "own"
+        await self.links.async_move(entry_id, new)
+        group_id = f"{source}:{new}"
+        await self.group_usage.async_move(f"{old_source}:{entry_id}", group_id)
+        return group_id
+
     async def async_start(self) -> None:
         """Follow the sources and the registries."""
         for source in self.sources:
@@ -227,6 +244,7 @@ class GroupIndex:
             if reader.event:
                 self._unsubs.append(bus.async_listen(reader.event, self._on_layout(reader)))
         self._unsubs.append(self.links.async_stop)
+        self.own.async_update()
         self.links.async_update()
 
     @callback
@@ -254,6 +272,7 @@ class GroupIndex:
 
     @callback
     def _notify(self) -> None:
+        self.own.async_update()
         self.links.async_update()
         for listener in list(self._listeners):
             listener()

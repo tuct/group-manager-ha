@@ -9,7 +9,7 @@ All remotes, groups, lights and switches in Home Assistant on one page.
 
 <img src="https://raw.githubusercontent.com/tuct/group-manager-ha/main/images/overview.png?v=0.1.0-6" width="720" alt="The start page with example data. It has one block for each area, with remotes and automations, groups, and lights and switches. Lines connect the items. A remote in the kitchen is selected. The groups and lights that it controls in the kitchen and in the living room are highlighted">
 
-**Status: 0.1.0, the first version.** It shows what is connected, and it makes and changes Group helpers.
+**Status: 0.1.0, the first version.** It shows what is connected, and it makes and changes groups.
 It runs on one real Home Assistant installation, with deCONZ and Matter. ZHA and Zigbee2MQTT are tested with simulated data only.
 
 [![HACS custom repository](https://img.shields.io/badge/HACS-custom-41BDF5)](#installation)
@@ -31,7 +31,7 @@ A group also switches its members in one of three ways:
 | Kind | How it switches | Commands |
 |---|---|---|
 | **Native** | The devices know the group. All members switch at once. | One |
-| **Hybrid** | A Home Assistant group contains a native group. | One for each native group, and one for each other member |
+| **Hybrid** | A software group contains a native group. | One for each native group, and one for each other member |
 | **Software** | Home Assistant sends a command to each member. The members can switch unevenly. | One for each member |
 
 Group Manager shows all groups together, with the kind and the number of commands. It also shows which groups can need fewer commands.
@@ -40,6 +40,7 @@ Group Manager shows all groups together, with the kind and the number of command
 
 | Source | What Group Manager reads | Edit |
 |---|---|---|
+| Group Manager groups (light) | Its own groups. They can contain lights, native groups and switches | On the page |
 | Group helpers (light, switch) | The config entries of the `group` integration | On the page |
 | YAML groups (`platform: group`) | The `entity_id` attribute of the group entity | In `configuration.yaml` |
 | deCONZ | The groups of the deCONZ gateway, but not the internal group `Phoscon_All_Off` | In deCONZ (Phoscon) |
@@ -139,19 +140,47 @@ The search field finds names, areas, kinds, sources and connections. Examples ar
 
 The form shows the number of commands while you select the members. A native group counts as one member.
 
-If you select a switch for a light group, Group Manager shows the switch as a light first. If other places use the switch, a question names these places before anything changes. Refer to [Show a switch as a light](#show-a-switch-as-a-light).
+A switch in a light group stays a switch. It turns on and off with the lights. Nothing that uses the switch changes.
 
 If you select all lights of a native group and other lights, Group Manager uses the native group in place of its lights. To prevent this, select **Keep the lights separate**.
 
-Group Manager makes a normal Group helper. It is the same helper as the one from *Settings > Helpers*.
+A new light group is a Group Manager group. Refer to [Use a Group Manager group](#use-a-group-manager-group). A new switch group is a normal Group helper. It is the same helper as the one from *Settings > Helpers*.
 
 The entity ID of a new group starts with `light.group_` or `switch.group_`, for example `light.group_kitchen`. The name of the group does not change. To use a different entity ID, change it in the settings of the entity before you use the group. Groups that exist keep their entity ID.
+
+### Use a Group Manager group
+
+A Group Manager group is a normal light in Home Assistant. You can use it on dashboards, in automations, in scenes and with voice assistants.
+
+It is different from a Group helper in these points:
+
+- It can contain switches, for example smart plugs. You do not need to convert them.
+- Its light shows each lamp and each plug, also the lamps of a native group in it.
+- It sends one command to each native group in it, and one command to each other member. It sends all commands at the same time.
+- If a native group is not available, it sends the commands to the lamps of that group.
+
+**Caution:** Do not remove Group Manager while you use these groups. If you remove it, its groups are deleted. The lights, the switches and the native groups stay.
+
+You can change a light Group helper to a Group Manager group:
+
+1. Open the page of the group.
+2. Below **This can be a Group Manager group**, select **Show preview**.
+3. Read what changes and what stays the same.
+4. Select **Change group**.
+
+The entity ID, the name, the area and the icon stay the same. All automations, dashboards and remotes continue to work without a change. You can change one group at a time.
+
+To go back, select **Undo**, or select **Change to a Home Assistant group** on the page of the group. This is not possible while the group contains a switch.
+
+To keep the Group helper, select **Dismiss**. You can continue to use Group helpers.
+
+If you add a switch to a light Group helper, Group Manager must change the group first. It tells you before it does this.
 
 ### Change or delete a group
 
 1. Select the group on the start page.
 2. Select **Open details**.
-3. Select **Edit group** or **Delete**. These buttons are on Group helpers only.
+3. Select **Edit group** or **Delete**. These buttons are on Group Manager groups and Group helpers only.
 
 For a native group, select **Edit in …**. This opens the page where you change that group.
 
@@ -187,7 +216,7 @@ There is no hint for these groups:
 
 You can add lights with any connection to a group, also to a Zigbee group. For example, you can add a Matter light or a smart plug to a deCONZ group.
 
-A native group can contain only lights of its own Zigbee network. For other lights, Group Manager makes a new hybrid group. It contains the native group and the other lights. The native group stays, and needs only one command.
+A native group can contain only lights of its own Zigbee network. For other lights, Group Manager makes a new group of its own, which is a hybrid group. It contains the native group and the other lights. The native group stays, and needs only one command.
 
 The hybrid group is a normal light in Home Assistant. You can use it on dashboards, in automations, in scenes and with voice assistants.
 
@@ -197,7 +226,7 @@ The hybrid group is a normal light in Home Assistant. You can use it on dashboar
 4. Optional: change the name of the new group, and clear the uses that must stay as they are.
 5. Select **Create group** or **Add to …**, and confirm.
 
-Group Manager shows a switch as a light before it adds the switch to a light group.
+A switch stays a switch in the group.
 
 To go back, select **Undo**.
 
@@ -321,7 +350,9 @@ Home Assistant removes comments from its YAML files when it saves a change.
 
 ### Show a switch as a light
 
-A lamp on a smart plug is a switch in Home Assistant. A light group in Home Assistant cannot contain a switch. But Home Assistant can show the switch as a light. It then makes a new light entity and hides the switch.
+A lamp on a smart plug is a switch in Home Assistant. Home Assistant can show the switch as a light. It then makes a new light entity and hides the switch.
+
+This is not necessary for a Group Manager group, because it can contain switches. It is useful if you want to see the plug as a light, or use it in a light Group helper.
 
 Group Manager does this for you. It also uses the new light in the places that use the switch.
 

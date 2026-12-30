@@ -2,8 +2,10 @@
 
 * group_manager/groups: subscribe; all groups, suggestions, controls and failed sources
   now, and again after every change (index.py).
-* group_manager/helper/create | update | delete: make, change and delete
-  light and switch Group helpers (helpers_flow.py).
+* group_manager/helper/create | update | delete: make, change and delete groups. A new light
+  group is Group Manager's own (own_groups.py), a switch group is a Group helper
+  (helpers_flow.py).
+* group_manager/helper/change: a light Group helper to an own group, or back.
 * group_manager/suggestion/dismiss: dismiss a suggested group, or bring it back.
 * group_manager/show_as/preview | start | finish: show switches as lights, and use the
   lights in their place. With the record of an earlier change: the way back.
@@ -24,7 +26,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv, entity_registry as er
 
 from . import helpers_flow
-from .const import DOMAIN, GROUP_DOMAINS
+from .const import DOMAIN, GROUP_DOMAINS, SOURCE_HELPER, SOURCE_OWN
 from .controls import ReadError, ZhaReader
 from .model import area_of
 
@@ -49,6 +51,7 @@ def async_register(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_helper_create)
     websocket_api.async_register_command(hass, ws_helper_update)
     websocket_api.async_register_command(hass, ws_helper_delete)
+    websocket_api.async_register_command(hass, ws_helper_change)
     websocket_api.async_register_command(hass, ws_suggestion_dismiss)
     websocket_api.async_register_command(hass, ws_use_group_preview)
     websocket_api.async_register_command(hass, ws_use_group_start)
@@ -114,25 +117,33 @@ _MEMBERS = probatio.All(cv.ensure_list, [cv.entity_id])
 async def ws_helper_create(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
-    """Make a Group helper."""
+    """Make a group: an own one for lights, a Group helper for switches."""
+    index = _index(hass)
+    own = msg["domain"] == "light"
+    if own and index is None:
+        connection.send_error(msg["id"], ERR_NOT_LOADED, "Group Manager is not set up")
+        return
+    group = {k: msg[k] for k in ("name", "entities", "hide_members")} | {"all_on": msg["all"]}
     try:
-        entry_id = await helpers_flow.async_create(
-            hass,
-            domain=msg["domain"],
-            name=msg["name"],
-            entities=msg["entities"],
-            hide_members=msg["hide_members"],
-            all_on=msg["all"],
-        )
+        if own:
+            entry_id = await index.own.async_create(**group)
+        else:
+            entry_id = await helpers_flow.async_create(hass, domain=msg["domain"], **group)
     except helpers_flow.HelperError as err:
         connection.send_error(msg["id"], err.code, str(err))
         return
     registry = er.async_get(hass)
     if "like" in msg and (area := area_of(hass, registry.async_get(msg["like"]))):
-        for entity in er.async_entries_for_config_entry(registry, entry_id):
-            registry.async_update_entity(entity.entity_id, area_id=area)
+        if own:
+            entity_ids = [registry.async_get_entity_id("light", DOMAIN, entry_id)]
+        else:
+            entries = er.async_entries_for_config_entry(registry, entry_id)
+            entity_ids = [e.entity_id for e in entries]
+        for entity_id in filter(None, entity_ids):
+            registry.async_update_entity(entity_id, area_id=area)
+    group_id = f"{SOURCE_OWN if own else SOURCE_HELPER}:{entry_id}"
     _refresh(hass)
-    connection.send_result(msg["id"], {"entry_id": entry_id})
+    connection.send_result(msg["id"], {"entry_id": entry_id, "id": group_id})
 
 
 @websocket_api.require_admin
@@ -150,16 +161,15 @@ async def ws_helper_create(
 async def ws_helper_update(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
-    """Change a Group helper."""
+    """Change a group."""
+    index, entry_id = _index(hass), msg["entry_id"]
+    group = {k: msg[k] for k in ("entities", "hide_members")}
+    group |= {"name": msg.get("name"), "all_on": msg["all"]}
     try:
-        await helpers_flow.async_update(
-            hass,
-            msg["entry_id"],
-            name=msg.get("name"),
-            entities=msg["entities"],
-            hide_members=msg["hide_members"],
-            all_on=msg["all"],
-        )
+        if index is not None and index.own.has(entry_id):
+            await index.own.async_update_group(entry_id, **group)
+        else:
+            await helpers_flow.async_update(hass, entry_id, **group)
     except helpers_flow.HelperError as err:
         connection.send_error(msg["id"], err.code, str(err))
         return
@@ -178,14 +188,42 @@ async def ws_helper_update(
 async def ws_helper_delete(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
-    """Delete a Group helper."""
+    """Delete a group."""
+    index, entry_id = _index(hass), msg["entry_id"]
     try:
-        await helpers_flow.async_delete(hass, msg["entry_id"])
+        if index is not None and index.own.has(entry_id):
+            await index.own.async_delete(entry_id)
+        else:
+            await helpers_flow.async_delete(hass, entry_id)
     except helpers_flow.HelperError as err:
         connection.send_error(msg["id"], err.code, str(err))
         return
     _refresh(hass)
     connection.send_result(msg["id"])
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): "group_manager/helper/change",
+        probatio.Required("entry_id"): str,
+    }
+)
+@websocket_api.async_response
+async def ws_helper_change(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Change a light Group helper to an own group, or back. Its entity stays the same."""
+    if (index := _index(hass)) is None:
+        connection.send_error(msg["id"], ERR_NOT_LOADED, "Group Manager is not set up")
+        return
+    try:
+        group_id = await index.async_change_group(msg["entry_id"])
+    except helpers_flow.HelperError as err:
+        connection.send_error(msg["id"], err.code, str(err))
+        return
+    index.async_schedule()
+    connection.send_result(msg["id"], {"entry_id": group_id.split(":", 1)[1], "id": group_id})
 
 
 @websocket_api.require_admin
@@ -268,6 +306,7 @@ async def ws_zha_read_bindings(
         probatio.Required("group"): str,
         probatio.Optional("selected"): [str],
         probatio.Optional("name", default=""): str,
+        probatio.Optional("domain"): probatio.In(GROUP_DOMAINS),
         **_PART,
     }
 )
@@ -327,6 +366,7 @@ async def _use_group(
                 msg.get("selected"),
                 part=msg.get("part"),
                 name=msg["name"],
+                domain=msg.get("domain"),
                 skip=msg["skip"],
                 to=msg.get("to"),
             )

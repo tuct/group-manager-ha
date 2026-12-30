@@ -40,7 +40,7 @@ from homeassistant.helpers.event import async_call_later, async_track_state_chan
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.target import TargetSelection, async_extract_referenced_entity_ids
 
-from .const import DOMAIN, GROUP_DOMAINS, MECHANISM_NATIVE, SOURCE_HELPER
+from .const import DOMAIN, GROUP_DOMAINS, MECHANISM_NATIVE, SOURCE_HELPER, SOURCE_OWN
 from .helpers_flow import ERR_INVALID, ERR_NOT_FOUND, HelperError
 from .model import Control, Group
 from .sources import WARNING_OTHER_MEMBERS
@@ -50,6 +50,8 @@ _LOGGER = logging.getLogger(__name__)
 _STORAGE_VERSION = 1
 # remotes that control their targets without Home Assistant
 DIRECT_KINDS = frozenset({"deconz", "z2m", "zha"})
+# the groups that can be kept together: the ones that this page makes
+_SOURCES = frozenset({SOURCE_HELPER, SOURCE_OWN})
 
 _COPY_DELAY = 0.3  # seconds between two copies while a button is held
 _ALL_ON_DELAY = 1.0  # after this, most of the lights of a native group are enough
@@ -141,7 +143,7 @@ class GroupLinks:
         groups = list(groups)
         direct = _direct(controls)
         for group in groups:
-            if group.source != SOURCE_HELPER or group.entry_id is None or len(group.members) < 2:
+            if group.source not in _SOURCES or group.entry_id is None or len(group.members) < 2:
                 continue
             record = self._records.get(group.entry_id, {})
             link = _link(group, groups, direct, record.get("leaders"))
@@ -157,17 +159,24 @@ class GroupLinks:
     ) -> None:
         """Keep a group together, or stop it. No leaders: Group Manager finds them."""
         group = next((g for g in self._groups() if g.id == group_id), None)
-        if group is None or group.source != SOURCE_HELPER or group.entry_id is None:
+        if group is None or group.source not in _SOURCES or group.entry_id is None:
             raise HelperError(ERR_NOT_FOUND, "This group does not exist any more")
         members = {m.entity_id for m in group.members}
         if leaders and not members.issuperset(leaders):
             raise HelperError(ERR_INVALID, "A leading light must be a member of the group")
         if enabled and not _link(group, self._groups(), _direct(self._controls()), leaders).leaders:
             raise HelperError(ERR_INVALID, "Select a leading light")
-        known = {e.entry_id for e in self.hass.config_entries.async_entries("group")}
+        known = {g.entry_id for g in self._groups() if g.source in _SOURCES}
         self._records = {key: r for key, r in self._records.items() if key in known}
         self._records[group.entry_id] = {"enabled": enabled, "leaders": leaders or None}
         await self._store.async_save({"groups": self._records})
+        self.async_update()
+
+    async def async_move(self, old: str, new: str) -> None:
+        """The group has another id now."""
+        if (record := self._records.pop(old, None)) is not None:
+            self._records[new] = record
+            await self._store.async_save({"groups": self._records})
         self.async_update()
 
     @callback
@@ -186,7 +195,7 @@ class GroupLinks:
         self._links = [
             link
             for g in groups
-            if g.source == SOURCE_HELPER
+            if g.source in _SOURCES
             and g.entry_id in enabled
             and (link := _link(g, groups, direct, self._records[g.entry_id].get("leaders"))).leaders
         ]

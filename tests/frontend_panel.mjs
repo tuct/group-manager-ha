@@ -656,7 +656,7 @@ test("a new group opens its own page; Back goes to the start page", async () => 
   const p = moving(connected());
   p._toast = () => {};
   p._renderForm = () => {};
-  p._hass.connection = { sendMessagePromise: async () => ({ entry_id: "n1" }) };
+  p._hass.connection = { sendMessagePromise: async () => ({ entry_id: "n1", id: "helper:n1" }) };
   p._edit(null, { name: "New", entities: ["light.a"] });
   await p._save();
   assert.deepEqual([p._page, p._pending, p._draft], [{ kind: "group", id: "helper:n1" }, "helper:n1", null]);
@@ -1238,7 +1238,7 @@ test("after Create: the preview, then Back to the group; nothing uses the lights
   const { p, sent } = using([use("on"), use("off")], stored());
   Object.assign(p._data, { groups: [], suggestions: [{ ...lamps(["automation.on", "automation.off"]), existing: null, dismissed: true }] });
   const answer = p._hass.connection.sendMessagePromise;
-  p._hass.connection.sendMessagePromise = async (m) => (m.type.endsWith("helper/create") ? { entry_id: "Lamps" } : answer(m));
+  p._hass.connection.sendMessagePromise = async (m) => (m.type.endsWith("helper/create") ? { entry_id: "Lamps", id: "helper:Lamps" } : answer(m));
   p._renderForm = () => {};
   p._edit(null, { name: "Lamps", entities: ["light.a", "light.b"] });
   await p._save();
@@ -1465,20 +1465,15 @@ test("a selected light or switch: once on the page, with a button that adds it t
   p._othersToo = ["No area"];
   p._sel = "switch.pump";
   assert.equal(times("switch.pump"), 1);
-  assert.match(p._barHtml(p._map()), /Not connected to anything\. If you add a switch to a light group, Group Manager shows it as a light\.[\s\S]*data-kind="add-to" data-id="\|switch\.pump">Add to group</);
+  assert.match(p._barHtml(p._map()), /Not connected to anything\.[\s\S]*data-kind="add-to" data-id="\|switch\.pump">Add to group</);
   p._othersToo = []; // hidden again: the selected one stays on the page
   assert.equal(times("switch.pump"), 1);
   p._only = true;
   assert.equal(times("switch.pump"), 1);
   p._sel = "light.a";
   assert.match(p._barHtml(p._map()), />Add to group</);
-  assert.doesNotMatch(p._barHtml(p._map()), /If you add a switch/);
   p._sel = KITCHEN.id;
   assert.doesNotMatch(p._barHtml(p._map()), />Add to group</);
-  p._visit("add-to", "|switch.pump");
-  assert.match(p._pageHtml(), /If you add a switch to a light group/);
-  p._visit("add-to", "|light.a");
-  assert.doesNotMatch(p._pageHtml(), /If you add a switch/);
 });
 
 test("areas with connections between them are near each other; the ones without are last, then No area", () => {
@@ -1528,7 +1523,8 @@ function adding({ groups = [COUNTER], links = {}, fail = "", api = {} } = {}) {
       finish: { left: [], kept_groups: [] },
       "group_manager/use_group/preview": uses,
       "group_manager/use_group/start": uses,
-      "group_manager/helper/create": { entry_id: "new" },
+      "group_manager/helper/create": { entry_id: "new", id: "own:new" },
+      "group_manager/helper/change": (m) => (m.entry_id === "n1" ? { entry_id: "h2", id: "helper:h2" } : { entry_id: "n1", id: "own:n1" }),
     },
     { "config/automation/config/evening": SHOW.before, "config/automation/config/cook": PART_USE.before, ...api },
   );
@@ -1642,19 +1638,19 @@ test("other suggestions that fit a group: it is in the set, all its lights are, 
 
 test("the preview: a new group around a native one, with each step, and nothing is changed", async () => {
   const { p, sent } = await added(WHOLE);
-  assert.deepEqual(types(sent).sort(), ["show_as/preview", "use_group/preview"]);
+  assert.deepEqual(types(sent), ["use_group/preview"]);
   const asked = sent.find((m) => m.type.endsWith("use_group/preview"));
-  assert.deepEqual([asked.group, asked.part, asked.name, asked.skip], ["", "light.counter", "Counter all", FOLLOW.follow.replaces]);
+  assert.deepEqual([asked.group, asked.part, asked.name, asked.domain, asked.skip], ["", "light.counter", "Counter all", "light", FOLLOW.follow.replaces]);
   const html = p._pageHtml();
   assert.match(html, /Add 2 switches to Counter</);
   assert.match(html, /Counter is a native group, so it can contain only lights of its own Zigbee network\. Group Manager makes a new group with Counter and Desk lamp and Pump in it/);
-  assert.match(html, /data-add="name" required value="Counter all"[\s\S]*Hybrid · 3 commands[\s\S]*Native part: one command[\s\S]*New: a switch, shown as a light/);
+  assert.match(html, /data-add="name" required value="Counter all"[\s\S]*Hybrid · 3 commands[\s\S]*Native part: one command[\s\S]*New: only on and off/);
   assert.match(html, /data-action="add-keep" data-id="" checked[\s\S]*Necessary for Dimmer[\s\S]*only while Group Manager is installed/);
   assert.match(html, /data-action="add-off" data-id="automation\.off" checked[\s\S]*light\.gone does not exist any more/);
-  assert.match(html, /Will use the new group<[\s\S]*data-id="automation:cook#all" checked[\s\S]*Will use the new lights<[\s\S]*evening[\s\S]*Works without a change<[\s\S]*Dimmer/);
+  assert.match(html, /Will use the new group<[\s\S]*data-id="automation:cook#all" checked[\s\S]*Works without a change<[\s\S]*Dimmer/);
   p._askAdd();
   assert.equal(p.asked.title, "Add 2 switches to Counter?");
-  assert.equal(p.asked.text, "2 places will change. 2 automations will be turned off, not deleted. You can undo this.");
+  assert.equal(p.asked.text, "1 place will change. 2 automations will be turned off, not deleted. You can undo this.");
   // without the link, the automations are still necessary, and so is a change of the remote
   p._change.keep = false;
   p._change.off = new Set();
@@ -1673,22 +1669,21 @@ test("the whole way, in order, and all of it back", async () => {
   await p._runAdd(p._change);
   assert.equal(p._change.error, "");
   assert.deepEqual(types(sent), [
-    "show_as/preview", "use_group/preview", "show_as/start", "GET config/automation/config/evening ", "POST config/automation/config/evening [object Object]", "show_as/finish",
-    "helper/create", "link/set", "use_group/start", "GET config/automation/config/cook ", "POST config/automation/config/cook [object Object]", "service automation turn_off",
+    "use_group/preview", "helper/create", "link/set", "use_group/start", "GET config/automation/config/cook ", "POST config/automation/config/cook [object Object]", "service automation turn_off",
   ]);
   const by = (type) => sent.find((m) => m.type === `group_manager/${type}`);
-  assert.deepEqual([by("helper/create").entities, by("helper/create").domain, by("helper/create").like], [["light.counter", "light.p1", "light.p2"], "light", "light.counter"]);
-  assert.deepEqual(by("link/set"), { type: "group_manager/link/set", group: "helper:new", enabled: true });
-  assert.deepEqual([by("use_group/start").group, by("use_group/start").part, by("use_group/start").selected], ["helper:new", "light.counter", ["automation:cook#all"]]);
+  assert.deepEqual([by("helper/create").entities, by("helper/create").domain, by("helper/create").like], [["light.counter", "switch.p1", "switch.p2"], "light", "light.counter"]);
+  assert.deepEqual(by("link/set"), { type: "group_manager/link/set", group: "own:new", enabled: true });
+  assert.deepEqual([by("use_group/start").group, by("use_group/start").part, by("use_group/start").selected], ["own:new", "light.counter", ["automation:cook#all"]]);
   assert.equal(toasts[0].message, "2 switches added to Counter all");
   assert.match(p._pageHtml(), /Counter all now controls all of them[\s\S]*data-action="undo-add"/);
 
   sent.length = 0;
-  p._hass.callApi = async (method, path, body) => (method === "GET" ? structuredClone(path.endsWith("cook") ? PART_USE.after : SHOW.after) : sent.push([method, path, body]));
+  p._hass.callApi = async (method, path, body) => (method === "GET" ? structuredClone(PART_USE.after) : sent.push([method, path, body]));
   await toasts[0].undo();
   assert.equal(p._change.error, "");
-  assert.deepEqual(types(sent), ["service automation turn_on", "POST config/automation/config/cook [object Object]", "helper/delete", "show_as/start", "POST config/automation/config/evening [object Object]", "show_as/finish"]);
-  assert.deepEqual(posts(sent), [PART_USE.before, SHOW.before]);
+  assert.deepEqual(types(sent), ["service automation turn_on", "POST config/automation/config/cook [object Object]", "helper/delete"]);
+  assert.deepEqual(posts(sent), [PART_USE.before]);
   assert.match(p._pageHtml(), /Change undone[\s\S]*Everything is as before/);
 });
 
@@ -1726,7 +1721,7 @@ test("a group that can be edited gets the lights itself; a light can lead withou
   const { p, sent } = await added("light.pair|light.desk", { groups: [COUNTER, pair], links: { [pair.id]: { enabled: false, leaders: [], chosen: false } } });
   p._data.controls = [control("Evening", ["light.pair"])];
   p._indexed = null;
-  assert.match(p._pageHtml(), /Pair then also controls light\.desk\.[\s\S]*Also controls the new lights<[\s\S]*Evening/);
+  assert.match(p._pageHtml(), /Pair then also controls light\.desk\.[\s\S]*Also controls the new members<[\s\S]*Evening/);
   assert.doesNotMatch(p._pageHtml(), /add-keep|data-add="name"/);
   await p._runAdd(p._change);
   const update = sent.find((m) => m.type?.endsWith("helper/update"));
@@ -1756,14 +1751,11 @@ test("select a group for a light, or lights for a group", () => {
   assert.match(p._detailHtml(COUNTER.id), /data-kind="add-to" data-id="light\.counter\|">Add lights</);
   p._visit("add-to", "light.counter|");
   html = p._pageHtml();
-  assert.match(html, /Add lights to Counter<[\s\S]*Desk lamp[\s\S]*Switch, shown as a light · Zigbee[\s\S]*data-action="add-next" disabled/);
+  assert.match(html, /Add lights to Counter<[\s\S]*Desk lamp[\s\S]*Switch · Zigbee[\s\S]*data-action="add-next" disabled/);
   p._change.picked.add("switch.p1");
   assert.match(p._pageHtml(), /data-action="add-next" >/);
   p._picked("light.counter", ["switch.p1"]);
   assert.deepEqual(p._page, { kind: "add-to", id: "light.counter|switch.p1" });
-  // a switch cannot lead lights
-  p._visit("add-to", "switch.p1|light.a");
-  assert.match(p._pageHtml(), /Desk lamp is a switch\. Show it as a light first/);
 });
 
 test("a light on the same Zigbee network can go in the native group itself", async () => {
@@ -1851,22 +1843,46 @@ test("the form uses a native group in place of its lights, if the user does not 
   assert.deepEqual(p._formEntities({ domain: "light", entities: ["light.a", "light.b", "light.c"] }), ["light.a", "light.b", "light.c"]); // that is the same group
 });
 
+test("a new group around a switch: it is a light group, and the switch stays a switch", async () => {
+  const { p, sent } = await added("switch.p1|light.a", { groups: [] });
+  assert.equal(sent.find((m) => m.type.endsWith("use_group/preview")).domain, "light");
+  await p._runAdd(p._change);
+  const made = sent.find((m) => m.type?.endsWith("helper/create"));
+  assert.deepEqual([made.domain, made.entities], ["light", ["switch.p1", "light.a"]]);
+});
+
+test("a switch for a Home Assistant group: the group changes its type first, and back with Undo", async () => {
+  const pair = helper("Pair", ["light.a", "light.b"]);
+  const { p, sent } = await added("light.pair|switch.q1", { groups: [pair] });
+  assert.match(p._pageHtml(), /Pair will change to a Group Manager group<[\s\S]*cannot contain a switch[\s\S]*stay the same/);
+  sent.length = 0;
+  await p._runAdd(p._change);
+  assert.equal(p._change.error, "");
+  assert.deepEqual(types(sent), ["helper/change", "helper/update"]);
+  assert.deepEqual([sent[1].entry_id, sent[1].entities, p._change.made], ["n1", ["light.a", "light.b", "switch.q1"], "own:n1"]);
+  sent.length = 0;
+  await p._undoAdd(p._change);
+  assert.deepEqual(types(sent), ["helper/update", "helper/change"]);
+  assert.deepEqual([sent[0].entities, sent[1].entry_id], [["light.a", "light.b"], "n1"]);
+  // an own group takes the switch as it is
+  const own = { ...pair, id: "own:o", source: "own", entry_id: "o" };
+  const x = await added("light.pair|switch.q1", { groups: [own] });
+  assert.doesNotMatch(x.p._pageHtml(), /will change to a Group Manager group/);
+  await x.p._runAdd(x.p._change);
+  assert.deepEqual(types(x.sent), ["helper/update"]);
+});
+
 // the form of a group with a member that is gone, and a switch selected in its place
-function mixing(preview, api = {}, fail = "") {
-  const g = helper("Couch", ["light.a", "light.old"]);
-  const x = changing(
-    {
-      preview,
-      start: { record: "r", lights: { "switch.q1": "light.q1" }, items: preview.items },
-      finish: { left: [], kept_groups: [] },
-      "group_manager/helper/update": () => {
-        if (!fail) return {};
-        fail = "";
-        throw { message: "No connection" };
-      },
+function mixing(source, fail = "") {
+  const g = { ...helper("Couch", ["light.a", "light.old"]), source };
+  const x = changing({
+    "group_manager/helper/change": { entry_id: "n1", id: "own:n1" },
+    "group_manager/helper/update": () => {
+      if (!fail) return {};
+      fail = "";
+      throw { message: "No connection" };
     },
-    api,
-  );
+  });
   const { p } = x;
   p._data = { ...p._data, groups: [g] };
   p._hass.states["light.a"] = { entity_id: "light.a", state: "on", attributes: {} };
@@ -1877,43 +1893,72 @@ function mixing(preview, api = {}, fail = "") {
   return { ...x, g };
 }
 
-test("a switch in a light group: it becomes a light when the form is saved, and a member that is gone goes", async () => {
-  const { p, sent, toasts, g } = mixing(review([]));
+test("a switch in the form of a Group Manager group: it is saved, and a member that is gone goes", async () => {
+  const { p, sent, toasts, g } = mixing("own");
   assert.deepEqual(p._draft.gone, ["light.old"]);
   assert.match(p._detailHtml(g.id), /1 member not found<[\s\S]*light\.old does not exist any more/);
   await p._save();
-  assert.equal(p.asked, undefined); // nothing else uses the switch
-  assert.deepEqual(types(sent), ["show_as/preview", "show_as/start", "show_as/finish", "helper/update"]);
-  assert.deepEqual(sent.at(-1).entities, ["light.a", "light.q1"]);
+  assert.equal(p.asked, undefined);
+  assert.deepEqual(types(sent), ["helper/update"]);
+  assert.deepEqual(sent[0].entities, ["light.a", "switch.q1"]);
   assert.equal(toasts[0].message, "Successfully saved");
 });
 
-test("a switch in a light group that other places use: a question first, then each place is changed", async () => {
-  const { p, sent } = mixing(review([SHOW, item("tessera", "Hall", { manual: true })]), { "config/automation/config/evening": SHOW.before });
+test("a switch in the form of a Home Assistant group: a question, then the page of the changed group", async () => {
+  const { p, sent } = mixing("helper", "once");
   await p._save();
-  assert.deepEqual(types(sent), ["show_as/preview"]);
-  assert.equal(p.asked.title, "Show Fan as a light?");
-  assert.match(p.asked.text, /^evening will use the light\. Hall will continue to use the hidden switch\./);
+  assert.deepEqual(types(sent), []);
+  assert.equal(p.asked.title, "Change Couch to a Group Manager group?");
+  assert.match(p.asked.text, /cannot contain a switch\..*change it back when it has no switches/);
   assert.equal(p._draft.saving, false);
   await p.act();
-  assert.deepEqual(types(sent).slice(1), ["show_as/start", "GET config/automation/config/evening ", "POST config/automation/config/evening [object Object]", "show_as/finish", "helper/update"]);
-  assert.deepEqual(posts(sent), [SHOW.after]);
-});
-
-test("the group does not save after the switch is a light: the form has the light, and Save does the rest", async () => {
-  const { p, sent } = mixing(review([]), {}, "once");
-  await p._save();
-  assert.deepEqual([p._draft.error, p._draft.entities], ["No connection", ["light.a", "light.q1"]]);
+  // the save failed after the change: Save again does only the rest
+  assert.deepEqual(types(sent), ["helper/change", "helper/update"]);
+  assert.equal(p._draft.error, "No connection");
   sent.length = 0;
   await p._save();
-  assert.deepEqual(types(sent), ["helper/update"]);
+  assert.deepEqual([types(sent), sent[0].entry_id], [["helper/update"], "n1"]);
+  assert.deepEqual(p._page, { kind: "group", id: "own:n1" });
 });
 
-test("a place that does not change: the group is saved, and the message names it", async () => {
-  const { p, toasts } = mixing(review([SHOW]), { "config/automation/config/evening": { id: "evening", other: 1 } });
-  await p._save();
-  await p.act();
-  assert.match(toasts[0].message, /^Group saved\. evening did not change/);
+test("a Home Assistant group can be a Group Manager group: suggested, with a preview, and back", async () => {
+  const mix = helper("Mix", ["light.counter", "switch.x", "light.desk"].filter((x) => x !== "switch.x"));
+  const { p, sent, toasts } = adding({ groups: [COUNTER, mix] });
+  p._hass.states["light.mix"] = { entity_id: "light.mix", state: "on", attributes: {} };
+  p._data.controls = [control("Evening", ["light.mix"])];
+  p._indexed = null;
+  assert.match(p._cardHtml(p._map().all.get(mix.id), null, null), /Can be a Group Manager group/);
+  assert.match(p._detailHtml(mix.id), /This can be a Group Manager group[\s\S]*data-kind="own-group"[\s\S]*data-action="dismiss-own"/);
+  assert.doesNotMatch(p._detailHtml(COUNTER.id), /own-group/);
+  p._data.dismissed = ["own:light.mix"];
+  assert.doesNotMatch(p._cardHtml(p._map().all.get(mix.id), null, null), /Can be a Group/);
+  assert.match(p._detailHtml(mix.id), /data-kind="own-group"[^>]*>Change to a Group Manager group</);
+
+  p._visit("own-group", mix.id);
+  const html = p._pageHtml();
+  assert.match(html, /Change Mix to a Group Manager group<[\s\S]*shows each of its lights[\s\S]*The light shows 4 lights[\s\S]*entity ID light\.mix[\s\S]*Counter still gets one command[\s\S]*Evening continues to work without a change[\s\S]*data-action="run-own"/);
+  assert.equal(sent.length, 0);
+  await p._runOwn(mix);
+  assert.deepEqual([types(sent), sent[0].entry_id], [["helper/change"], "Mix"]);
+  assert.deepEqual(p._page, { kind: "group", id: "own:n1" });
+  assert.equal(toasts.at(-1).message, "Mix is now a Group Manager group");
+  await toasts.at(-1).undo();
+  assert.equal(sent.at(-1).entry_id, "n1");
+  assert.deepEqual(p._page, { kind: "group", id: "helper:h2" });
+
+  // back is possible only without switches
+  const own = { ...mix, id: "own:n1", source: "own", entry_id: "n1" };
+  p._data.groups = [COUNTER, own, { ...own, id: "own:n2", members: [...own.members, member("switch.p1")] }];
+  assert.match(p._detailHtml("own:n1"), /Group Manager group[\s\S]*data-action="to-helper"/);
+  assert.doesNotMatch(p._detailHtml("own:n2"), /to-helper/);
+
+  // a failure stays on the page
+  p._data.groups = [COUNTER, mix];
+  p._visit("own-group", mix.id);
+  p._pageHtml();
+  p._hass.connection.sendMessagePromise = async () => { throw { message: "Nope" }; };
+  await p._runOwn(mix);
+  assert.match(p._pageHtml(), /The group did not change<[\s\S]*Nope/);
 });
 
 test("lights are added to a group with a member that is gone: it is not sent again", async () => {
