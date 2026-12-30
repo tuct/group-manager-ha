@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import json
-from types import SimpleNamespace as NS
+import sys
+from types import ModuleType, SimpleNamespace as NS
 from typing import Any
 
 import pytest
@@ -16,10 +17,13 @@ from custom_components.group_manager.index import GroupIndex
 from custom_components.group_manager.sources import bilresa, deconz as deconz_file, zha as zha_file
 from custom_components.group_manager.sources.bilresa import BilresaReader
 from custom_components.group_manager.sources.deconz import DeconzReader
+from custom_components.group_manager.sources.hue import HueReader
 from custom_components.group_manager.sources.z2m import Z2mReader, Z2mSource, group_id_prefix
 from custom_components.group_manager.sources.zha import ReadError, ZhaReader
+from custom_components.group_manager.sources.zwave import ZwaveReader
 from homeassistant.config_entries import ConfigEntryState, ConfigSubentryData
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import (
     area_registry as ar,
     device_registry as dr,
@@ -703,3 +707,217 @@ async def test_failing_reader(hass: HomeAssistant) -> None:
     data = GroupIndex(hass, [], [NS(name="bad", controls=fail), AutomationReader()]).snapshot()
     assert data["errors"] == [{"source": "bad", "error": "broken"}]
     assert [c["name"] for c in data["controls"]] == ["Evening"]
+
+
+# ---- Philips Hue ----
+
+
+def hue_bridge(instances: list[NS]) -> NS:
+    """The bridge object of the integration: a dimmer switch, a tap dial, a room and a zone."""
+    rooms = {
+        "r1": NS(grouped_light="g1"),
+        "z1": NS(grouped_light="g2"),
+        "r0": NS(grouped_light=None),
+    }
+    grouped = NS(get_lights=lambda key: [NS(id="l1"), NS(id="l2")] if key == "g2" else [])
+    devices = {
+        "dimmer": NS(metadata=NS(name="Dimmer"), product_data=NS(model_id="RWL022")),
+        "dial": NS(metadata=NS(name="Dial"), product_data=NS(model_id="RDM002")),
+    }
+    buttons = [
+        NS(id=f"{remote}-{n}", owner=NS(rid=remote), metadata=NS(control_id=n))
+        for remote, count in (("dimmer", 4), ("dial", 2))
+        for n in range(1, count + 1)
+    ]
+    api = NS(
+        config=NS(behavior_instance=instances),
+        devices=devices,
+        sensors=NS(button=buttons),
+        groups=NS(get=rooms.get, grouped_light=grouped),
+        lights=[NS(id="l1"), NS(id="l2")],
+    )
+    return NS(api_version=2, api=api)
+
+
+def in_room(rid: str, *lights: str) -> list[dict[str, Any]]:
+    """The "where" of a button."""
+    items = [{"rid": light, "rtype": "light"} for light in lights]
+    return [{"group": {"rid": rid, "rtype": "room"}} | ({"items": items} if items else {})]
+
+
+async def test_hue_remotes(hass: HomeAssistant) -> None:
+    """The dimmer switch and the tap dial, with the settings that the Hue app makes."""
+    entry, dimmer = add_device(hass, "hue", "Dimmer", identifiers={("hue", "dimmer")})
+    for name, key in (("den", "g1"), ("one", "l1"), ("two", "l2")):
+        add_entity(hass, "hue", f"light.{name}", unique_id=key, entry=entry)
+    scene = {"action": {"recall": {"rid": "s", "rtype": "scene"}}}
+    slots = [{"start_time": {"hour": 7, "minute": 0}, "actions": [scene]}]
+    by_time = {"time_based_extended": {"slots": slots, "with_off": {"enabled": False}}}
+    none = {"action": "do_nothing"}
+    dimmer_settings = {
+        "device": {"rid": "dimmer", "rtype": "device"},
+        "model_id": "RWL022",
+        "where": in_room("r1"),
+        "rotaries": None,
+        "buttons": {
+            "dimmer-1": {"on_short_release": by_time, "on_long_press": none},
+            "dimmer-2": {"on_repeat": {"action": "dim_up"}},
+            "dimmer-3": {"on_repeat": {"action": "dim_down"}, "where": in_room("r1", "l2")},
+            "dimmer-4": {"on_short_release": {"action": "all_off"}, "on_long_press": none},
+        },
+    }
+    single = {"recall_single_extended": {"actions": [], "with_off": {"enabled": True}}}
+    dial_settings = {
+        "device": {"rid": "dial", "rtype": "device"},
+        "button1": {"on_short_release": single, "where": in_room("z1")},
+        "button2": {
+            "on_short_release": {"scene_cycle_extended": {"slots": [[scene]]}},
+            "where": in_room("r1"),
+        },
+        "button3": {
+            "on_long_press": {"action": "home_off"},
+            "where": [{"group": {"rid": "home", "rtype": "bridge_home"}}],
+        },
+        "rotary": {
+            "on_dim_on": {"recall_single": [{"action": "last_on"}]},
+            "on_dim_off": {"action": "all_off"},
+            "where": in_room("gone") + in_room("r0") + in_room("r1"),
+        },
+    }
+
+    def instance(settings: dict[str, Any], *, enabled: bool = True) -> NS:
+        return NS(configuration=settings, enabled=enabled)
+
+    timer = instance({"where": in_room("r1"), "duration": {"seconds": 60}})
+    instances = [
+        instance(dimmer_settings),
+        instance(dial_settings),
+        timer,
+        instance(dimmer_settings, enabled=False),
+    ]
+    entry.mock_state(hass, ConfigEntryState.LOADED)
+    entry.runtime_data = hue_bridge(instances)
+    first, second = HueReader().controls(hass)
+    assert (first.name, first.device_id, first.kind) == ("Dimmer", dimmer.id, "hue")
+    assert first.buttons == ["On button", "Brighter button", "Darker button", "Off button"]
+    assert did(first) == {
+        "light.den": "On button press: scene; Brighter button hold: brighter; "
+        "Off button press: off",
+        "light.two": "Darker button hold: darker",
+    }
+    assert second.buttons == ["Button 1", "Button 2", "Button 3", "Dial"]
+    # the light of the zone is disabled, so its lights show
+    assert did(second) == {
+        "light.den": "Button 2 press: next_scene; Dial turn: toggle dim",
+        "light.one": "Button 1 press: toggle; Button 3 hold: off",
+        "light.two": "Button 1 press: toggle; Button 3 hold: off",
+    }
+    # the first bridge has no such settings
+    entry.runtime_data = NS(api_version=1)
+    assert HueReader().controls(hass) == []
+    entry.mock_state(hass, ConfigEntryState.NOT_LOADED)
+
+
+async def test_hue_button_in_automation(hass: HomeAssistant) -> None:
+    """The device trigger of the Hue integration has a number for its button."""
+    _, dimmer = add_device(hass, "hue", "Dimmer")
+    trigger = {"device_id": dimmer.id, "type": "short_release", "subtype": 2}
+    (start,) = controls._triggers(hass, {"triggers": [trigger]})
+    assert (start["part"], start["press"], start["remote"]) == ("Button 2", "press", True)
+
+
+# ---- Z-Wave ----
+
+
+class ZwaveController:
+    """The controller of the Z-Wave library: a remote (2), a plug (3) and a dimmer with two (4)."""
+
+    home_id = 99
+    own_node_id = 1
+
+    def __init__(self) -> None:
+        self.nodes = {
+            n: NS(node_id=n, name=name, is_controller_node=n == 1)
+            for n, name in ((1, "Stick"), (2, "Remote"), (3, None), (4, "Dimmer"))
+        }
+        self.targets: dict[int, dict[int, list[tuple[int, int | None]]]] = {
+            2: {1: [(1, None)], 2: [(3, None), (4, 2)], 3: [(4, None), (4, 9), (77, None)]},
+            3: {1: [(1, 0)]},
+        }
+        self.broken = False
+        self.asked: list[int] = []
+
+    async def async_get_associations(self, source: Any) -> dict[int, list[Any]]:
+        if self.broken:
+            raise OSError
+        found = self.targets.get(source.node_id, {})
+        return {k: [NS(node_id=n, endpoint=e) for n, e in v] for k, v in found.items()}
+
+    async def async_get_association_groups(self, source: Any) -> dict[int, Any]:
+        self.asked.append(source.node_id)
+        return {
+            1: NS(label="Lifeline", is_lifeline=True, issued_commands={}),
+            2: NS(label="On/Off", is_lifeline=False, issued_commands={"32": [1]}),
+            3: NS(label="Dimming", is_lifeline=False, issued_commands={38: [4, 5]}),
+        }
+
+
+@pytest.fixture
+def zwave_library(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The one class of the library that the reader needs."""
+
+    def address(controller: Any, node_id: int, endpoint: int | None = None) -> NS:
+        return NS(controller=controller, node_id=node_id, endpoint=endpoint)
+
+    for name in ("zwave_js_server", "zwave_js_server.model"):
+        monkeypatch.setitem(sys.modules, name, ModuleType(name))
+    module = ModuleType("zwave_js_server.model.association")
+    module.AssociationAddress = address  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, module.__name__, module)
+
+
+@pytest.mark.usefixtures("zwave_library")
+async def test_zwave_associations(hass: HomeAssistant) -> None:
+    """The groups of a remote, without the lifeline; a target can be one endpoint."""
+    entry, remote = add_device(hass, "zwave_js", "Remote", identifiers={("zwave_js", "99-2")})
+    for entity_id, unique_id in (
+        ("switch.plug", "99.3-37-0-currentValue"),
+        ("light.first", "99.4-38-1-currentValue"),
+        ("light.second", "99.4-38-2-currentValue"),
+        ("switch.setting", "99.3-112-0-7"),  # a setting of the plug
+        ("switch.other", "something-else"),
+    ):
+        add_entity(hass, "zwave_js", entity_id, unique_id=unique_id, entry=entry)
+    reader = ZwaveReader()
+    assert await reader.async_refresh(hass) is False  # not loaded
+    assert reader.controls(hass) == []
+
+    controller = ZwaveController()
+    entry.mock_state(hass, ConfigEntryState.LOADED)
+    entry.runtime_data = NS(client=NS(driver=None))
+    assert await reader.async_refresh(hass) is False  # not ready
+    entry.runtime_data = NS(client=NS(driver=NS(controller=controller)))
+    assert await reader.async_refresh(hass) is True
+    assert controller.asked == [2]  # the others control nothing
+    (found,) = reader.controls(hass)
+    assert (found.name, found.device_id, found.buttons) == (
+        "Remote",
+        remote.id,
+        ["Dimming", "On/Off"],
+    )
+    assert did(found) == {
+        "light.first": "Dimming: dim",
+        "light.second": "Dimming: dim; On/Off: on off",
+        "switch.plug": "On/Off: on off",
+    }
+    assert await reader.async_refresh(hass) is False
+
+    # no answer: what was read before stays
+    controller.broken = True
+    assert await reader.async_refresh(hass) is True
+    assert reader.controls(hass) == [found]
+    fresh = ZwaveReader()
+    await fresh.async_refresh(hass)
+    with pytest.raises(HomeAssistantError, match="Z-Wave JS did not answer"):
+        fresh.controls(hass)
+    entry.mock_state(hass, ConfigEntryState.NOT_LOADED)

@@ -344,7 +344,9 @@ def _triggers(
         device_id = trigger.get("device_id")
         if isinstance(device_id, str) and (device := devices.async_get(device_id)):
             press = _PRESS_TYPES.get(kind.removeprefix("remote_button_"), "")
+            # Philips Hue numbers its buttons
             part = button_name(subtype) if isinstance(subtype, str) else ""
+            part = f"Button {subtype}" if type(subtype) is int else part
             add(device_name(device), device, remote=bool(part), part=part, press=press)
         for reader in readers:
             for device, part in reader.started_by(hass, trigger):

@@ -2101,6 +2101,17 @@ test("lights are added to a group with a member that is gone: it is not sent aga
   assert.deepEqual(sent.find((m) => m.type?.endsWith("helper/update")).entities, ["light.a", "light.desk"]);
 });
 
+test("a remote says what sends its commands, and where to change it", () => {
+  const p = panel([COUNTER]);
+  const part = [{ part: "Dial", press: "turn", does: ["dim"] }];
+  for (const [kind, sends, where] of [["hue", "The Hue bridge", "the Hue app"], ["zwave", "The remote", "Z-Wave JS"], ["deconz", "The deCONZ gateway", "deCONZ (Phoscon)"]]) {
+    p._data.controls = [control("Dial", [], { id: `${kind}:1`, kind, entity_id: null, buttons: ["Dial"], does: { "light.counter": part } })];
+    const html = p._remoteHtml(p._controlNodes().find((n) => n.remote));
+    assert.ok(html.includes(`Works without Home Assistant</strong><div>${sends} sends its commands directly to the lights.`), kind);
+    assert.ok(html.includes(`Change the buttons in ${where}.`), kind);
+  }
+});
+
 test("Philips Hue rooms are native groups, and the hint names the Hue app", () => {
   const den = native("Den", ["light.h1", "light.h2"], { id: "hue:g1", source: "hue", entity_id: "light.den", edit_url: null });
   const p = panel([den, helper("Evening", ["light.h1", "light.h2", "light.desk"])]);

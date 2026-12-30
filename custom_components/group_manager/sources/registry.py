@@ -17,9 +17,9 @@ from typing import Any
 
 from homeassistant.core import HomeAssistant
 
-from . import Parts, bilresa, deconz, hue, matter_helper, z2m, zha
+from . import Parts, bilresa, deconz, hue, matter_helper, z2m, zha, zwave
 
-MODULES = (deconz, zha, z2m, hue, matter_helper, bilresa)
+MODULES = (deconz, zha, z2m, hue, matter_helper, bilresa, zwave)
 
 
 def make_all(hass: HomeAssistant, options: Mapping[str, Any]) -> Parts:

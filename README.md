@@ -10,7 +10,7 @@ All remotes, groups, lights and switches in Home Assistant on one page.
 <img src="https://raw.githubusercontent.com/tuct/group-manager-ha/main/images/overview.png?v=0.1.0-6" width="720" alt="The start page with example data. It has one block for each area, with remotes and automations, groups, and lights and switches. Lines connect the items. A remote in the kitchen is selected. The groups and lights that it controls in the kitchen and in the living room are highlighted">
 
 **Status: 0.1.0, the first version.** It shows what is connected, and it makes and changes groups.
-It runs on one real Home Assistant installation, with deCONZ and Matter. The tests of ZHA, Zigbee2MQTT and Philips Hue use simulated data only.
+It runs on one real Home Assistant installation, with deCONZ and Matter. The tests of ZHA, Zigbee2MQTT, Philips Hue and Z-Wave use simulated data only.
 
 [![HACS custom repository](https://img.shields.io/badge/HACS-custom-41BDF5)](#installation)
 [![Home Assistant 2026.10 or newer](https://img.shields.io/badge/Home%20Assistant-%E2%89%A5%202026.10-18BCF2?logo=homeassistant&logoColor=white)](#requirements)
@@ -291,7 +291,7 @@ While this is on, the start page shows the hybrid group and its native group as 
 3. Optional: select **Change leading lights**.
 4. Optional: select what the remote controls directly.
 
-Group Manager finds native groups, and lights that a Zigbee remote controls directly. It does not find Matter bindings. Select these lights yourself.
+Group Manager finds native groups, and lights that a Zigbee or Z-Wave remote controls directly. It does not find Matter bindings. Select these lights yourself.
 
 These limits apply:
 
@@ -474,6 +474,7 @@ These are the actions that Group Manager can show for a button:
 |---|---|---|
 | IKEA BILRESA | Turn, press, double press, triple press, hold | Toggle, turn on, turn off, brighten, dim, change color temperature, change color, next scene |
 | deCONZ | Press, double press, triple press, hold | The same actions, and also previous scene and activate scene |
+| Philips Hue | Turn, press, hold | Toggle, turn on, turn off, brighten, dim, next scene, activate scene |
 
 Group Manager gets the button names of a deCONZ remote from the deCONZ integration. If the integration does not know the model, the names are "Button 1", "Button 2" and so on.
 
@@ -484,6 +485,8 @@ Group Manager gets the button names of a deCONZ remote from the deCONZ integrati
 | deCONZ | The rules of the gateway. Phoscon makes these rules for remotes and motion sensors |
 | Zigbee2MQTT | The bindings of each device, from the topic `zigbee2mqtt/bridge/devices` |
 | ZHA | The bindings of each remote that you ask |
+| Philips Hue | The buttons and the dial of each remote that you set in the Hue app |
+| Z-Wave | The associations of each device, for example of a remote or a wall switch |
 
 Group Manager only shows the controls. It does not change them.
 
@@ -492,14 +495,15 @@ These texts can show with a control:
 - **Can also control other lights**: the automation selects its targets when it runs. Group Manager shows all lights and switches that the template names.
 - **Show 1 automation that is off**: an automation that is off controls nothing. It has no card and no line, and it does not count as a control. Turn it on to see it again.
 - **Show 1 old remote**: these are remotes that you removed, but their settings are still there. You can delete the settings in the IKEA BILRESA integration or in deCONZ.
-- **Works without Home Assistant**: the remote sends its commands directly to the lights, or the deCONZ gateway sends them.
+- **Works without Home Assistant**: the remote sends its commands directly to the lights, or the deCONZ gateway or the Hue bridge sends them.
 - **Needs Home Assistant**: Home Assistant receives each press and sends the commands.
 
 Group Manager does not find these controls:
 
 - Bindings that you make in the deCONZ application.
 - Matter bindings.
-- Remotes and automations that you set in the Hue app.
+- Motion sensors, timers and other automations that you set in the Hue app.
+- All remotes on the first, square Hue bridge.
 - Automations in other applications, for example Node-RED.
 
 ### Read the bindings of a ZHA remote

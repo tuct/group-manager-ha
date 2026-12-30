@@ -39,7 +39,7 @@ from homeassistant import bootstrap, config_entries, const, core, loader
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.setup import async_setup_component
 
-DOMAINS = ("deconz", "zha", "hue", "matter", "mqtt")
+DOMAINS = ("deconz", "zha", "hue", "matter", "mqtt", "zwave_js")
 RAW = "https://raw.githubusercontent.com/"
 CHECKS: dict[str, Callable[[core.HomeAssistant], Awaitable[None]]] = {}
 
@@ -335,6 +335,98 @@ async def hue(hass: core.HomeAssistant) -> None:
     (found,) = HueSource().groups(hass)
     same((found.name, members(found)), ("Den", ["light.one", "light.two"]), "the room")
     same(found.warnings, [], "its warnings")
+
+
+@check("Philips Hue: remotes (sources/hue.py)")
+async def hue_remotes(hass: core.HomeAssistant) -> None:
+    """The real library, with the data of a bridge that it uses for its own tests."""
+    from aiohue.v2 import HueBridgeV2
+
+    from custom_components.group_manager.sources.hue import HueReader
+    from homeassistant.components.hue.bridge import HueBridge
+
+    url = "home-assistant-libs/aiohue/main/tests/fixtures/v2_resources.json"
+    data = json.loads(await source_of(url))
+    # the names and places in this data are removed: put the dials in a room with a light
+    room = next(
+        i
+        for i in data
+        if i["type"] == "room" and any(s["rtype"] == "grouped_light" for s in i["services"])
+    )
+    for item in data:
+        if item["type"] == "behavior_instance":
+            for part in item["configuration"].values():
+                if isinstance(part, dict) and "where" in part:
+                    part["where"] = [{"group": {"rid": room["id"], "rtype": "room"}}]
+    api = HueBridgeV2("host", "key")
+    for part in (api.config, api.devices, api.lights, api.scenes, api.sensors, api.groups):
+        await part.initialize(data)
+    if not hasattr(HueBridge, "api_version"):
+        raise AssertionError("the bridge object has no api_version any more")
+    has(inspect.getsource(HueBridge), r"\.runtime_data = self\b", r"self\.api = HueBridgeV2")
+    entry = add_entry(hass, "hue")
+    entry.runtime_data = NS(api_version=2, api=api)
+    for item in data:
+        if item["type"] in ("grouped_light", "light"):
+            add_entity(hass, entry, f"light.{item['id'].replace('-', '_')}", item["id"])
+    wanted = [
+        i["configuration"]["device"]["rid"]
+        for i in data
+        if i["type"] == "behavior_instance" and "button1" in i["configuration"]
+    ]
+    found = {c.id: c for c in HueReader().controls(hass)}
+    if not wanted or not {f"hue:{remote}" for remote in wanted} <= found.keys():
+        raise AssertionError(f"expected the remotes {wanted}, found {list(found)}")
+    for remote in wanted:
+        control = found[f"hue:{remote}"]
+        if "Dial" not in control.buttons or not control.does:
+            raise AssertionError(f"a tap dial with no dial or no lights: {control}")
+
+
+@check("Z-Wave: associations (sources/zwave.py)")
+async def zwave(hass: core.HomeAssistant) -> None:
+    """The real controller of the library, with the answers of Z-Wave JS."""
+    from zwave_js_server.model.controller import Controller
+
+    from custom_components.group_manager.sources.zwave import ZwaveReader
+    from homeassistant.components.zwave_js.helpers import get_device_id, get_unique_id
+    from homeassistant.components.zwave_js.models import ZwaveJSData
+
+    group = {"maxNodes": 5, "multiChannel": True}
+    answers = {
+        "controller.get_associations": {
+            "associations": {"1": [{"nodeId": 1}], "2": [{"nodeId": 3, "endpoint": 0}]}
+        },
+        "controller.get_association_groups": {
+            "groups": {
+                "1": group | {"isLifeline": True, "label": "Lifeline"},
+                "2": group | {"isLifeline": False, "label": "On", "issuedCommands": {"37": [1]}},
+            }
+        },
+    }
+
+    async def send(message: dict[str, Any], **_data: Any) -> Any:
+        if message["nodeId"] != 2:
+            return {"associations": {}}
+        return answers[message["command"]]
+
+    client = MagicMock(async_send_command=send)
+    controller = Controller(client, {"controller": {"homeId": 99, "ownNodeId": 1}, "nodes": []})
+    for number, name in ((1, "Stick"), (2, "Remote"), (3, "Plug")):
+        controller.nodes[number] = NS(node_id=number, name=name, is_controller_node=number == 1)
+    client.driver = NS(controller=controller)
+    entry = add_entry(hass, "zwave_js")
+    entry.runtime_data = ZwaveJSData(client=client, driver_events=MagicMock())
+    identifier = get_device_id(client.driver, controller.nodes[2])
+    device = add_device(hass, entry, identifiers={identifier}, name="Remote")
+    unique_id = get_unique_id(client.driver, "3-37-0-currentValue")
+    add_entity(hass, entry, "switch.plug", unique_id)
+    reader = ZwaveReader()
+    await reader.async_refresh(hass)
+    (control,) = reader.controls(hass)
+    same((control.name, control.device_id), ("Remote", device.id), "the remote")
+    wanted = {"switch.plug": [{"part": "On", "press": "", "does": ["on", "off"]}]}
+    same(control.does, wanted, "what the remote does")
 
 
 @check("Matter: the network of a device (networks.py)")

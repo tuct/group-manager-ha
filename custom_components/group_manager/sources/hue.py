@@ -10,11 +10,17 @@ had before, so a bridge that is away for a short time does not change the page.
 
 A bridge of the first generation (square, API v1) does not tell the lights of a
 group. Its groups are not shown.
+
+What the buttons of a remote do is a "behavior instance" of the bridge. The
+integration keeps these up to date, but shows no part of it, so HueReader uses its
+bridge object. The settings of a remote have one part for each button: "buttons"
+by the id of the button (dimmer switch), or "button1" to "button4" and "rotary" (tap
+dial). "where" has the rooms, zones and lights, for all buttons or for each one.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from typing import Any
 
 from homeassistant.const import STATE_UNAVAILABLE
@@ -22,8 +28,9 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 
 from ..const import MECHANISM_NATIVE, PROTOCOL_ZIGBEE
+from ..controls import Does, device_id
 from ..integration import Integration, register
-from ..model import Group, area_of, make_member
+from ..model import Control, Group, area_of, make_member
 from . import WARNING_OTHER_MEMBERS, Parts, StaticSource
 
 HUE_DOMAIN = "hue"
@@ -84,6 +91,162 @@ class HueSource(StaticSource):
         return groups
 
 
+# ---- the remotes ----
+
+_ACTIONS = {
+    "all_off": "off",
+    "home_off": "off",
+    "on_off": "toggle",
+    "last_on": "on",
+    "previous_state": "on",
+    "dim_up": "brighter",
+    "dim_down": "darker",
+    "dim_alternate": "dim",
+}
+_EVENTS = {
+    "on_short_release": "press",
+    "on_long_press": "hold",
+    "on_repeat": "hold",
+    "on_dim_on": "turn",
+    "on_dim_off": "turn",
+}
+# the dimmer switch: its buttons have a symbol, not a number
+_DIMMER_MODELS = ("RWL02",)
+_DIMMER_BUTTONS = {1: "On button", 2: "Brighter button", 3: "Darker button", 4: "Off button"}
+_DIAL = "Dial"
+
+
+def _action_words(action: Any) -> set[str]:
+    """What one press or turn does."""
+    if not isinstance(action, dict):
+        return set()
+    words: set[str] = set()
+    named = action.get("action")
+    if isinstance(named, dict):
+        words |= {"scene"} if "recall" in named else set()
+    elif named in _ACTIONS:
+        words.add(_ACTIONS[named])
+    for single in action.get("recall_single") or []:
+        words |= _action_words(single)
+    for key in ("recall_single_extended", "time_based_extended", "scene_cycle_extended"):
+        if not isinstance(more := action.get(key), dict):
+            continue
+        if key == "scene_cycle_extended":
+            words.add("next_scene")
+        # a time slot has its own actions; without any, the bridge selects the light
+        slots = [s for s in more.get("slots") or [] if isinstance(s, dict)]
+        listed = [*(more.get("actions") or []), *(a for s in slots for a in s.get("actions") or [])]
+        for single in listed:
+            words |= _action_words(single)
+        if not words:
+            words.add("on")
+        if (more.get("with_off") or {}).get("enabled"):
+            words.add("off")
+    return words
+
+
+class HueReader:
+    """The remotes that the user set in the Hue app."""
+
+    name = "controls_hue"
+
+    @callback
+    def controls(self, hass: HomeAssistant) -> list[Control]:
+        """One control per remote, also if its buttons do nothing."""
+        found = []
+        for entry in hass.config_entries.async_loaded_entries(HUE_DOMAIN):
+            bridge = entry.runtime_data
+            if bridge.api_version != 2:
+                continue
+            for instance in bridge.api.config.behavior_instance:
+                settings = instance.configuration
+                remote = (settings.get("device") or {}).get("rid")
+                parts = dict(self._parts(settings))
+                if instance.enabled and remote and parts:
+                    found.append(self._control(hass, bridge.api, remote, settings, parts))
+        return found
+
+    @staticmethod
+    def _parts(settings: Mapping[str, Any]) -> Iterator[tuple[str | int, dict[str, Any]]]:
+        """The settings of each button: by its id, its number, or "rotary"."""
+        for key, value in (settings.get("buttons") or {}).items():
+            if isinstance(value, dict):
+                yield key, value
+        for key, value in settings.items():
+            number = key.removeprefix("button")
+            if isinstance(value, dict) and (key == "rotary" or number.isdigit()):
+                yield (key if key == "rotary" else int(number)), value
+
+    def _control(
+        self,
+        hass: HomeAssistant,
+        api: Any,
+        remote: str,
+        settings: Mapping[str, Any],
+        parts: Mapping[str | int, dict[str, Any]],
+    ) -> Control:
+        device = api.devices.get(remote)
+        model = str(device.product_data.model_id if device else settings.get("model_id", ""))
+        numbers = {b.id: b.metadata.control_id for b in api.sensors.button if b.owner.rid == remote}
+
+        def name(number: int) -> str:
+            symbol = _DIMMER_BUTTONS.get(number) if model.startswith(_DIMMER_MODELS) else None
+            return symbol or f"Button {number}"
+
+        does = Does()
+        used: set[int] = set()
+        for key, part in parts.items():
+            number = numbers.get(key, 0) if isinstance(key, str) else key
+            used.add(number)
+            button = _DIAL if key == "rotary" else name(number) if number else "Button"
+            targets = self._targets(hass, api, part.get("where") or settings.get("where") or [])
+            for event, press in _EVENTS.items():
+                words = _action_words(part.get(event))
+                if key == "rotary" and event in part:
+                    words.add("dim")  # what a dial is for; the settings do not say it
+                for target in targets if words else ():
+                    does.add(target, words, button, press)
+        buttons = [name(number) for number in sorted({*numbers.values(), *used} - {0})]
+        if "rotary" in parts:
+            buttons.append(_DIAL)
+        return Control(
+            id=f"hue:{remote}",
+            kind=SOURCE_HUE,
+            name=str(device.metadata.name) if device else "Hue remote",
+            does=does.result(buttons),
+            buttons=buttons,
+            device_id=device_id(hass, identifiers={(HUE_DOMAIN, remote)}),
+        )
+
+    @staticmethod
+    def _targets(hass: HomeAssistant, api: Any, where: Iterable[Any]) -> list[str]:
+        """The entities of the rooms, zones or lights that a button controls."""
+        registry = er.async_get(hass)
+        found: dict[str, None] = {}
+
+        def add(resource: str | None) -> bool:
+            entity_id = resource and registry.async_get_entity_id("light", HUE_DOMAIN, resource)
+            if entity_id:
+                found[entity_id] = None
+            return bool(entity_id)
+
+        for place in where:
+            group = place.get("group") or {}
+            if items := place.get("items"):  # only some lights of the room
+                for item in items:
+                    add(item.get("rid"))
+            elif group.get("rtype") == "bridge_home":  # the full home has no light entity
+                for light in api.lights:
+                    add(light.id)
+            elif not (light_of := getattr(api.groups.get(group.get("rid")), "grouped_light", None)):
+                continue  # the room is gone, or has no lights
+            elif not add(light_of):
+                # the user disabled the light of the room
+                for light in api.groups.grouped_light.get_lights(light_of):
+                    add(light.id)
+        return list(found)
+
+
 HUE = register(
     Integration(
         key=SOURCE_HUE,
@@ -97,10 +260,14 @@ HUE = register(
         group_domains=("light",),
         group_attribute=HUE_GROUP_ATTR,
         group_is_device=True,
+        remotes=True,
+        by_device=True,
+        sender="The Hue bridge",
+        reads="Hue remotes",
     )
 )
 
 
 def make(hass: HomeAssistant, options: Mapping[str, Any]) -> Parts:
-    """The rooms and zones."""
-    return Parts(sources=[HueSource()])
+    """The rooms and zones, and the remotes."""
+    return Parts(sources=[HueSource()], readers=[HueReader()])

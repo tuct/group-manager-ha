@@ -42,6 +42,7 @@ The structure is copied from `room-climate-ha`: a plain web component with no bu
 | `sources/zha.py` | `zha.helpers.get_zha_gateway_proxy(hass).group_proxies`; members by the device registry connection `("zigbee", ieee)` |
 | `sources/z2m.py` | Subscribes to the retained `<base>/bridge/groups`. Group device identifier `("mqtt", "zigbee2mqtt_<code>_<id>")` (the code is the base topic, each character as its number), members `("mqtt", "zigbee2mqtt_<ieee>")` |
 | `sources/hue.py` | Lights of the platform `hue` with the attribute `is_hue_group`. The attribute `entity_id` has the lights, and `lights` has their names. It uses no internals of the integration. An unavailable group has no attributes, so the source keeps the lights from before. API v1 has no `entity_id`, so its groups do not show |
+| `sources/zwave.py` | The associations of each Z-Wave device, without the lifeline. Lights and switches by unique id `<home>.<node>-<command class>-<endpoint>-…` |
 | `sources/matter_helper.py` | Entities with the attribute `matter_group_id` (Matter Binding Helper). Panel path `/matter-binding-helper-panel` |
 | `index.py` | `GroupIndex`: asks every source, catches errors for each source (shown as `errors`), and follows changes with a 1 s debounce. It listens to registry events, member changes (the `entity_id` attribute), `SIGNAL_CONFIG_ENTRY_CHANGED` and source events |
 | `own_groups.py` | The groups of Group Manager itself (owner's choice: a Group helper is no longer a requirement). Each one is a config subentry of type `group` in the Group Manager entry. The unique id of its light is the subentry id. Its id on the page is `own:<subentry id>`. `make_layout` finds the lamps to show and the parts that get a command. `async_from_helper` and `async_to_helper` change the type and keep the same entity registry entry (`async_update_entity_platform`), so the entity ID, area, labels and voice settings stay |
@@ -125,7 +126,10 @@ Run the full tests on 2026.12 when a newer plugin is on PyPI.
 - Controls: `Control.does` has one entry for each button and press. The button names of a deCONZ remote come from `REMOTES` in the core file `deconz/device_trigger.py`. The numbers of the presses are in `_PRESS_CODES`.
 - Controls: deCONZ sends no event for rules. They are read at the start and each time a panel opens. The error text never has the address, because the address contains the API key.
 - Controls: a template target counts for every entity id and device id in its text. A target in a variable is not found.
-- Controls: none of the owner's Matter devices has the Binding cluster, so there is no reader for Matter bindings. There is also none for the Hue bridge: its remotes are in `api.config.behavior_instance`, in a format for each type of remote.
+- Controls: none of the owner's Matter devices has the Binding cluster, so there is no reader for Matter bindings.
+- Controls: `HueReader` reads `api.config.behavior_instance` of the bridge object. The Hue API does not document the format. The dimmer switch has `buttons` by id, and the tap dial has `button1` to `button4` and `rotary`. Samples: the fixtures of `aiohue`. No real bridge is tested.
+- Controls: `ZwaveReader` asks Z-Wave JS for the associations each time a panel opens. It answers from its memory, so no device must be awake. No real network is tested.
+- Next integration (owner, 2026-12-30): Switch Manager, after the others. Its settings are in the store `switch_manager`.
 - Controls: `Z2mSource.sender` finds the device of an MQTT trigger by its topic, with the names from `bridge/devices`. Topics with a wildcard or a template are not found.
 
 ## Next steps

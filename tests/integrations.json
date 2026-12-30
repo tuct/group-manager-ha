@@ -54,10 +54,10 @@
     ],
     "group_attribute": "is_hue_group",
     "group_is_device": true,
-    "remotes": false,
-    "by_device": false,
-    "sender": "The remote",
-    "reads": "",
+    "remotes": true,
+    "by_device": true,
+    "sender": "The Hue bridge",
+    "reads": "Hue remotes",
     "rule": ""
   },
   "matter_helper": {
@@ -121,6 +121,27 @@
     "by_device": true,
     "sender": "The remote",
     "reads": "ZHA bindings",
+    "rule": ""
+  },
+  "zwave": {
+    "key": "zwave",
+    "label": "Z-Wave",
+    "where": "Z-Wave JS",
+    "domain": "zwave_js",
+    "platform": "",
+    "device_prefix": "",
+    "protocol": "",
+    "native_groups": false,
+    "group_domains": [
+      "light",
+      "switch"
+    ],
+    "group_attribute": "",
+    "group_is_device": false,
+    "remotes": true,
+    "by_device": true,
+    "sender": "The remote",
+    "reads": "Z-Wave associations",
     "rule": ""
   }
 }
