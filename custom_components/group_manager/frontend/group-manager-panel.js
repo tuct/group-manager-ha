@@ -1080,10 +1080,10 @@ class GroupManagerPanel extends HTMLElement {
           <div class="notice-slot"></div>
           <main class="start">
             <input class="search" type="search" placeholder="Search remotes, groups, lights, switches" data-filter="search" aria-label="Search remotes, automations, groups, lights, switches, and areas">
-            <div class="bar-slot" role="status"></div>
+            <div class="top"><div class="bar-slot" role="status"></div>
+            <div class="view-row"><div class="legend muted" hidden><span><svg class="line"><path class="e lit" d="M0 4H32"></path></svg>Home Assistant sends the commands</span><span><svg class="line"><path class="e dev lit" d="M0 4H32"></path></svg>The devices do it, also without Home Assistant</span><span class="for-direct"><svg class="line"><path class="e direct lit" d="M0 4H32"></path></svg>Direct, without a group</span><span class="for-link"><svg class="line"><path class="e link lit" d="M0 4H32"></path></svg>Follows, through Group Manager</span></div><div class="view-slot"></div></div></div>
             <div class="areas-slot"></div>
             <div class="errors-slot"></div>
-            <div class="legend muted" hidden><span><svg class="line"><path class="e lit" d="M0 4H32"></path></svg>Home Assistant sends the commands</span><span><svg class="line"><path class="e dev lit" d="M0 4H32"></path></svg>The devices do it, also without Home Assistant</span><span class="for-direct"><svg class="line"><path class="e direct lit" d="M0 4H32"></path></svg>Direct, without a group</span><span class="for-link"><svg class="line"><path class="e link lit" d="M0 4H32"></path></svg>Follows, through Group Manager</span></div>
             <div class="board"><svg class="lines" aria-hidden="true"></svg><div class="cols"></div></div>
           </main>
           <main class="page" hidden><div class="detail"></div><div class="editor"></div></main>
@@ -1132,6 +1132,7 @@ class GroupManagerPanel extends HTMLElement {
     root.querySelector(".search").hidden = !!notLoaded || focused;
     this._put(".bar-slot", notLoaded || (this._narrow && !focused) ? "" : this._barHtml(map));
     this._put(".errors-slot", notLoaded || this._errorsHtml());
+    this._put(".view-slot", notLoaded || !this._sel || this._narrow ? "" : this._viewHtml());
     this._put(".areas-slot", notLoaded || this._sel ? "" : this._areasSlot());
     const changed = this._put(".cols", notLoaded ? "" : this._colsHtml(map));
     this._links = map ? this._shownEdges(map) : [];
@@ -1279,13 +1280,16 @@ class GroupManagerPanel extends HTMLElement {
       count("light") && this._counted(near.filter((x) => x.col === "light").map((x) => x.key)),
     ].filter(Boolean);
     const meta = n.col === "group" ? this._groupMeta(this._groupById(n.key)) : n.col === "light" ? this._lightMeta(n.key) : this._controlMeta(n);
-    const choice = (only, text) => `<button class="${this._only === only ? "on" : ""}" data-action="only" data-value="${only}" aria-pressed="${this._only === only}">${text}</button>`;
     return `<div class="bar on"><div><strong>${esc(n.name)}</strong>${this._metaHtml(meta)}<div>${parts.length ? `Connected to ${esc(listed(parts.flatMap((p) => p.split(" and "))))}.` : "Not connected to anything."}</div></div>
-      ${this._narrow ? "" : `<div class="seg" role="group" aria-label="When you select an item">${choice(false, "Highlight")}${choice(true, "Only connected")}</div>`}
       ${place ? `<button class="btn outlined" data-action="area" data-id="${esc(place.key)}" data-entity="${n.col === "light" ? esc(n.key) : ""}">${place.set || place.behind ? "Change area" : "Set area"}</button>` : ""}
       ${n.col === "light" ? `<button class="btn outlined" ${this._openAdd({ ids: [n.key] })}>Add to group</button>` : ""}
-      <button class="btn accent" data-action="open" data-kind="${n.col}" data-id="${esc(n.key)}">Open details</button>
-      ${this._narrow ? "" : '<button class="btn outlined" data-action="clear">Clear selection</button>'}</div>`;
+      <button class="btn accent" data-action="open" data-kind="${n.col}" data-id="${esc(n.key)}">Open details</button></div>`;
+  }
+
+  // What the start page shows for a selection. The bar above has what the user can do with the item.
+  _viewHtml() {
+    const choice = (only, text) => `<button class="${this._only === only ? "on" : ""}" data-action="only" data-value="${only}" aria-pressed="${this._only === only}">${text}</button>`;
+    return `<div class="seg" role="group" aria-label="When you select an item">${choice(false, "Highlight")}${choice(true, "Only connected")}</div><button class="btn plain" data-action="clear">Clear selection</button>`;
   }
 
   // "3 lights", "2 switches", "3 lights and 2 switches"
@@ -1566,10 +1570,11 @@ class GroupManagerPanel extends HTMLElement {
   }
 
   // The first line of an item, on its page and in the bar of the start page: the entity ID and the
-  // area as links, the type, and the connection. For the three below: [texts, entity ID, area link].
+  // area as links, the type, the connection, and the groups in a group. For the three below:
+  // [texts, entity ID, area link, groups].
   _groupMeta(g) {
     const place = g.entity_id ? this._areaPlace(g.entity_id) : null;
-    return [[(SOURCES[g.source] || { label: g.source }).label, !place && (this._areaName(g.area_id) || NO_AREA), this._factsOf(g).protocols.join(" + ")], g.entity_id, this._areaLink(place)];
+    return [[(SOURCES[g.source] || { label: g.source }).label, !place && (this._areaName(g.area_id) || NO_AREA), this._factsOf(g).protocols.join(" + ")], g.entity_id, this._areaLink(place), g.members.map((m) => this._groupOf(m.entity_id)).filter(Boolean)];
   }
 
   _lightMeta(entityId) {
@@ -1585,9 +1590,10 @@ class GroupManagerPanel extends HTMLElement {
     return [["Remote", REMOTE_SOURCES[x.kind], ...node.connections.map((c) => this._connectionOf(c).label), day && `Read on ${day}`], "", area];
   }
 
-  _metaHtml([texts, entityId, area]) {
+  _metaHtml([texts, entityId, area, groups = []]) {
     const id = entityId ? `<button class="link" data-action="more-info" data-entity="${esc(entityId)}">${esc(entityId)}</button> · ` : "";
-    return `<div class="muted meta">${id}${area ? `${area} · ` : ""}${esc(texts.filter(Boolean).join(" · "))}</div>`;
+    const inside = groups.map((g) => `<button class="link" ${this._open("group", g.id)}>${esc(g.name)}</button>`);
+    return `<div class="muted meta">${id}${area ? `${area} · ` : ""}${esc(texts.filter(Boolean).join(" · "))}${inside.length ? ` · Contains ${inside.join(", ")}` : ""}</div>`;
   }
 
   _head(name, meta, toggle = "") {
@@ -4399,10 +4405,14 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .bar { display: flex; flex-wrap: wrap; align-items: center; gap: ${sp(3)}; padding: ${sp(3)} ${sp(4)}; border-radius: ${br("lg")}; background: var(--gm-quiet); }
 .bar.on { background: var(--gm-soft); }
 .bar > div { flex: 1 1 240px; min-width: 0; }
-.bar .seg { flex: none; }
-.bar .seg button { flex: none; min-height: 32px; white-space: nowrap; }
+.view-row { display: flex; flex-wrap: wrap; align-items: center; gap: ${sp(1)} ${sp(4)}; }
+.view-row:not(:has(.legend:not([hidden]), .view-slot > *)) { display: none; }
+.view-slot { display: flex; align-items: center; gap: ${sp(2)}; margin-inline-start: auto; }
+.view-slot:empty { display: none; }
+.view-slot .seg button { flex: none; min-height: 32px; white-space: nowrap; }
 .bar strong { font-size: ${fs("l")}; font-weight: ${MEDIUM}; overflow-wrap: anywhere; }
-.bar-slot { position: sticky; top: var(--header-height, 56px); z-index: 2; background: var(--primary-background-color); border-radius: 0 0 ${br("lg")} ${br("lg")}; }
+.top { position: sticky; top: var(--header-height, 56px); z-index: 2; display: flex; flex-direction: column; gap: ${sp(2)}; padding-bottom: ${sp(1)}; background: var(--primary-background-color); }
+.top:not(:has(.bar, .legend:not([hidden]))) { display: none; }
 .legend { display: flex; flex-wrap: wrap; gap: ${sp(1)} ${sp(6)}; padding: 0 ${sp(1)}; font-size: ${fs("s")}; }
 .legend span { display: inline-flex; align-items: center; gap: ${sp(2)}; }
 .legend [hidden] { display: none; }

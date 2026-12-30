@@ -77,7 +77,7 @@ The structure is copied from `room-climate-ha`: a plain web component with no bu
 | What | Command | Result on 2026-12-30 |
 |---|---|---|
 | Backend | `pytest -q -p no:cacheprovider` | 326 passed, HA 2026.10.4 |
-| Panel | `node --test tests/frontend_panel.mjs` | 129 passed |
+| Panel | `node --test tests/frontend_panel.mjs` | 130 passed |
 | Lint | `ruff check .` and `ruff format --check .` | clean |
 
 **On Windows:** HA does not support Windows. Use a Python 3.14.8 venv from uv and a POSIX shim on `PYTHONPATH`. The memory note `ha-tests-on-windows` has the details. The session's copies (`gm-venv`, `gm-shim` in the scratchpad) can be gone; build them again:

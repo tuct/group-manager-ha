@@ -757,7 +757,8 @@ test("a selection can show only what is connected, with the selected item in its
   p._sel = "helper:Kitchen";
   const keys = () => ["control", "group", "light"].flatMap((c) => p._shown(p._map(), c).map((n) => n.key)).sort();
   const all = keys();
-  assert.match(p._barHtml(p._map()), /aria-pressed="true">Highlight<[\s\S]*aria-pressed="false">Only connected</);
+  assert.match(p._viewHtml(), /aria-pressed="true">Highlight<[\s\S]*aria-pressed="false">Only connected<[\s\S]*data-action="clear"/);
+  assert.doesNotMatch(p._barHtml(p._map()), /data-action="(only|clear)"/); // the bar is for the item, not for the view
   p._setOnly(true);
   assert.deepEqual(keys(), ["automation.leave", "helper:House", "helper:Kitchen", "light.a", "light.desk", "r1"]);
   assert.ok(all.length > keys().length);
@@ -1436,6 +1437,16 @@ test("the bar of a selected item has the same first line as its page, with the l
   assert.equal(bar("wheel"), line(p._remoteHtml(wheel)));
   const auto = p._controlNodes().find((n) => n.name === "Evening");
   assert.match(bar(auto.key), /data-entity="automation\.evening"[\s\S]*Automation</);
+});
+
+test("a group with groups in it links to them, in the bar and on its page", () => {
+  const mix = helper("Mix", ["light.counter", "light.desk"]);
+  const p = panel([COUNTER, mix], { "light.a": ON, "light.desk": ON, "light.counter": ON });
+  const link = /· Contains <button class="link" data-action="open" data-kind="group" data-id="[^"]*">Counter<\/button><\/div>/;
+  p._sel = mix.id;
+  assert.match(p._barHtml(p._map()), link);
+  assert.match(p._detailHtml(mix.id), link);
+  assert.doesNotMatch(p._detailHtml(COUNTER.id), /Contains/);
 });
 
 test("an integration without a title shows a name that people can read", () => {
