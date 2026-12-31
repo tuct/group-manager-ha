@@ -2036,12 +2036,17 @@ test("separate tiles on a screen: a group with most of these lights gets the oth
   // both ways on the card
   assert.match(p._ideaHtml(s), /Add to Counter<[\s\S]*data-action="create-suggested"[^>]*>Create new group<[\s\S]*>Open details</);
   assert.match(p._suggestionHtml(s.id), /Counter fits<[\s\S]*This makes a hybrid group with a new entity ID/);
-  // this makes the hybrid group too, so there is no second advice
+  // the recommendation for the group stays: the user can do one or the other
   const mark = () => /Hybrid group recommended/.test(p._cardHtml(p._map().all.get(COUNTER.id), null, null));
-  assert.equal(mark(), false);
-  assert.doesNotMatch(p._detailHtml(COUNTER.id), /We recommend/);
-  s.dismissed = true;
   assert.equal(mark(), true);
+  assert.match(p._detailHtml(COUNTER.id), /We recommend/);
+  // a screen or a dashboard is enough
+  p._data = { ...p._data, controls: [] };
+  assert.equal(mark(), false);
+  for (const kind of ["tessera", "dashboard"]) {
+    p._data = { ...p._data, screens: [{ ...tessera("Hall", ["light.counter"]), kind }] };
+    assert.equal(mark(), true);
+  }
   // one common light is not enough; and what automations switch together still needs the whole group
   assert.equal(p._fits(tiles(["light.a", "light.desk"])), null);
   assert.equal(p._fits({ ...s, screens: undefined }), null);

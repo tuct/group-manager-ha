@@ -779,14 +779,13 @@ class GroupManagerPanel extends HTMLElement {
   _map() {
     // hidden items still count: a group does not lose its remote because the user hides the remotes
     const controls = [...this._controlNodes(), ...this._boardNodes()].map((n) => ({ ...n, hide: this._hiddenLeft.includes(leftOf(n)) }));
-    const growing = this._growing();
     const groups = (this._data?.groups || [])
       .filter((g) => !this._wholeOf(g.entity_id))
       .map((g) => {
         const facts = this._factsOf(g);
         const part = this._partOf(g);
         return {
-          col: "group", key: g.id, name: g.name, what: "Group", icon: "group", section: this._areaName(g.area_id || this._areaOf(g.entity_id)) || NO_AREA, kind: facts.kind, faster: !!facts.advice, canBeOwn: this._canBeOwn(g) && !this._ownDismissed(g), wrap: this._wrapFor(g).length > 0 && !this._wrapDismissed(g) && !growing.has(g.entity_id),
+          col: "group", key: g.id, name: g.name, what: "Group", icon: "group", section: this._areaName(g.area_id || this._areaOf(g.entity_id)) || NO_AREA, kind: facts.kind, faster: !!facts.advice, canBeOwn: this._canBeOwn(g) && !this._ownDismissed(g), wrap: this._wrapFor(g).length > 0 && !this._wrapDismissed(g),
           connections: [...new Set(facts.leaves.filter((id) => !this._isMissing(id)).map((id) => this._connection(id)))].sort(), leaves: facts.leaves, missing: facts.leaves.filter((id) => this._isMissing(id)).length, members: g.members.map((m) => m.entity_id), byDevice: this._isNative(g),
           count: 0, words: [SOURCES[g.source]?.label || g.source, part?.name].filter(Boolean).join(" "), part, screens: [...new Map([...this._screensOf(g.entity_id), ...(part ? this._screensOf(part.entity_id) : [])].map((x) => [x.screen.id, x])).values()],
         };
@@ -2599,11 +2598,6 @@ class GroupManagerPanel extends HTMLElement {
     return this._groupOf(fit.target)?.name || this._name(fit.target);
   }
 
-  // The groups that a suggestion adds lights to. For a native group, this makes the hybrid group too.
-  _growing() {
-    return new Set(this._ideas().filter((s) => !s.dismissed).map((s) => this._fits(s)?.target).filter(Boolean));
-  }
-
   _wrapDismissed(g) {
     return (this._data?.dismissed || []).includes(`hybrid:${g.entity_id}`);
   }
@@ -2611,7 +2605,7 @@ class GroupManagerPanel extends HTMLElement {
   // on the page of a native group
   _wrapHtml(g) {
     const uses = this._wrapFor(g);
-    if (!uses.length || this._wrapDismissed(g) || this._growing().has(g.entity_id)) return "";
+    if (!uses.length || this._wrapDismissed(g)) return "";
     const more = uses.length - 3;
     const who = listed(more > 1 ? [...uses.slice(0, 3), `${more} others`] : uses);
     return alertBox(
