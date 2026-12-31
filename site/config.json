@@ -26,6 +26,10 @@
     ["Developing", [
       ["Development", "docs/development.md"]
     ]],
+    ["More", [
+      ["Blog: mixed light groups", "https://tuct.github.io/blog/mixed-light-groups/"],
+      ["Video on YouTube", "https://youtu.be/aaGmM67J3ag"]
+    ]],
     ["More projects", [
       ["Room Climate for Home Assistant", "https://tuct.github.io/room-climate-ha/"],
       ["Levoit ESPHome: local firmware", "https://tuct.github.io/levoit/"],

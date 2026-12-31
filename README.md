@@ -33,6 +33,8 @@ The solution is a group between the controls and the lights. When you replace a 
 
 Group Manager shows you where a group is missing. It makes the group, also with lights of different types, and uses it in your automations and dashboards.
 
+For more about this problem, refer to the blog post: [How to put Zigbee, Matter and Wi-Fi lights in one Home Assistant group](https://tuct.github.io/blog/mixed-light-groups/).
+
 ## All your lights on one page
 
 Each area has its own block. Remotes and automations are on the left, groups are in the middle, and lights and switches are on the right.
