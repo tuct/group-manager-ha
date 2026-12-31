@@ -9,6 +9,10 @@
 - Lint: `ruff check .` and `ruff format --check .`.
 - Compatibility: `python compat/check.py`. It uses the real code of the installed Home Assistant and of the integrations. GitHub runs it each night, with the newest release and the newest beta.
 
+## Change the documentation
+
+The [documentation site](https://tuct.github.io/group-manager-ha/) comes from the README and the files in `docs/`. Refer to [The documentation site](../site/README.md).
+
 ## Add an integration
 
 1. Write its file in `custom_components/group_manager/sources/`. Use `hue.py` as an example for groups, and `bilresa.py` for remotes.

@@ -118,7 +118,8 @@ The page **Groups** appears in the sidebar. Only administrators see it.
 
 ## Documentation
 
-- [All documentation](https://github.com/tuct/group-manager-ha/blob/main/docs/README.md)
+- [Documentation site](https://tuct.github.io/group-manager-ha/), with a search
+- [All pages on GitHub](https://github.com/tuct/group-manager-ha/blob/main/docs/README.md)
 - [Development](https://github.com/tuct/group-manager-ha/blob/main/docs/development.md)
 - [Version history](https://github.com/tuct/group-manager-ha/blob/main/docs/history.md)
 
