@@ -242,6 +242,39 @@ test("save messages: create and update", () => {
   assert.deepEqual(p._saveMessage({ ...base, mode: "edit", entryId: "e1" }), { type: "group_manager/helper/update", entry_id: "e1", ...base });
 });
 
+test("a new group gets the area of most of its lights, else of what controls them", async () => {
+  const p = panel([COUNTER], { "light.a": ON, "light.floor": ON, "light.desk": ON });
+  p._hass.areas = { kitchen: { name: "Kitchen" }, office: { name: "Office" } };
+  const at = (areas) => {
+    for (const [id, area_id] of Object.entries(areas)) p._hass.entities[id] = { ...p._hass.entities[id], area_id };
+  };
+  at({ "light.floor": "office", "light.desk": "office", "light.sofa": "kitchen" });
+  assert.equal(p._newArea(["light.floor", "light.desk", "light.sofa"]), "office");
+  assert.equal(p._newArea(["light.desk", "light.sofa"]), ""); // not clear
+  p._data.controls = [{ ...control("Evening", ["light.desk", "light.sofa"]) }];
+  at({ "automation.evening": "kitchen" });
+  assert.equal(p._newArea(["light.desk", "light.sofa"]), "kitchen");
+  // a native group without an area is where its lights are
+  at({ "light.a": "kitchen", "light.b": "kitchen", "light.c": "kitchen" });
+  assert.equal(p._newArea(["light.counter", "light.desk"]), "kitchen");
+
+  // the form: automatic until the user selects one, and in the preview and the message
+  const sent = [];
+  p._renderPicker = () => {};
+  p._hass.connection = { sendMessagePromise: async (m) => (sent.push(m), { entry_id: "n", id: "own:n" }) };
+  p._renderForm = () => {};
+  moving(p);
+  p._edit(null, { name: "Work", entities: ["light.floor", "light.desk"] });
+  assert.equal(p._dirty(), false);
+  assert.match(p._savePreview(p._draft).lines[0].html, /Area: Office/);
+  p._draft.area = "";
+  assert.match(p._savePreview(p._draft).lines[0].html, /Area: No area/);
+  p._draft.area = undefined;
+  p._toast = () => {};
+  await p._save(true);
+  assert.equal(sent.find((m) => m.type.endsWith("helper/create")).area_id, "office");
+});
+
 test("the swap keeps the options, and Undo puts the members back", async () => {
   const p = panel();
   const sent = [];
@@ -1965,7 +1998,7 @@ test("the whole way, in order, and all of it back", async () => {
     "use_group/preview", "helper/create", "link/set", "use_group/start", "GET config/automation/config/cook ", "POST config/automation/config/cook [object Object]", "service automation turn_off",
   ]);
   const by = (type) => sent.find((m) => m.type === `group_manager/${type}`);
-  assert.deepEqual([by("helper/create").entities, by("helper/create").domain, by("helper/create").like], [["light.counter", "switch.p1", "switch.p2"], "light", "light.counter"]);
+  assert.deepEqual([by("helper/create").entities, by("helper/create").domain], [["light.counter", "switch.p1", "switch.p2"], "light"]);
   assert.deepEqual(by("link/set"), { type: "group_manager/link/set", group: "own:new", enabled: true });
   assert.deepEqual([by("use_group/start").group, by("use_group/start").part, by("use_group/start").selected], ["own:new", "light.counter", ["automation:cook#all"]]);
   assert.equal(toasts[0].message, "2 switches added to Counter all");
@@ -1992,7 +2025,7 @@ test("a hybrid group with only a native group in it: one entity ID for all, also
   await p._runAdd(p._change);
   assert.equal(p._change.error, "");
   const create = sent.find((m) => m.type === "group_manager/helper/create");
-  assert.deepEqual([create.name, create.entities, create.like], ["Counter", ["light.counter"], "light.counter"]);
+  assert.deepEqual([create.name, create.entities], ["Counter", ["light.counter"]]);
   assert.ok(types(sent).includes("use_group/start") && !types(sent).includes("link/set"));
   assert.equal(toasts[0].message, "Counter created");
   assert.match(p._pageHtml(), /Counter is ready[\s\S]*data-action="undo-add"/);

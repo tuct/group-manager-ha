@@ -24,11 +24,14 @@ import probatio
 from homeassistant.components import websocket_api
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers import config_validation as cv, entity_registry as er
+from homeassistant.helpers import (
+    area_registry as ar,
+    config_validation as cv,
+    entity_registry as er,
+)
 
 from . import helpers_flow
 from .const import DOMAIN, GROUP_DOMAINS, SOURCE_HELPER, SOURCE_OWN
-from .model import area_of
 from .sources.zha import ReadError, ZhaReader
 
 if TYPE_CHECKING:
@@ -113,8 +116,7 @@ _MEMBERS = probatio.All(cv.ensure_list, [cv.entity_id])
         probatio.Required("entities"): _MEMBERS,
         probatio.Optional("hide_members", default=False): bool,
         probatio.Optional("all", default=False): bool,
-        # the new group gets the area of this entity
-        probatio.Optional("like"): cv.entity_id,
+        probatio.Optional("area_id"): str,
     }
 )
 @websocket_api.async_response
@@ -127,6 +129,10 @@ async def ws_helper_create(
     if own and index is None:
         connection.send_error(msg["id"], ERR_NOT_LOADED, "Group Manager is not set up")
         return
+    area = msg.get("area_id")
+    if area and ar.async_get(hass).async_get_area(area) is None:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "This area does not exist")
+        return
     group = {k: msg[k] for k in ("name", "entities", "hide_members")} | {"all_on": msg["all"]}
     try:
         if own:
@@ -137,7 +143,7 @@ async def ws_helper_create(
         connection.send_error(msg["id"], err.code, str(err))
         return
     registry = er.async_get(hass)
-    if "like" in msg and (area := area_of(hass, registry.async_get(msg["like"]))):
+    if area:
         if own:
             entity_ids = [registry.async_get_entity_id("light", DOMAIN, entry_id)]
         else:

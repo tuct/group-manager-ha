@@ -7,6 +7,7 @@ The first version.
 - The **Groups** page in the sidebar, for administrators.
 - Sources: Group helpers (light, switch), YAML groups, deCONZ, ZHA, Zigbee2MQTT, the rooms and zones of Philips Hue, and the Matter groups of the Matter Binding Helper.
 - Each group shows its source, its members with their protocol, its kind and its number of commands. The kinds are **Native**, **Hybrid** and **Software**.
+- A new group automatically gets the area of its members. You can select a different area in the form.
 - **Can be faster**: Group Manager finds groups that can need fewer commands. If a native group already contains some of the members, one button puts it in their place. **Undo** puts the members back.
 - **Suggested**: Group Manager finds lights or switches that automations and scripts switch together, and suggests a group. It does not change the automations.
 - A change also updates the tiles on Tessera screens, and Group Manager suggests groups from these tiles.

@@ -92,33 +92,35 @@ async def test_websocket(hass: HomeAssistant, hass_ws_client, group_setup: None)
 
 
 async def test_websocket_create_like(hass: HomeAssistant, hass_ws_client) -> None:
-    """A group around another group gets the area of that group."""
+    """A new group gets its area; an area that does not exist makes no group."""
     add_entity(hass, "deconz", "light.sofa")
     add_entity(hass, "matter", "light.desk")
     registry = er.async_get(hass)
     area = ar.async_get(hass).async_create("Living room")
-    registry.async_update_entity("light.sofa", area_id=area.id)
+    add_entity(hass, "x", "switch.fan")
     await setup_group_manager(hass)
     client = await hass_ws_client(hass)
-    for name, like, expected in (
-        ("Sofa all", "light.sofa", area.id),
-        ("Desk all", "light.desk", None),
-    ):
-        await client.send_json_auto_id(
-            {
-                "type": "group_manager/helper/create",
-                "domain": "light",
-                "name": name,
-                "entities": ["light.sofa", "light.desk"],
-                "like": like,
-            }
-        )
+    for domain, area_id in (("light", area.id), ("light", None), ("switch", area.id)):
+        message = {
+            "type": "group_manager/helper/create",
+            "domain": domain,
+            "name": "All",
+            "entities": ["switch.fan"] if domain == "switch" else ["light.sofa", "light.desk"],
+        }
+        await client.send_json_auto_id(message | ({"area_id": area_id} if area_id else {}))
         created = await client.receive_json()
         assert created["success"], created
         key = created["result"]["entry_id"]
-        assert created["result"]["id"] == f"own:{key}"
-        entity_id = registry.async_get_entity_id("light", DOMAIN, key)
-        assert registry.async_get(entity_id).area_id == expected
+        if domain == "light":
+            assert created["result"]["id"] == f"own:{key}"
+            entity_id = registry.async_get_entity_id("light", DOMAIN, key)
+        else:
+            entity_id = er.async_entries_for_config_entry(registry, key)[0].entity_id
+        assert registry.async_get(entity_id).area_id == area_id
+    count = len(registry.entities)
+    await client.send_json_auto_id(message | {"area_id": "gone"})
+    assert (await client.receive_json())["error"]["code"] == "not_found"
+    assert len(registry.entities) == count
 
 
 async def test_websocket_not_loaded(hass: HomeAssistant, hass_ws_client) -> None:

@@ -2803,6 +2803,11 @@ class GroupManagerPanel extends HTMLElement {
     if (this._change === c) this._renderLive();
   }
 
+  // a new group around another one is in the same area
+  _addArea(c) {
+    return this._areaOf(c.target) || this._newArea([c.target, ...c.ids]);
+  }
+
   // the remotes that control it without Home Assistant
   _directly(entityId) {
     this._index();
@@ -2858,7 +2863,7 @@ class GroupManagerPanel extends HTMLElement {
           await call(this._memberMessage(c.group, [...c.members, ...c.ids]));
           c.made = c.group.id;
         } else {
-          const { entry_id: entry, id: made } = await call({ ...this._saveMessage({ mode: "create", domain: c.domain, name: c.name.trim(), entities: [c.target, ...c.ids], hide_members: false, all: false }), like: c.target });
+          const { entry_id: entry, id: made } = await call({ ...this._saveMessage({ mode: "create", domain: c.domain, name: c.name.trim(), entities: [c.target, ...c.ids], hide_members: false, all: false, area: this._addArea(c) }) });
           Object.assign(c, { entry, made });
         }
       });
@@ -2968,7 +2973,7 @@ class GroupManagerPanel extends HTMLElement {
     // the group
     const facts = this._facts([...(c.group ? c.group.members.map((m) => m.entity_id) : [c.target]), ...c.ids], c.domain);
     const members = [...(c.group ? [] : [c.target]), ...c.ids].map((x) => this._useRow([x === c.target ? (native ? "Native part: one command" : "Leading light") : c.domain === "light" && x.startsWith("switch.") ? "New: only on and off" : "New"], this._groupOf(x) ? "Group" : capital(DOMAINS[x.split(".")[0]].one), this._name(x), "")).join("");
-    const nameField = c.group || !live ? "" : `<label class="field">Name of the new group *<input type="text" data-add="name" required value="${esc(c.name)}"><span class="sub">Entity ID: ${esc(groupId(c.domain, c.name))}</span></label>`;
+    const nameField = c.group || !live ? "" : `<label class="field">Name of the new group *<input type="text" data-add="name" required value="${esc(c.name)}"><span class="sub">Entity ID: ${esc(groupId(c.domain, c.name))}</span><span class="line sub">Area: ${esc(this._areaName(this._addArea(c)) || NO_AREA)}</span></label>`;
     const near = native ? c.ids.filter((x) => this._talks(x).network && this._talks(x).network === this._talks(this._groupOf(c.target).members[0].entity_id).network) : [];
     const better = near.length ? alertBox("info", "One command can be enough", `${listed(near.map((x) => this._name(x)))} ${near.length === 1 ? "is" : "are"} on the same Zigbee network. Add ${near.length === 1 ? "it" : "them"} to ${target} in ${SOURCES[this._talks(near[0]).app].where} instead.`) : "";
 
@@ -3289,6 +3294,33 @@ class GroupManagerPanel extends HTMLElement {
     return reg?.area_id || this._hass?.devices?.[reg?.device_id]?.area_id || "";
   }
 
+  // The area of a new group: where most of its lights are. If that is not clear, what controls
+  // them decides. "": it is not clear, so the user selects one.
+  _newArea(entityIds) {
+    const most = (areas) => {
+      const count = new Map();
+      for (const a of areas) if (this._areaName(a)) count.set(a, (count.get(a) || 0) + 1);
+      const top = Math.max(0, ...count.values());
+      return [...count].filter(([, n]) => n === top).map(([a]) => a);
+    };
+    const near = most(
+      entityIds.flatMap((id) => {
+        const leaves = this._groupOf(id) ? [...this._walk([id]).leaves].map((x) => this._areaOf(x)).filter(Boolean) : [];
+        return leaves.length ? leaves : [this._areaOf(id)];
+      }),
+    );
+    if (near.length === 1) return near[0];
+    const reached = new Set([...entityIds, ...this._walk(entityIds).leaves]);
+    const links = this._areaLinks(this._remotes().filter((x) => !x.warning));
+    const by = most([...links.remotes.values(), ...links.automations].filter((x) => x.targets.some((t) => reached.has(t)) && (!near.length || near.includes(x.area))).map((x) => x.area));
+    return by.length === 1 ? by[0] : "";
+  }
+
+  // the area of the new group in the form: the one that the user selected, else the automatic one
+  _formArea(d) {
+    return d.area ?? this._newArea(d.entities);
+  }
+
   // the same for an item of the start page
   _placeOf(n) {
     if (n.board) return n.board.entity_id ? this._areaPlace(n.board.entity_id) : null;
@@ -3597,7 +3629,8 @@ class GroupManagerPanel extends HTMLElement {
     el.innerHTML = `<div class="form"><div class="f-name">
       <label class="field">Name *<input type="text" data-form="name" required value="${esc(d.name)}" aria-describedby="err-name"></label>
       ${create ? '<p class="muted" id="entity-id"></p>' : ""}<p class="field-error" id="err-name" role="alert"></p>
-      ${create ? '<div class="seg type-slot" role="group" aria-label="Type"></div>' : ""}</div>
+      ${create ? '<div class="seg type-slot" role="group" aria-label="Type"></div>' : ""}
+      ${create ? `<label class="field area-field">Area<select data-form="area" aria-describedby="area-why">${this._areaOptions("", { none: NO_AREA })}</select></label><p class="muted" id="area-why"></p>` : ""}</div>
       <div class="f-members"><div class="field-title count-slot"></div>
       <input type="search" data-form="search" placeholder="Search by name or area" aria-label="Search members">
       <div class="picker" role="group" aria-label="Members"></div>
@@ -3658,6 +3691,11 @@ class GroupManagerPanel extends HTMLElement {
     root.querySelector("#err-name").textContent = d.errName || "";
     const entityId = root.querySelector("#entity-id");
     if (entityId) entityId.textContent = `Entity ID: ${groupId(d.domain, d.name)}`;
+    const area = root.querySelector('[data-form="area"]');
+    if (area) {
+      area.value = this._formArea(d);
+      root.querySelector("#area-why").textContent = d.area !== undefined || !d.entities.length ? "" : area.value ? "Group Manager selects the area from the members." : "The area is not clear from the members. You can select one.";
+    }
     root.querySelector("#err-members").textContent = d.errMembers || "";
     root.querySelector('[data-form="name"]').setAttribute("aria-invalid", String(!!d.errName));
     this._put(".error-slot", d.error ? alertBox("error", "Could not save the group", d.error) : "");
@@ -3722,7 +3760,7 @@ class GroupManagerPanel extends HTMLElement {
           kind(from) !== kind(to) && `Commands: ${kind(from)} → ${kind(to)}`,
           from.all !== to.all && `The group is on when ${on(to)}. Before: when ${on(from)}.`,
         ]
-      : [`Entity ID: ${groupId(domain, to.name)}`, kind(to), to.all && `The group is on when ${on(to)}.`];
+      : [`Entity ID: ${groupId(domain, to.name)}`, `Area: ${this._areaName(to.area) || NO_AREA}`, kind(to), to.all && `The group is on when ${on(to)}.`];
     const sub = from ? [added.length && `${plural(added.length, "member")} added`, removed.length && `${added.length ? removed.length : plural(removed.length, "member")} removed`, from.name !== to.name && "new name", from.all !== to.all && "new option"].filter(Boolean).join(", ") : plural(to.entities.length, "member");
     const marks = [...removed.map((id) => ["-", text(id)]), ...to.entities.map((id) => [added.includes(id) ? "+" : " ", text(id)])];
     return this._line("group", from ? `Change ${from.name}` : `Create ${to.name}`, capital(sub), `${rowsHtml(notes.filter(Boolean))}${marksHtml(marks, "Members")}`);
@@ -3886,6 +3924,7 @@ class GroupManagerPanel extends HTMLElement {
       }
       return;
     } else if (e.type !== "change") return;
+    else if (key === "area") d.area = t.value;
     else if (key === "member") {
       d.entities = t.checked ? [...d.entities, t.value] : d.entities.filter((x) => x !== t.value);
       d.errMembers = "";
@@ -4332,7 +4371,7 @@ class GroupManagerPanel extends HTMLElement {
   }
 
   _content(d) {
-    return JSON.stringify([d.domain, d.name, [...d.entities].sort(), d.hide_members, d.all]);
+    return JSON.stringify([d.domain, d.name, [...d.entities].sort(), d.hide_members, d.all, d.area]);
   }
 
   _dirty() {
@@ -4378,7 +4417,7 @@ class GroupManagerPanel extends HTMLElement {
   _saveMessage(d) {
     const base = { name: d.name, entities: d.entities, hide_members: d.hide_members, all: d.all };
     return d.mode === "create"
-      ? { type: "group_manager/helper/create", domain: d.domain, ...base }
+      ? { type: "group_manager/helper/create", domain: d.domain, ...base, ...(d.area ? { area_id: d.area } : {}) }
       : { type: "group_manager/helper/update", entry_id: d.entryId, ...base };
   }
 
@@ -4394,6 +4433,7 @@ class GroupManagerPanel extends HTMLElement {
     const to = { name: d.name.trim(), entities: this._formEntities(d), hide_members: !!d.hide_members, all: !!d.all };
     const sorted = (x) => x && { ...x, entities: [...x.entities].sort() };
     if (same(sorted(from), sorted(to))) return null;
+    if (!from) to.area = this._formArea(d);
     const lines = [];
     if (this._formSwitches(d).length) lines.push(this._typeLine(from.name, "own"));
     lines.push(this._groupLine(from, to, d.domain));
@@ -4450,7 +4490,7 @@ class GroupManagerPanel extends HTMLElement {
         const { entry_id: entryId, id } = await this._hass.connection.sendMessagePromise({ type: "group_manager/helper/change", entry_id: d.entryId });
         Object.assign(d, { entryId, moved: id, helper: false, wasHelper: true });
       }
-      const result = await this._hass.connection.sendMessagePromise(this._saveMessage({ ...d, entities: this._formEntities(d) }));
+      const result = await this._hass.connection.sendMessagePromise(this._saveMessage({ ...d, entities: this._formEntities(d), area: this._formArea(d) }));
       if (d.mode === "create")
         this._toast(`${to.name} created`, () => {
           const made = this._groupById(result.id);

@@ -20,14 +20,17 @@ Group Manager shows the kind and the number of commands of each group.
 2. Type a name.
 3. Select **Light group** or **Switch group**.
 4. Select the members. The search field helps you to find them. A light group can also contain switches, for example smart plugs.
-5. Optional: select **Hide the members** or **On only when all members are on**.
-6. Select **Create**.
-7. Read the preview.
-8. Select **Create group**.
+5. Make sure that the **Area** is correct. If necessary, select a different area.
+6. Optional: select **Hide the members** or **On only when all members are on**.
+7. Select **Create**.
+8. Read the preview.
+9. Select **Create group**.
 
 <img src="../images/edit-group.png" width="720" alt="The Edit form of a group with example data. The name, the number of commands and the options are on the left. The member list with search and check boxes is on the right">
 
 The form shows the number of commands while you select the members. A native group counts as one member.
+
+Group Manager selects the area for you. It is the area of most members. If that is not clear, Group Manager uses the area of the remotes and automations that control the members.
 
 A switch in a light group stays a switch. It turns on and off with the lights. Nothing that uses the switch changes.
 
@@ -70,6 +73,8 @@ If you add a switch to a light Group helper, Group Manager must change the group
 1. Select the group on the start page.
 2. Select **Open details**.
 3. Select **Edit group** or **Delete**. These buttons are on Group Manager groups and Group helpers only.
+
+To rename a group, change its **Name** in the form. The entity ID stays the same, so everything that uses the group continues to work.
 
 For a native group, select **Edit in …**. This opens the page where you change that group.
 
