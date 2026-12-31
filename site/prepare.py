@@ -14,6 +14,7 @@ link to a file that is not a page goes to GitHub. Run from anywhere; nothing
 it writes is committed.
 """
 
+from datetime import datetime
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -86,8 +87,46 @@ def summary(text):
     return None
 
 
+def results():
+    """the last nightly check (compat/check.py), as a table; None without one"""
+    found = {}
+    for name in ("release", "beta"):
+        file = SITE / "compat" / name / "result.json"
+        if file.is_file():
+            found[name] = json.loads(file.read_text(encoding="utf-8"))
+    if not found:
+        return None
+    run = (SITE / "compat/run").read_text(encoding="utf-8").strip()
+    day = datetime.fromisoformat(max(r["time"] for r in found.values()))
+    heads = [
+        f"{name.capitalize()} {found[name]['version']}" if name in found else name.capitalize()
+        for name in ("release", "beta")
+    ]
+    rows, problems = {}, []
+    for name, result in found.items():
+        for c in result["checks"]:
+            rows.setdefault(c["name"], {})[name] = "❌ Failed" if c["problem"] else "✅ Passed"
+            if c["problem"]:
+                text = " ".join(c["problem"].split()).replace("`", "'")[:300]
+                problems.append(f"- {c['name']}, {name}: `{text}`")
+    lines = [
+        f"Last check: {day.day} {day:%B %Y}, {day:%H:%M} UTC. "
+        f"[Show the run on GitHub]({GITHUB}actions/runs/{run}).",
+        "",
+        f"| Check | {' | '.join(heads)} |",
+        "|---|---|---|",
+    ]
+    for check_name, row in rows.items():
+        lines.append(
+            f"| {check_name} | {row.get('release', 'No result')} | {row.get('beta', 'No result')} |"
+        )
+    return "\n".join([*lines, *(["", *problems] if problems else [])])
+
+
 def convert(rel, page_set, images):
     text = (ROOT / rel).read_text(encoding="utf-8")
+    if "<!-- results -->" in text and (table := results()):
+        text = re.sub(r"<!-- results -->.*?<!-- /results -->", lambda _: table, text, flags=re.S)
 
     def fix(m):
         pre, target, query, frag = m.group(1), m.group(2), m.group(3) or "", m.group(4) or ""

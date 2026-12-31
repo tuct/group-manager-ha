@@ -18,10 +18,16 @@ on:
       - 'images/**'
       - 'site/**'
       - '.github/workflows/pages.yml'
+  # each night, with the new results of the compatibility check
+  workflow_run:
+    workflows: [Compatibility]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: pages-${{ github.ref }}
@@ -43,6 +49,19 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: site/package-lock.json
+
+      # without results, the page about compatibility only has the link to the runs
+      - name: Get the results of the last compatibility check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=$(gh run list --workflow compat.yml --branch main --status completed --limit 20 \
+            --json databaseId,event \
+            --jq '[.[] | select(.event == "schedule" or .event == "workflow_dispatch")][0].databaseId')
+          if [ -n "$run" ]; then
+            gh run download "$run" --dir site/compat || echo "This run has no results"
+            mkdir -p site/compat && echo "$run" > site/compat/run
+          fi
 
       - name: Copy the pages in
         run: python site/prepare.py

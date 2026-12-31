@@ -13,5 +13,6 @@ To install Group Manager, refer to the [README](../README.md#installation).
 | [Show a switch as a light](show-as-light.md) | Use a smart plug with a lamp as a light |
 | [Lights and their controls](controls.md) | Find what controls a light, and what a remote does |
 | [Integrations](integrations.md) | What Group Manager reads, what it does not find, and the options |
+| [Compatibility](compatibility.md) | The results of the nightly check with the newest Home Assistant |
 | [Development](development.md) | Run the tests, and add an integration |
 | [Version history](history.md) | What is in each version |

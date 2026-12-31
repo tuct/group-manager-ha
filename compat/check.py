@@ -8,6 +8,7 @@ Assistant. A change there shows here, before users find it.
     pip install --pre homeassistant
     pip install $(python compat/check.py --requirements)
     python compat/check.py
+    python compat/check.py --json result.json    also saves the results, for the docs site
 
 It does not use pytest-homeassistant-custom-component, because that can be
 weeks behind Home Assistant. No device or network of a home is necessary.
@@ -605,6 +606,17 @@ async def run(name: str) -> str:
     return ""
 
 
+def save(path: Path, results: dict[str, str]) -> None:
+    """The results as site/prepare.py reads them; a name without its file."""
+    checks = [{"name": n.split(" (")[0], "problem": p} for n, p in results.items()]
+    result = {
+        "version": const.__version__,
+        "time": datetime.now(UTC).isoformat(timespec="minutes"),
+        "checks": checks,
+    }
+    path.write_text(json.dumps(result, indent=1), encoding="utf-8")
+
+
 def main() -> int:
     """Run all checks; 1 if one failed."""
     if "--requirements" in sys.argv:
@@ -612,15 +624,16 @@ def main() -> int:
         return 0
     print(f"Home Assistant {const.__version__}")
     importlib.import_module("custom_components.group_manager")
-    failed = 0
+    results = {}
     for name in CHECKS:
-        problem = asyncio.run(run(name))
-        failed += bool(problem)
+        results[name] = problem = asyncio.run(run(name))
         print(
             f"{'FAILED' if problem else 'ok    '}  {name}"
             + (f"\n        {problem}" if problem else "")
         )
-    return 1 if failed else 0
+    if "--json" in sys.argv:
+        save(Path(sys.argv[sys.argv.index("--json") + 1]), results)
+    return 1 if any(results.values()) else 0
 
 
 if __name__ == "__main__":

@@ -16,6 +16,7 @@ It runs on one real Home Assistant installation, with deCONZ and Matter. The tes
 
 [![HACS custom repository](https://img.shields.io/badge/HACS-custom-41BDF5)](#installation)
 [![Home Assistant 2026.10 or newer](https://img.shields.io/badge/Home%20Assistant-%E2%89%A5%202026.10-18BCF2?logo=homeassistant&logoColor=white)](#requirements)
+[![Nightly check with the newest Home Assistant and its beta](https://img.shields.io/github/actions/workflow/status/tuct/group-manager-ha/compat.yml?event=schedule&label=nightly%20check)](https://tuct.github.io/group-manager-ha/docs/compatibility/)
 [![License](https://img.shields.io/github/license/tuct/group-manager-ha?color=6B7A83)](./LICENSE)
 
 </div>
@@ -87,6 +88,8 @@ Group Manager shows a preview before each change in Home Assistant. Nothing chan
 - **Uses**: dashboards and Tessera screens.
 
 [Integrations](https://github.com/tuct/group-manager-ha/blob/main/docs/integrations.md) shows the details and the limits.
+
+Each night, a check runs with the newest Home Assistant and its beta. Refer to [Compatibility](https://tuct.github.io/group-manager-ha/docs/compatibility/).
 
 ## Requirements
 

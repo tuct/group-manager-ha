@@ -1,6 +1,7 @@
 # written by prepare.py and the build
 node_modules/
 dist/
+compat/
 .astro/
 public/
 sidebar.json

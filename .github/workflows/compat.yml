@@ -2,7 +2,7 @@ name: Compatibility
 
 # Each night: does Group Manager still work with the real integrations, in the
 # newest Home Assistant and in its beta? compat/check.py tells what it checks.
-# GitHub sends an email if a run fails.
+# GitHub sends an email if a run fails, and the docs site shows the results.
 on:
   schedule:
     - cron: '43 3 * * *'
@@ -41,4 +41,13 @@ jobs:
           pip install $(cat requirements.out)
 
       - name: Check
-        run: python compat/check.py
+        run: python compat/check.py --json result.json
+
+      # the docs site shows it (pages.yml)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.version }}
+          path: result.json
+          if-no-files-found: ignore
+          retention-days: 90

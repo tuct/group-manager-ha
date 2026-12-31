@@ -20,6 +20,7 @@
     ]],
     ["Reference", [
       ["Integrations", "docs/integrations.md"],
+      ["Compatibility", "docs/compatibility.md"],
       ["Version history", "docs/history.md"]
     ]],
     ["Developing", [

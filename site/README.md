@@ -4,8 +4,9 @@ The site is [tuct.github.io/group-manager-ha](https://tuct.github.io/group-manag
 
 - `config.json` contains the title, the description, the logo, the picture for shared links and the menu.
 - `prepare.py` copies the pages and their images into the Starlight project. It changes their links to the addresses of the site.
+- `prepare.py` also writes the results of the nightly check into the page **Compatibility**. The workflow gets them from the last run of `compat.yml`.
 - `astro.config.mjs` and `src/styles/custom.css` contain the settings and the colors.
-- `.github/workflows/pages.yml` builds the site for each pull request that changes the documentation. It publishes the site from `main`.
+- `.github/workflows/pages.yml` builds the site for each pull request that changes the documentation. It publishes the site from `main`, and again after each nightly check.
 
 ## Add a page
 
