@@ -7,7 +7,7 @@
 **See what controls your lights, and keep it simple when they change.**
 All remotes, groups, lights and switches in Home Assistant on one page.
 
-<img src="https://raw.githubusercontent.com/tuct/group-manager-ha/main/images/overview.png?v=0.1.0-6" width="720" alt="The start page with example data. It has one block for each area, with remotes and automations, groups, and lights and switches. Lines connect the items. A remote in the kitchen is selected. The groups and lights that it controls in the kitchen and in the living room are highlighted">
+<img src="https://raw.githubusercontent.com/tuct/group-manager-ha/main/images/example_home.png" width="830" alt="An illustration of a home with a kitchen and a living room. The remotes and lights use Zigbee, Matter, Thread, Wi-Fi, Tasmota and ESPHome. A diagram adjacent to it shows that each remote and touch screen controls a group, and each group controls its lights. The text is: Every remote controls a group">
 
 **Status: 0.1.0, the first version.** It shows what is connected, and it makes and changes groups.
 It runs on one real Home Assistant installation, with deCONZ and Matter. The tests of ZHA, Zigbee2MQTT, Philips Hue and Z-Wave use simulated data only.
@@ -20,32 +20,57 @@ It runs on one real Home Assistant installation, with deCONZ and Matter. The tes
 
 ## Why
 
-Home Assistant has groups, but they are in many places:
+A smart home starts simple: one remote and one light. Then it grows.
 
-- Group helpers are in *Settings > Devices & services > Helpers*. You open them one at a time.
-- deCONZ, ZHA and Zigbee2MQTT keep their own Zigbee groups, each in their own page.
-- Philips Hue keeps its rooms and zones in the Hue app.
-- Home Assistant has no Matter groups yet.
+1. **Mixed lights need glue.** A Zigbee group cannot contain a Matter light or a Wi-Fi light. You add automations that make the other lights follow.
+2. **Each control has its own links.** Remotes, automations, dashboards and touch screens all name the same lights.
+3. **You replace one lamp, and the links break.** You must find and change each of them.
 
-A group also switches its members in one of three ways:
+The solution is a group between the controls and the lights. When you replace a light, you change only the group.
 
-- **Native**: the devices know the group. All members switch at once, with one command.
-- **Hybrid**: a software group contains a native group.
-- **Software**: Home Assistant sends a command to each member. The members can switch unevenly.
+Group Manager shows you where a group is missing. It makes the group, also with lights of different types, and uses it in your automations and dashboards.
 
-Group Manager shows all groups together, with the kind and the number of commands. It also shows which groups can need fewer commands.
+## See what controls every light
 
-## What you can do
+Select a light, a group or a remote. Lines show everything that is connected to it, also between areas. The page of the light shows what each button and automation does.
 
-- **See what is connected.** Lines connect remotes, automations, groups and lights, also between areas. Refer to [The start page](https://github.com/tuct/group-manager-ha/blob/main/docs/start-page.md).
-- **Find what controls a light**, and what each button of a remote does. Refer to [Lights and their controls](https://github.com/tuct/group-manager-ha/blob/main/docs/controls.md).
-- **Create and change groups.** A group can contain lights, native groups and smart plugs. Refer to [Groups](https://github.com/tuct/group-manager-ha/blob/main/docs/groups.md).
-- **Add any light to a Zigbee group.** The lights stay together, also when a remote controls the Zigbee group directly. Refer to [Hybrid groups](https://github.com/tuct/group-manager-ha/blob/main/docs/hybrid-groups.md).
-- **Use suggestions.** Group Manager finds lights that switch together, and puts the new group in your automations and dashboards. Refer to [Suggested groups](https://github.com/tuct/group-manager-ha/blob/main/docs/suggestions.md).
+<img src="https://raw.githubusercontent.com/tuct/group-manager-ha/main/images/loop-see.webp" width="830" alt="An animation with example data. The user selects a window lamp. Lines to one remote and two automations light up. Then only the connected items show, and the page of the lamp lists what controls it">
+
+Refer to [The start page](https://github.com/tuct/group-manager-ha/blob/main/docs/start-page.md) and [Lights and their controls](https://github.com/tuct/group-manager-ha/blob/main/docs/controls.md).
+
+## Replace a light, and the rest continues to work
+
+Clear the old light in the group and select the new one. The preview shows what changes. Remotes and automations that control the group stay as they are.
+
+<img src="https://raw.githubusercontent.com/tuct/group-manager-ha/main/images/loop-replace.webp" width="830" alt="An animation with example data. The user edits a kitchen group, clears the old Zigbee lamp, and selects a new Matter lamp. A preview shows the change. After the save, the same remote and automation control the group with the new lamp">
+
+You can change from Zigbee to Matter in this way, one device at a time. Refer to [Groups](https://github.com/tuct/group-manager-ha/blob/main/docs/groups.md).
+
+## Combine Zigbee, Matter and the others in one group
+
+Add a Matter light, a Wi-Fi light or a smart plug to a Zigbee group. The Zigbee group stays in the new group, and still needs only one command. The other lights follow, also when a remote controls the Zigbee group directly.
+
+<img src="https://raw.githubusercontent.com/tuct/group-manager-ha/main/images/loop-combine.webp" width="830" alt="An animation with example data. The user adds a Matter lamp and a Tasmota plug to a Zigbee group. A preview lists the automations and the dashboard that change. Then the new group shows on the start page, with all five members">
+
+This is a hybrid group. Refer to [Hybrid groups](https://github.com/tuct/group-manager-ha/blob/main/docs/hybrid-groups.md).
+
+## Find the groups that are missing
+
+Group Manager finds lights that automations, remotes or screens control without a group, and suggests one. You select where the new group is used.
+
+<img src="https://raw.githubusercontent.com/tuct/group-manager-ha/main/images/loop-suggested.webp" width="830" alt="An animation with example data. A card suggests a group for three patio lights that two automations switch together. The user creates the group, and the two automations then use it">
+
+Refer to [Suggested groups](https://github.com/tuct/group-manager-ha/blob/main/docs/suggestions.md).
+
+## Check each change first
+
+Group Manager shows a preview before each change in Home Assistant. Nothing changes until you confirm. After most changes, you can select **Undo**. Refer to [Check a change before it happens](https://github.com/tuct/group-manager-ha/blob/main/docs/preview.md).
+
+## More functions
+
+- **Make groups faster.** Group Manager shows how many commands a group needs, and which groups can need fewer. Refer to [The kinds of groups](https://github.com/tuct/group-manager-ha/blob/main/docs/groups.md#the-kinds-of-groups).
 - **Set areas** for many items at the same time. Refer to [Set areas](https://github.com/tuct/group-manager-ha/blob/main/docs/areas.md).
 - **Show a switch as a light**, and use the light in all places. Refer to [Show a switch as a light](https://github.com/tuct/group-manager-ha/blob/main/docs/show-as-light.md).
-
-Group Manager shows a preview before each change in Home Assistant. Nothing changes until you confirm. Refer to [Check a change before it happens](https://github.com/tuct/group-manager-ha/blob/main/docs/preview.md).
 
 ## What it reads
 
