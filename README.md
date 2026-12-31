@@ -32,6 +32,12 @@ The solution is a group between the controls and the lights. When you replace a 
 
 Group Manager shows you where a group is missing. It makes the group, also with lights of different types, and uses it in your automations and dashboards.
 
+## All your lights on one page
+
+Each area has its own block. Remotes and automations are on the left, groups are in the middle, and lights and switches are on the right.
+
+<img src="https://raw.githubusercontent.com/tuct/group-manager-ha/main/images/start-page.png" width="830" alt="The start page with example data. The kitchen and the living room each have a block. Lines connect the remotes and automations to the groups, and the groups to Zigbee and Matter lights and a Tasmota plug. Red lines go through a suggested group for a window lamp that has no group">
+
 ## See what controls every light
 
 Select a light, a group or a remote. Lines show everything that is connected to it, also between areas. The page of the light shows what each button and automation does.
