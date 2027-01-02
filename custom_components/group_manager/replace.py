@@ -7,8 +7,11 @@ certain stays as it is, and a note says why. Certain is:
 * the id itself, anywhere: a trigger, a condition, a card, a scene, a list;
 * on, off and toggle actions. If only some targets are replaced, the action
   becomes homeassistant.turn_on, which takes lights and switches;
-* a device step of the entity: the new entity is on the same device;
+* a device step of the entity: it becomes the same step without the device;
 * the id in a template. A note asks the user to check it.
+
+The new configuration always has the entity id, and never the registry id or the device
+id: these belong to one piece of hardware, so they are wrong after the next replacement.
 """
 
 from __future__ import annotations
@@ -38,10 +41,18 @@ _STATE_WORDS = {
     "trigger": frozenset({"turned_on", "turned_off"}),
     "condition": frozenset({"is_on", "is_off"}),
 }
-_DEVICE_TYPES = frozenset(
-    {"turn_on", "turn_off", "toggle", "is_on", "is_off", "turned_on", "turned_off"}
-    | {"changed_states"}
-)
+# what the steps of a device do: the state, or the action and its data
+_DEVICE_TRIGGERS = {"turned_on": "on", "turned_off": "off"}
+_DEVICE_CONDITIONS = {"is_on": "on", "is_off": "off"}
+_DEVICE_ACTIONS: dict[str, tuple[str, dict[str, Any]]] = {
+    "turn_on": ("turn_on", {}),
+    "turn_off": ("turn_off", {}),
+    "toggle": ("toggle", {}),
+    "brightness_increase": ("turn_on", {"brightness_step_pct": 10}),
+    "brightness_decrease": ("turn_on", {"brightness_step_pct": -10}),
+    "flash": ("turn_on", {"flash": "short"}),
+}
+_DEVICE_KEYS = frozenset({"type", "device_id", "domain", "entity_id", "metadata"})
 _DATA_KEYS = ("data", "service_data")
 INDIRECT_TARGETS = ("area_id", "floor_id", "label_id", "device_id")
 # actions that take any entity
@@ -51,22 +62,28 @@ _TEMPLATE_MARKS = ("{{", "{%", "[[[")
 
 @dataclass(frozen=True, slots=True)
 class Entities:
-    """What to replace. All old ones are of one domain, and all new ones too."""
+    """What to replace. All old ones are of one domain, and all new ones too.
+
+    With only registry_ids and devices, it makes the same steps readable: the entity ids stay.
+    """
 
     ids: Mapping[str, str]  # entity ids: old to new
-    registry_ids: Mapping[str, str] = field(default_factory=dict)  # the same for registry ids
+    registry_ids: Mapping[str, str] = field(default_factory=dict)  # registry ids to entity ids
+    # devices with only one light or switch, which is replaced: the device id to its entity id now
+    devices: Mapping[str, str] = field(default_factory=dict)
     # the entities of a domain that an area, floor, label or device target reaches
     indirect: Callable[[Mapping[str, Any]], set[str]] = lambda _target: set()
 
     @property
     def old_domain(self) -> str:
         """The domain of the entities to replace."""
-        return next(iter(self.ids)).split(".", 1)[0]
+        # without ids, the entities stay the same
+        return next(iter(self.ids or self.registry_ids.values())).split(".", 1)[0]
 
     @property
     def new_domain(self) -> str:
         """The domain of the new entities."""
-        return next(iter(self.ids.values())).split(".", 1)[0]
+        return next(iter((self.ids or self.registry_ids).values())).split(".", 1)[0]
 
     def new(self, value: str) -> str | None:
         """The new id for an old entity id or registry id."""
@@ -107,7 +124,7 @@ class _Worker:
         self.notes: set[str] = set()
         ids = "|".join(re.escape(e) for e in sorted(entities.ids, key=len, reverse=True))
         # a whole id, also in states.switch.desk.state, but not in switch.desk_2
-        self._id = re.compile(rf"(?:(?<=\bstates\.)|(?<![\w.]))(?:{ids})(?!\w)")
+        self._id = re.compile(rf"(?:(?<=\bstates\.)|(?<![\w.]))(?:{ids or '(?!)'})(?!\w)")
 
     # ---- questions ----
 
@@ -118,7 +135,9 @@ class _Worker:
         if isinstance(value, (list, tuple)):
             return any(self.names(v) for v in value)
         return isinstance(value, str) and (
-            value in self.entities.registry_ids or self._id.search(value) is not None
+            value in self.entities.registry_ids
+            or value in self.entities.devices
+            or self._id.search(value) is not None
         )
 
     def dynamic(self, value: Any) -> bool:
@@ -170,7 +189,9 @@ class _Worker:
 
     def _dict(self, part: dict[Any, Any]) -> dict[Any, Any]:
         if (name := _action(part)) is not None:
-            return self._action(part, name)
+            named = self._without_device(part, name)
+            new = self._action(named, name)
+            return part if new == named and self.entities.ids else new
         for key, words in _STATE_WORDS.items():
             name = part.get(key, part.get("platform") if key == "trigger" else None)
             if isinstance(name, str) and name.startswith(f"{self.entities.old_domain}."):
@@ -203,6 +224,27 @@ class _Worker:
             if domain == self.entities.new_domain and reached & self.entities.ids.keys():
                 self.notes.add(NOTE_REACHED)
         return bool(places)
+
+    def _without_device(self, part: dict[Any, Any], name: str) -> dict[Any, Any]:
+        """The step with the entity id, if its target is a device with only this entity."""
+        if not self.entities.devices or name.split(".", 1)[0] != self.entities.old_domain:
+            return part
+        new = part
+        for key in ("target", *_DATA_KEYS, None):
+            place = part.get(key) if key else part
+            if not isinstance(place, dict) or "device_id" not in place:
+                continue
+            devices = _strings(place["device_id"])
+            found = [self.entities.devices[d] for d in devices if d in self.entities.devices]
+            if not found or any(_is_template(t) for t in _targets(part)):
+                continue
+            others = [d for d in devices if d not in self.entities.devices]
+            changed = {k: v for k, v in place.items() if k not in ("device_id", "entity_id")}
+            changed["entity_id"] = list(dict.fromkeys([*_strings(place.get("entity_id")), *found]))
+            if others:
+                changed["device_id"] = others
+            new = {**new, key: changed} if key else changed
+        return new
 
     def _action(self, part: dict[Any, Any], name: str) -> dict[Any, Any]:
         domain, _, verb = name.partition(".")
@@ -243,6 +285,8 @@ class _Worker:
         if not self.names(part):
             return part
         targets = _entity_ids(part)
+        if self.entities.old_domain == self.entities.new_domain:
+            return self._plain(part)
         if (
             word not in words
             or indirect
@@ -260,9 +304,24 @@ class _Worker:
         new = self.entities.new(str(part.get("entity_id")))
         if new is None:
             return self._plain(part)
-        if part.get("type") not in _DEVICE_TYPES:
+        kind = part.get("type")
+        step = {k: v for k, v in part.items() if k not in _DEVICE_KEYS}
+        for key in ("trigger", "platform"):
+            if part.get(key) == "device" and (kind in _DEVICE_TRIGGERS or kind == "changed_states"):
+                # a state trigger without "to" also starts when an attribute changes
+                to = _DEVICE_TRIGGERS.get(str(kind))
+                return step | {key: "state", "entity_id": [new], "to": to}
+        if part.get("condition") == "device" and kind in _DEVICE_CONDITIONS:
+            state = _DEVICE_CONDITIONS[str(kind)]
+            return step | {"condition": "state", "entity_id": new, "state": state}
+        if {"trigger", "platform", "condition"} & part.keys() or kind not in _DEVICE_ACTIONS:
             return self._keep(part, NOTE_ACTION)
-        return {**self._plain(part), "domain": self.entities.new_domain, "entity_id": new}
+        verb, data = _DEVICE_ACTIONS[str(kind)]
+        data = data | {k: step.pop(k) for k in ("brightness_pct", "flash") if k in step}
+        if data and self.entities.new_domain != "light":
+            return self._keep(part, NOTE_ACTION)
+        step |= {"action": f"{self.entities.new_domain}.{verb}", "target": {"entity_id": new}}
+        return step | {"data": data} if data else step
 
 
 # ---- the parts of a step ----

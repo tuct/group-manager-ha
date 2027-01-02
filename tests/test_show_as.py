@@ -142,10 +142,10 @@ async def test_preview_names_device_steps(hass: HomeAssistant, editor: Editor) -
     # the change saves what the review showed, and nothing else
     shown, saved = ({i["key"] for i in r["items"] if i["change"]} for r in (preview, result))
     assert shown == saved == {"evening", "device", "film", "s1"}
-    light = er.async_get(hass).async_get(LIGHT)
     editor.save(result["items"])
+    # the next change of the lamp does not break this step
     assert editor.read("automation")[-1]["actions"] == [
-        {**step, "domain": "light", "entity_id": light.id}
+        {"action": "light.turn_off", "target": {"entity_id": LIGHT}}
     ]
 
 

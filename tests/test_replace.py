@@ -11,11 +11,12 @@ from custom_components.group_manager.replace import Entities, replace
 
 DESK = Entities(
     {"switch.desk": "light.desk", "switch.shelf": "light.shelf"},
-    {"reg_old": "reg_new"},
+    {"reg_old": "light.desk"},
+    {"d": "switch.desk"},
     lambda target: {"switch.desk"} if target.get("area_id") == "office" else set(),
 )
 BACK = Entities(
-    {"light.desk": "switch.desk", "light.shelf": "switch.shelf"}, {"reg_new": "reg_old"}
+    {"light.desk": "switch.desk", "light.shelf": "switch.shelf"}, {"reg_new": "switch.desk"}
 )
 
 
@@ -44,28 +45,6 @@ def act(name: str, *entities: str, **more: Any) -> dict[str, Any]:
             {"service": "switch.turn_off", "data": {"entity_id": "switch.desk, switch.shelf"}},
             {"service": "light.turn_off", "data": {"entity_id": "light.desk, light.shelf"}},
             id="comma list",
-        ),
-        pytest.param(
-            {"type": "turn_on", "device_id": "d", "entity_id": "reg_old", "domain": "switch"},
-            {"type": "turn_on", "device_id": "d", "entity_id": "reg_new", "domain": "light"},
-            id="device action",
-        ),
-        pytest.param(
-            {
-                "trigger": "device",
-                "type": "turned_on",
-                "device_id": "d",
-                "entity_id": "reg_old",
-                "domain": "switch",
-            },
-            {
-                "trigger": "device",
-                "type": "turned_on",
-                "device_id": "d",
-                "entity_id": "reg_new",
-                "domain": "light",
-            },
-            id="device trigger",
         ),
         pytest.param(
             {"trigger": "state", "entity_id": ["switch.desk"], "to": "on"},
@@ -127,6 +106,99 @@ def test_there_and_back(old: Any, new: Any) -> None:
     assert (result.config, result.changed, result.notes) == (new, True, set())
     assert old == before
     assert replace(new, BACK).config == old
+
+
+LAMP = Entities({"light.old": "light.new"}, {"reg": "light.new"}, {"d": "light.old"})
+PIN = Entities({}, {"reg": "light.old"}, {"d": "light.old"})
+
+
+@pytest.mark.parametrize("domain", ["light", "switch"])
+@pytest.mark.parametrize("entity_id", ["reg_old", "switch.desk"])
+def test_device_steps(domain: str, entity_id: str) -> None:
+    """A step of a device becomes a step that people can read, with the entity id."""
+    new = f"{domain}.desk2"
+    entities = Entities({"switch.desk": new}, {"reg_old": new})
+    step = {"device_id": "d", "entity_id": entity_id, "domain": "switch"}
+
+    def check(old: dict[str, Any], expected: dict[str, Any]) -> None:
+        result = replace(step | old, entities)
+        assert (result.config, result.changed, result.notes) == (expected, True, set())
+
+    check(
+        {"type": "turn_on", "alias": "On", "enabled": False, "metadata": {"secondary": False}},
+        {"alias": "On", "enabled": False, **act(f"{domain}.turn_on", new)}
+        | {"target": {"entity_id": new}},
+    )
+    check(
+        {"trigger": "device", "type": "turned_off", "for": {"minutes": 2}, "id": "off"},
+        {"trigger": "state", "entity_id": [new], "to": "off", "for": {"minutes": 2}, "id": "off"},
+    )
+    check(
+        {"platform": "device", "type": "changed_states"},
+        {"platform": "state", "entity_id": [new], "to": None},
+    )
+    check(
+        {"condition": "device", "type": "is_on"},
+        {"condition": "state", "entity_id": new, "state": "on"},
+    )
+
+
+@pytest.mark.parametrize(
+    ("more", "verb", "data"),
+    [
+        ({"type": "turn_on", "brightness_pct": 40}, "turn_on", {"brightness_pct": 40}),
+        ({"type": "brightness_increase"}, "turn_on", {"brightness_step_pct": 10}),
+        ({"type": "brightness_decrease"}, "turn_on", {"brightness_step_pct": -10}),
+        ({"type": "flash"}, "turn_on", {"flash": "short"}),
+        ({"type": "flash", "flash": "long"}, "turn_on", {"flash": "long"}),
+        ({"type": "toggle"}, "toggle", None),
+    ],
+)
+def test_device_steps_of_lamps(more: dict[str, Any], verb: str, data: Any) -> None:
+    """What only lights have."""
+    step = {"device_id": "d", "entity_id": "reg", "domain": "light", **more}
+    new = {"action": f"light.{verb}", "target": {"entity_id": "light.new"}}
+    assert replace(step, LAMP).config == (new | {"data": data} if data else new)
+    # the same lamp, only readable
+    new["target"] = {"entity_id": "light.old"}
+    assert replace(step, PIN).config == (new | {"data": data} if data else new)
+
+
+def test_device_step_that_stays() -> None:
+    """A switch cannot dim, and a type that is not known can do anything."""
+    step = {"device_id": "d", "entity_id": "light.desk", "domain": "light"}
+    for more in ({"type": "turn_on", "brightness_pct": 40}, {"type": "sing"}):
+        result = replace(step | more, BACK)
+        assert (result.changed, result.notes) == (False, {"action"})
+
+
+def test_device_as_target() -> None:
+    """The device has only this lamp, so its entity id takes the place of the device id."""
+    step = {"action": "light.turn_on", "target": {"device_id": ["d", "e"]}, "data": {"flash": "x"}}
+    assert replace(step, LAMP).config == step | {
+        "target": {"device_id": ["e"], "entity_id": ["light.new"]}
+    }
+    assert replace(step, PIN).config["target"]["entity_id"] == ["light.old"]
+    step = {"service": "light.turn_on", "device_id": "d", "entity_id": "light.x"}
+    assert replace(step, LAMP).config == {
+        "service": "light.turn_on",
+        "entity_id": ["light.x", "light.new"],
+    }
+    # all its entities, a remote of the same device, and a step that stays
+    for step in (
+        {"action": "homeassistant.turn_on", "target": {"device_id": "d"}},
+        {"trigger": "device", "device_id": "d", "domain": "mqtt", "type": "press"},
+    ):
+        assert not replace(step, LAMP).changed
+    special = {"action": "switch.special", "target": {"device_id": "d"}}
+    assert (r := replace(special, DESK)).config == special
+    assert r.notes == {"action"}
+
+
+def test_readable_changes_nothing_else() -> None:
+    """Steps that have the entity id already stay as they are."""
+    config = [act("light.turn_on", "light.old"), {"alias": "light.old", "x": "{{ 'light.old' }}"}]
+    assert not replace(config, PIN).changed
 
 
 @pytest.mark.parametrize(

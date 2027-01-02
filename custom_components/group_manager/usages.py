@@ -25,6 +25,7 @@ from homeassistant.helpers.target import TargetSelection, async_extract_referenc
 from homeassistant.util.yaml import load_yaml
 
 from .const import DOMAIN, GROUP_DOMAINS
+from .model import device_entities
 from .replace import INDIRECT_TARGETS, NOTE_ACTION, NOTE_TEXT, Entities, replace
 from .screens import Screen
 from .suggestions import as_list
@@ -139,13 +140,18 @@ async def async_usages(
 def make_entities(hass: HomeAssistant, ids: Mapping[str, str]) -> Entities:
     """What to replace, with the registry ids and what an area or a device reaches now."""
     registry = er.async_get(hass)
-    # The review comes before the new entity exists. A device step then gets the entity
-    # id, so that the review names each place that the change will save.
-    registry_ids = {
-        a.id: b.id if (b := registry.async_get(new)) else new
-        for old, new in ids.items()
-        if (a := registry.async_get(old))
-    }
+    registry_ids = {}
+    devices = {}
+    for old, new in ids.items():
+        if (entry := registry.async_get(old)) is None:
+            # Home Assistant remembers a deleted one for some time
+            registry_ids |= {
+                e.id: new for e in registry.deleted_entities.values() if e.entity_id == old
+            }
+            continue
+        registry_ids[entry.id] = new
+        if entry.device_id and device_entities(hass, entry.device_id, (entry.domain,)) == [old]:
+            devices[entry.device_id] = old
 
     def indirect(target: Mapping[str, Any]) -> set[str]:
         fixed = {
@@ -158,7 +164,7 @@ def make_entities(hass: HomeAssistant, ids: Mapping[str, str]) -> Entities:
         )
         return selected.referenced | selected.indirectly_referenced
 
-    return Entities(dict(ids), registry_ids, indirect)
+    return Entities(dict(ids), registry_ids, devices, indirect)
 
 
 def _is_id(value: Any) -> bool:
