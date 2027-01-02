@@ -1,6 +1,6 @@
 # Version history
 
-## Next version
+## 0.1.1
 
 - **Scenes**: the start page shows the scenes below the groups, with lines from what activates them and to their lights. The page of a scene shows the setting of each light. The card shows the source of a scene, for example deCONZ. Refer to [Scenes](scenes.md).
 - **Repair scene**: Group Manager repairs scenes with lights that do not exist any more, old white tones, or lamps that are set two times.
