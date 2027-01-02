@@ -46,7 +46,8 @@ The native group stays, and still needs only one command. The start page shows t
 
 These items continue to use the native group:
 
-- Scenes, and the triggers and conditions of automations.
+- Scenes. Group Manager suggests the hybrid group on the page of the scene. Refer to [The scene sets only a part of a hybrid group](scenes.md#the-scene-sets-only-a-part-of-a-hybrid-group).
+- The triggers and conditions of automations.
 - The places below **Change these yourself**, for example automations from blueprints.
 - Remotes that control the native group directly. They work without a change.
 
@@ -84,5 +85,5 @@ Group Manager finds native groups, and lights that a Zigbee or Z-Wave remote con
 These limits apply:
 
 - This works only while Home Assistant and Group Manager operate. If you remove Group Manager, the other lights do not follow any more.
-- The other lights do not follow scenes, because a scene sets each light.
+- The other lights do not follow scenes, because a scene sets each light. Use the hybrid group in the scene. Refer to [Scenes](scenes.md#the-scene-sets-only-a-part-of-a-hybrid-group).
 - When only some lights of a native group are on, the other lights do not turn on.

@@ -5,7 +5,7 @@
 # Group Manager
 
 **See what controls your lights, and keep it simple when they change.**
-All remotes, groups, lights and switches in Home Assistant on one page.
+All remotes, groups, scenes, lights and switches in Home Assistant on one page.
 
 <a href="https://youtu.be/aaGmM67J3ag"><img src="https://raw.githubusercontent.com/tuct/group-manager-ha/main/images/example_home.png" width="830" alt="An illustration of a home with a kitchen and a living room. The remotes and lights use Zigbee, Matter, Thread, Wi-Fi, Tasmota and ESPHome. A diagram adjacent to it shows that each remote and touch screen controls a group, and each group controls its lights. The text is: Every remote controls a group"></a>
 
@@ -73,6 +73,30 @@ Group Manager finds lights that automations, remotes or screens control without 
 
 Refer to [Suggested groups](https://github.com/tuct/group-manager-ha/blob/main/docs/suggestions.md).
 
+## Use groups and scenes together
+
+A group and a scene do different jobs:
+
+| | Group | Scene |
+|---|---|---|
+| What it tells | Which lights belong together | How each light looks |
+| What you do with it | Turn on, turn off, dim, and change the color of all lights together | Activate one saved look |
+| Example | **Couch**: all couch lights | **Movie**: the couch lights at 30%, the corner lamp blue |
+
+You can use the two for the same lights. For example, one button toggles the group **Couch**, and a different button activates the scene **Movie**. A scene can also contain a group.
+
+Problems start when they overlap in the wrong way, or when you replace a light. Home Assistant does not tell you. Group Manager finds these problems and helps you to correct them:
+
+| Problem | What happens | What Group Manager does |
+|---|---|---|
+| A scene sets a group, and also a light of that group | The light gets two settings at the same time. The result can be different each time | Lets you select which setting stays |
+| A scene sets only the Zigbee part of a hybrid group | The other lights of the group do not change | Suggests the full group for the scene |
+| A scene contains a light that does not exist any more | The scene sets only the other lights | Puts the new light in its place, with the same setting |
+
+<img src="https://raw.githubusercontent.com/tuct/group-manager-ha/main/images/scene-overlap.png" width="830" alt="The page of the scene Movie with example data. A warning tells that the group Couch contains Corner lamp, and that the scene sets both. A second message suggests the group Living room, because the scene sets only a part of it. Below them, Couch has 30% warm white and Corner lamp has 30% blue">
+
+The page of each scene also shows what activates it. Group Manager can change the scenes that you made in the scene editor of Home Assistant. It only shows the others, for example from Philips Hue. Refer to [Scenes](https://github.com/tuct/group-manager-ha/blob/main/docs/scenes.md).
+
 ## Check each change first
 
 Group Manager shows a preview before each change in Home Assistant. Nothing changes until you confirm. After most changes, you can select **Undo**. Refer to [Check a change before it happens](https://github.com/tuct/group-manager-ha/blob/main/docs/preview.md).
@@ -80,7 +104,6 @@ Group Manager shows a preview before each change in Home Assistant. Nothing chan
 ## More functions
 
 - **Make groups faster.** Group Manager shows how many commands a group needs, and which groups can need fewer. Refer to [The kinds of groups](https://github.com/tuct/group-manager-ha/blob/main/docs/groups.md#the-kinds-of-groups).
-- **See and repair scenes.** Group Manager shows how a scene sets each light and what activates it. It repairs scenes with lights that do not exist any more. Refer to [Scenes](https://github.com/tuct/group-manager-ha/blob/main/docs/scenes.md).
 - **Set areas** for many items at the same time. Refer to [Set areas](https://github.com/tuct/group-manager-ha/blob/main/docs/areas.md).
 - **Show a switch as a light**, and use the light in all places. Refer to [Show a switch as a light](https://github.com/tuct/group-manager-ha/blob/main/docs/show-as-light.md).
 

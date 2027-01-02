@@ -2,7 +2,7 @@
   "repo": "group-manager-ha",
   "title": "Group Manager",
   "homeTitle": "Group Manager for Home Assistant: see what controls your lights",
-  "description": "A Home Assistant integration (HACS) that shows all remotes, groups, lights and switches on one page, and puts Zigbee, Matter, Wi-Fi and Tasmota lights in one group.",
+  "description": "A Home Assistant integration (HACS) that shows all remotes, groups, scenes, lights and switches on one page, and puts Zigbee, Matter, Wi-Fi and Tasmota lights in one group.",
   "logo": "custom_components/group_manager/brand/icon.png",
   "favicon": "custom_components/group_manager/brand/icon.png",
   "ogImage": "images/social-preview.png",

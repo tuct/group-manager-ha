@@ -2,7 +2,7 @@
 
 [All documentation](README.md)
 
-A scene sets many lights at the same time, each with its own brightness and color. Group Manager shows what each scene does and what activates it. It also repairs scenes with lights that do not exist any more.
+A scene sets many lights at the same time, each with its own brightness and color. Group Manager shows what each scene does and what activates it. It also finds scenes that do not work correctly, and repairs them.
 
 ## Group or scene?
 
@@ -12,11 +12,48 @@ A scene sets many lights at the same time, each with its own brightness and colo
 | What you can do | Turn on, turn off, dim, and change the color of all lights together | Activate one look |
 | Example | All couch lights | Movie: the couch lights at 30%, the shelf lamp blue, the plug off |
 
-You can use the two together. For example, a press of a button toggles the group, and a double press activates a scene.
+A scene gives its settings one time, when you activate it. After that, you can dim or turn off the group as usual. To get the look back, activate the scene again.
 
-A scene can also contain a group. All lamps of the group then get the same setting.
+A scene sets only the lights that it contains. It does not turn off the others.
 
-If a scene contains only the native part of a hybrid group, the other lights of the hybrid group do not change. Select the scene on the start page. The card of the hybrid group then shows **Only** and the name of the native group. Group Manager then suggests the hybrid group. The card of the scene has the mark **Hybrid group recommended**. There is no suggestion if the scene also sets one of the other lights.
+## Use a group and a scene together
+
+You can use the two for the same lights. For example, a press of a button toggles the group, and a double press activates a scene.
+
+A scene can contain a group or single lamps:
+
+| The scene contains | How the lamps look | If you replace a lamp | If you add a lamp to the group |
+|---|---|---|---|
+| The group | All lamps get the same setting | Change only the group. The scene stays as it is | The scene also sets the new lamp |
+| Single lamps | Each lamp has its own setting | [Repair the scene](#repair-a-scene) | The scene does not set the new lamp |
+
+Use the group if all its lamps look the same. Use single lamps if they look different. To change from the group to single lamps, refer to [Set each lamp of a group separately](#set-each-lamp-of-a-group-separately).
+
+## When a group and a scene overlap
+
+An overlap is not always a problem. Group Manager finds the two types that cause one.
+
+<img src="../images/scene-overlap.png" width="720" alt="The page of the scene Movie with example data. A warning tells that the group Couch contains Corner lamp, and that the scene sets both. A second message suggests the group Living room, because the scene sets only a part of it. Below them, Couch has 30% warm white and Corner lamp has 30% blue">
+
+### The scene sets a lamp two times
+
+The scene contains a group, and also a lamp of that group. Home Assistant sends both settings at the same time, so the result can be different each time. For example, the group **Couch** is warm white, and **Corner lamp** in this group is blue.
+
+The card of the scene has the mark **Needs repair**. On the page **Repair scene**, select what to do:
+
+| Selection | Result |
+|---|---|
+| **Keep the setting of** and the name of the lamp | The lamp keeps its own setting. The scene then contains the other lamps of the group one by one, each with the setting of the group |
+| **Use the setting of** and the name of the group | All lamps get the setting of the group. The lamp has no setting of its own any more |
+| **Leave it as it is** | Nothing changes |
+
+For the steps, refer to [Repair a scene](#repair-a-scene).
+
+### The scene sets only a part of a hybrid group
+
+A [hybrid group](hybrid-groups.md) contains a native group and other lights. If a scene contains only the native group, the other lights do not change. They do not follow a scene, also if **Keep the lights together** is on.
+
+The card of the scene has the mark **Hybrid group recommended**. If you select the scene on the start page, the card of the hybrid group shows **Only** and the name of the native group. There is no suggestion if the scene also sets one of the other lights.
 
 1. Open the page of the scene.
 2. Below **Use … in this scene?**, select **Show preview**.
@@ -60,7 +97,7 @@ Home Assistant keeps the names of lights that you removed in a scene. It then se
 1. Open the page of the scene.
 2. Select **Repair scene**.
 3. For each item, select the light that replaces it, or **Remove from the scene**. If one light has the same name as the old one, Group Manager selects it. Make sure that it is the correct light.
-4. If the scene sets a lamp two times, select what to do. The lamp can keep its own setting, and then the group becomes single lamps. Or all lamps get the setting of the group.
+4. If the scene sets a lamp two times, select which setting stays. Refer to [The scene sets a lamp two times](#the-scene-sets-a-lamp-two-times).
 5. Read **What changes**. Select **Show changes** to see each line.
 6. Select **Change scene**.
 7. Select **Activate** to try the scene.

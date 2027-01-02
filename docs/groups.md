@@ -42,7 +42,7 @@ The entity ID of a new group starts with `light.group_` or `switch.group_`, for 
 
 ## Use a Group Manager group
 
-A Group Manager group is a normal light in Home Assistant. You can use it on dashboards, in automations, in scenes and with voice assistants.
+A Group Manager group is a normal light in Home Assistant. You can use it on dashboards, in automations, in scenes and with voice assistants. For the difference between a group and a scene, refer to [Group or scene?](scenes.md#group-or-scene).
 
 It is different from a Group helper in these points:
 

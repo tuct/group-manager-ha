@@ -27,7 +27,9 @@ The mark **Direct** with a robot icon shows a light or switch that an automation
 
 Some automations select their lights with a template. Group Manager can put the group in a template that only selects a light. The preview shows this change, and you can clear it. Group Manager does not change a template that also reads states or compares lights. Put the entity ID of the group in these templates yourself. They are below **Change these yourself**.
 
-The mark **Needs repair** shows a scene with a problem, for example a light that does not exist any more. Refer to [Repair a scene](scenes.md#repair-a-scene).
+The mark **Needs repair** shows a scene with a problem. For example, a light does not exist any more, or the scene sets a lamp two times. Refer to [Repair a scene](scenes.md#repair-a-scene).
+
+The mark **Hybrid group recommended** on a scene shows that it sets only a part of a hybrid group. Refer to [When a group and a scene overlap](scenes.md#when-a-group-and-a-scene-overlap).
 
 The mark **Can be a light** shows a switch that you can show as a light.
 
