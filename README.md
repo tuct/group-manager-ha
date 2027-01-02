@@ -21,6 +21,15 @@ It runs on one real Home Assistant installation, with deCONZ and Matter. The tes
 
 </div>
 
+## Main features
+
+- **[See everything on one page](#all-your-lights-on-one-page).** Remotes, automations, dashboards, touch screens, groups, scenes and lights. Lines show what controls what.
+- **[Replace a light or switch without broken links](#correct-a-light-or-switch-that-you-replaced-or-added-again).** Group Manager finds what is gone and proposes the new device. It corrects groups, automations, scenes and dashboards.
+- **[Put all your lights in one group](#combine-zigbee-matter-and-the-others-in-one-group).** Zigbee, Matter and Wi-Fi lights work together, also with smart plugs. The Zigbee part still needs only one command.
+- **[Find the groups that are missing](#find-the-groups-that-are-missing).** Group Manager suggests a group, and uses it in your automations and dashboards.
+- **[Use groups and scenes together](#use-groups-and-scenes-together).** See what each scene sets. Repair scenes with lights that are gone or set two times.
+- **[Check each change first](#check-each-change-first).** A preview shows what changes. You can undo most changes.
+
 ## Why
 
 A smart home starts simple: one remote and one light. Then it grows.
@@ -58,6 +67,19 @@ Clear the old light in the group and select the new one. The preview shows what 
 <img src="https://raw.githubusercontent.com/tuct/group-manager-ha/main/images/loop-replace.webp" width="830" alt="An animation with example data. The user edits a kitchen group, clears the old Zigbee lamp, and selects a new Matter lamp. A preview shows the change. After the save, the same remote and automation control the group with the new lamp">
 
 You can change from Zigbee to Matter in this way, one device at a time. Refer to [Groups](https://github.com/tuct/group-manager-ha/blob/main/docs/groups.md).
+
+## Correct a light or switch that you replaced or added again
+
+A device that you remove and add again can get a new entity ID. A new device always has one. Groups, automations, scenes and dashboards still use the old ID, and then they have no effect.
+
+Group Manager finds these devices and proposes what is in their place now:
+
+- **You added the same device again:** give it the old ID. Everything that uses this ID works again.
+- **You have a new device:** Group Manager changes each place to the new ID. The sensors of a plug change with it.
+
+<img src="https://raw.githubusercontent.com/tuct/group-manager-ha/main/images/loop-again.webp" width="830" alt="An animation with example data. A group shows that one member is not found. The page Lights and switches shows a plug that is gone, and the same plug with a new ID. The user gives it the old ID. The group, the scene, the automation and the dashboard then find the plug again">
+
+You can also swap two devices, or remove the ones that are gone. Refer to [Lights and switches](https://github.com/tuct/group-manager-ha/blob/main/docs/lights-and-switches.md).
 
 ## Combine Zigbee, Matter and the others in one group
 
@@ -112,7 +134,6 @@ Group Manager shows a preview before each change in Home Assistant. Nothing chan
 ## More functions
 
 - **Make groups faster.** Group Manager shows how many commands a group needs, and which groups can need fewer. Refer to [The kinds of groups](https://github.com/tuct/group-manager-ha/blob/main/docs/groups.md#the-kinds-of-groups).
-- **Replace a light or switch** in groups, automations, scenes and dashboards after you get a new one. The sensors of a plug change with it. Group Manager also finds the ones that are gone, and can swap or remove them. Refer to [Lights and switches](https://github.com/tuct/group-manager-ha/blob/main/docs/lights-and-switches.md).
 - **Use readable IDs.** Group Manager can change internal IDs in automations to entity IDs, for example `light.shelf`. Refer to [Readable IDs](https://github.com/tuct/group-manager-ha/blob/main/docs/lights-and-switches.md#readable-ids).
 - **Change remotes and screens only one time.** For IKEA BILRESA and Tessera, Group Manager shows what to change, and checks the result. Refer to [Change a remote or a screen only one time](https://github.com/tuct/group-manager-ha/blob/main/docs/controls.md#change-a-remote-or-a-screen-only-one-time).
 - **Set areas** for many items at the same time. Refer to [Set areas](https://github.com/tuct/group-manager-ha/blob/main/docs/areas.md).

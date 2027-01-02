@@ -1,5 +1,9 @@
 # Version history
 
+## Next version
+
+- If you give a light or switch the old ID, the page now tells you that everything with this ID works again.
+
 ## 0.1.1
 
 - **Scenes**: the start page shows the scenes below the groups, with lines from what activates them and to their lights. The page of a scene shows the setting of each light. The card shows the source of a scene, for example deCONZ. Refer to [Scenes](scenes.md).

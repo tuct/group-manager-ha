@@ -2995,6 +2995,7 @@ class GroupManagerPanel extends HTMLElement {
     const change = items.filter((i) => i.change);
     const left = items.filter((i) => i.manual || i.notes.some((n) => LEFT[n]));
     const failed = this._failed(c);
+    const oldId = kind === "replace-light" && c.how === "id"; // the new one gets the ID of the old one
     const choose = !done && (kind === "readable" || (kind === "replace-light" && c.how === "places"));
     const states = { saving: "Saving…", saved: "Changed", failed: "Not changed" };
     const withBox = (key, name, html) => (choose ? `<div class="use-row"><input type="checkbox" data-action="lamp-skip" data-id="${esc(key)}" aria-label="${esc(`Change ${name}`)}" ${c.skip.has(key) ? "" : "checked"} ${busy ? "disabled" : ""}><div>${html}</div></div>` : html);
@@ -3017,27 +3018,27 @@ class GroupManagerPanel extends HTMLElement {
       (c.notice ? alertBox("warning", "", c.notice) : "") +
       (c.error ? alertBox("error", done ? "The change stopped" : "", c.error) : "") +
       (done && failed.length ? alertBox("warning", `${plural(failed.length, "place")} did not change`, "Try again, or change the place yourself.") : "") +
-      (done && !failed.length && !c.error ? alertBox("info", this._lampDone(c), left.length ? "Some places remain for you. Refer to the list below." : "") : "");
+      (done && !failed.length && !c.error ? alertBox("info", this._lampDone(c), left.length || r.native?.length ? "Some places remain for you. Refer to the list below." : oldId ? "Everything that uses this ID works again." : "") : "");
     const mine = [...(r.native || []).map((g) => this._itemRow({ kind: "group", name: g.name }, [`Change its members in ${SOURCES[g.source]?.label || g.source}.`])), this._leftRows(left, c, (i) => this._whyLeft({ ...i, notes: i.notes || [] }, true).map((x) => (i.kind === "group" ? "Change its members there." : x)))];
     const extra = { "replace-light": () => this._replaceParts(c, busy || done), "swap-lights": () => this._swapParts(c, done), "remove-lights": () => this._removeParts(c), readable: () => "<div><p>An internal ID belongs to one device. When you replace the device, a place with this ID stops working. With entity IDs, everything works as now, and you can read it.</p></div>" }[kind]();
     const users = (r.left || []).map((u) => this._itemRow(u, [u.kind === "group" ? "It has no other member. Delete the group, or add other lights." : u.kind === "scene" ? "It has no other entity. Delete the scene, or add other lights." : "Remove it there, if you do not need it any more."]));
     const n = change.filter((i) => !c.skip.has(`${i.kind}:${i.key}`)).length + r.groups.filter((g) => !c.skip.has(g.id) && !same(g.before, g.after)).length;
     const label = { "replace-light": "Replace", "swap-lights": "Swap", "remove-lights": "Remove", readable: "Use readable IDs" }[kind];
     const nothing = (kind === "readable" && !n) || (kind === "remove-lights" && !n && !r.entities.some((e) => e.deletes)) || (kind === "replace-light" && c.how === "places" && !n && !c.take?.size);
-    const sum = `${n ? `${plural(n, "place")} will change.` : "No place will change."} ${kind === "remove-lights" && r.entities.some((e) => e.deletes) ? "You cannot undo a deletion." : n || kind !== "readable" ? "You can undo this later." : ""}`;
+    const sum = `${n ? `${plural(n, "place")} will change.` : oldId ? "Only the ID will change." : "No place will change."} ${kind === "remove-lights" && r.entities.some((e) => e.deletes) ? "You cannot undo a deletion." : n || kind !== "readable" ? "You can undo this later." : ""}`;
     const actions = done
       ? `<button class="btn plain" data-action="back">Close</button>${failed.length ? '<button class="btn accent" data-action="lamp-retry">Try again</button>' : ""}`
       : `<button class="btn plain" data-action="back">Cancel</button><button class="btn ${kind === "remove-lights" ? "danger" : "accent"}" data-action="run-lamp" ${busy || nothing ? "disabled" : ""}>${c.phase === "saving" ? "Changing…" : label}</button>`;
     return `${title}<div aria-live="polite">${message}</div>
       <div class="two"><div class="stack">${extra}</div>
-      <div class="stack">${part(done ? "Changes" : "What changes", choose ? "Clear the check box of a place that must stay." : "", r.groups.map(group).join("") + change.map(place).join("")) || `<div><h3>What changes</h3><p class="muted">${kind === "swap-lights" ? "All places continue to work with the same IDs." : "No place needs a change."}</p></div>`}
+      <div class="stack">${part(done ? "Changes" : "What changes", choose ? "Clear the check box of a place that must stay." : "", r.groups.map(group).join("") + change.map(place).join("")) || `<div><h3>What changes</h3><p class="muted">${kind === "swap-lights" ? "All places continue to work with the same IDs." : oldId ? `${esc(c.names?.[c.ids[1]] || now)} ${done ? "has" : "gets"} the ID ${esc(c.ids[0])}. Everything that uses this ID works again.` : "No place needs a change."}</p></div>`}
       ${part("Change these yourself", "", mine.join("") + this._handFoot(c) + users.join(""))}</div></div>
       ${this._foot(done ? "" : sum, actions)}`;
   }
 
   _lampDone(c) {
     const [old, now] = c.ids.map((x) => c.names?.[x] || this._lampName(x));
-    return { "replace-light": `${now} is in the place of ${old}`, "swap-lights": `${old} and ${now} have each other's ID`, "remove-lights": c.ids.length > 1 ? `${c.ids.length} removed` : `${old} removed`, readable: "The places use readable IDs" }[c.kind];
+    return { "replace-light": c.how === "id" ? `${now} now has the ID ${c.ids[0]}` : `${now} is in the place of ${old}`, "swap-lights": `${old} and ${now} have each other's ID`, "remove-lights": c.ids.length > 1 ? `${c.ids.length} removed` : `${old} removed`, readable: "The places use readable IDs" }[c.kind];
   }
 
   _replaceParts(c, off) {
