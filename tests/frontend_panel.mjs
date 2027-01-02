@@ -2789,3 +2789,176 @@ test("repair: a scene that somebody changed in between is not saved", async () =
   assert.equal(saved().name, "new name");
   assert.match(p._pageHtml(), /The scene did not change[\s\S]*It changed a moment ago/);
 });
+
+// ---- lights and switches ----
+
+const lampRow = (entity_id, name, state, x = {}) => ({ entity_id, name, state, since: null, before: false, longer: false, keep: false, setting: false, problem: false, uses: [], area_id: null, device_id: null, device: null, protocol: "zigbee", proposals: [], ...x });
+const agoDays = (n) => new Date(Date.now() - n * 864e5 - 1000).toISOString();
+const LAMP_ROWS = [
+  lampRow("light.gone", "Desk lamp", "gone", { problem: true, protocol: null, uses: [{ kind: "scene", key: "s", name: "Evening", url: "/s" }, { kind: "automation", key: "a", name: "Night", url: "/a" }], proposals: [{ entity_id: "light.a", reason: "name" }] }),
+  lampRow("light.attic", "Attic", "unavailable", { problem: true, longer: true, before: true, since: agoDays(10) }),
+  lampRow("light.xmas", "Christmas", "unavailable", { keep: true, since: agoDays(200) }),
+  lampRow("switch.lock", "Child lock", "unavailable", { setting: true, since: agoDays(1) }),
+  lampRow("light.a", "a", "ok"),
+];
+const lampItem = (key, x = {}) => ({ id: `scene:${key}`, kind: "scene", key, name: key, url: "/s", manual: false, change: true, notes: [], before: { entities: { "light.gone": "on" } }, after: { entities: { "light.a": "on" } }, ...x });
+const aboutLamp = (entity_id, name) => ({ entity_id, name, area_id: null, device: null, only: true });
+
+// answers: by kind or step of lights/change
+function lampPage(answers = {}, now = null) {
+  const p = moving(panel(undefined, { "light.a": ["on"], "light.b": ["on"], "switch.p1": ["on"] }));
+  const sent = [];
+  const toasts = [];
+  const saved = [];
+  p._toast = (...args) => toasts.push(args);
+  p._hass.connection = {
+    sendMessagePromise: async (m) => {
+      sent.push(m);
+      if (m.type === "group_manager/lights") return { lights: structuredClone(LAMP_ROWS), undo: [{ record: "r1", kind: "swap", title: "x, y" }], internal: 2 };
+      if (m.type === "group_manager/lights/keep") return { lights: [], undo: [], internal: 0 };
+      const answer = answers[m.step] ?? answers[m.kind];
+      return structuredClone(typeof answer === "function" ? answer(m) : answer);
+    },
+  };
+  p._hass.callApi = async (method, path, body) => {
+    if (method === "POST") return saved.push([path, body]);
+    return structuredClone(now || { entities: { "light.gone": "on" } });
+  };
+  return { p, sent, toasts, saved };
+}
+const calm = () => new Promise((r) => setTimeout(r, 5));
+const tap = (p, action, more = {}) => p._onClick({ target: { closest: () => ({ dataset: { action, ...more.data }, checked: more.checked }) } });
+
+test("lights and switches: the dead ones first, with their uses and what is probably in their place", async () => {
+  const { p } = lampPage();
+  p._visit("lights", "");
+  await calm();
+  const html = p._pageHtml();
+  assert.match(html, /Needs attention \(2\)[\s\S]*Unavailable \(3\)[\s\S]*All \(4\)/);
+  assert.match(html, /Gone, but still used \(1\)[\s\S]*Desk lamp[\s\S]*Probably now: <strong>a<\/strong>[\s\S]*Same name[\s\S]*light\.gone\|light\.a[\s\S]*Used in 1 scene and 1 automation/);
+  assert.match(html, /Unavailable for more than 10 days[\s\S]*Still here[\s\S]*Is it still here\?/);
+  assert.match(html, /2 places use internal IDs/);
+  assert.match(html, /x, y: IDs swapped/);
+  assert.doesNotMatch(html, /Christmas|Child lock/);
+  await tap(p, "lamp-view", { data: { value: "all" } });
+  await tap(p, "lamp-settings", { checked: true });
+  assert.match(p._pageHtml(), /Child lock[\s\S]*Christmas[\s\S]*Ask again[\s\S]*Available \(1\)/);
+  p._lamps.search = "nothing";
+  assert.match(p._pageHtml(), /No results found/);
+});
+
+test("lights and switches: still here, for one or for the selected ones", async () => {
+  const { p, sent, toasts } = lampPage();
+  p._visit("lights", "");
+  await calm();
+  for (const id of ["light.attic", "light.gone"]) await tap(p, "lamp-pick", { data: { id }, checked: true });
+  assert.match(p._pageHtml(), /2 selected[\s\S]*data-id="light\.attic,light\.gone"/);
+  await tap(p, "lamp-keep", { data: { id: "", keep: "yes" } });
+  assert.deepEqual(sent.at(-1), { type: "group_manager/lights/keep", entities: ["light.attic", "light.gone"], keep: true });
+  assert.match(p._pageHtml(), /No problems found/);
+  toasts.at(-1)[1](); // Undo
+  assert.equal(sent.at(-1).keep, false);
+});
+
+const REPLACING = {
+  old: aboutLamp("light.gone", "Desk lamp"), new: aboutLamp("light.a", "a"), same: null, how: "places", no_id: null, old_moves: null,
+  takes: [{ what: "name", from: "a", to: "Desk lamp" }], take: ["name"], native: [{ id: "deconz:Counter", name: "Counter", source: "deconz" }],
+  groups: [{ id: "own:x", name: "House", before: ["light.gone", "light.b"], after: ["light.a", "light.b"] }],
+  items: [lampItem("Evening"), lampItem("Night", { change: false, notes: ["blueprint"], before: null, after: null })], names: {},
+};
+
+test("replace: select, preview, leave a place, save, and undo", async () => {
+  const answers = { preview: (m) => ({ ...REPLACING, how: m.how || "places" }), start: { record: "r2", items: REPLACING.items }, revert: { items: [{ ...lampItem("Evening"), before: { entities: { "light.gone": "on" } } }] }, forget: null };
+  const { p, sent, toasts, saved } = lampPage(answers);
+  p._visit("lights", "");
+  await calm();
+  p._visit("replace-light", "light.gone|");
+  await calm();
+  assert.match(p._pageHtml(), /Replace Desk lamp[\s\S]*Possible matches[\s\S]*light\.a[\s\S]*Same name[\s\S]*Others/);
+  await tap(p, "lamp-other", { data: { id: "light.a" } });
+  assert.equal(p._page.id, "light.gone|light.a");
+  p._pageHtml();
+  await calm();
+  const html = p._pageHtml();
+  assert.match(html, /cannot find out if this is the same device/);
+  assert.match(html, /Without Desk lamp, with a/);
+  assert.match(html, /Change these yourself[\s\S]*Counter[\s\S]*Change its members in deCONZ[\s\S]*Night[\s\S]*blueprint/);
+  assert.match(html, /2 places will change/);
+  await tap(p, "lamp-skip", { data: { id: "own:x" }, checked: false });
+  assert.match(p._pageHtml(), /1 place will change/);
+  await tap(p, "lamp-take", { data: { id: "name" }, checked: false });
+  await tap(p, "run-lamp");
+  const start = sent.find((m) => m.step === "start");
+  assert.deepEqual([start.how, start.take, start.skip], ["places", [], ["own:x"]]);
+  assert.deepEqual(saved, [["config/scene/config/Evening", { entities: { "light.a": "on" } }]]);
+  assert.match(p._pageHtml(), /a is in the place of Desk lamp[\s\S]*Changed/);
+  await toasts.at(-1)[1]();
+  assert.deepEqual(sent.filter((m) => m.record).map((m) => m.step), ["revert", "forget"]);
+  assert.equal(toasts.at(-1)[0], "Change undone");
+});
+
+test("replace: a place that changed in between stays, and can be tried again", async () => {
+  const { p, saved } = lampPage({ preview: REPLACING, start: { record: "r", items: REPLACING.items } }, { other: true });
+  p._visit("replace-light", "light.gone|light.a");
+  p._pageHtml();
+  await calm();
+  await tap(p, "run-lamp");
+  assert.match(p._pageHtml(), /1 place did not change[\s\S]*It changed a moment ago[\s\S]*lamp-retry/);
+  p._hass.callApi = async (method, path, body) => (method === "POST" ? saved.push([path, body]) : { entities: { "light.gone": "on" } });
+  await tap(p, "lamp-retry");
+  assert.equal(saved.length, 1);
+  assert.match(p._pageHtml(), /in the place of/);
+});
+
+test("replace: a switch in the place of a light becomes a light first", async () => {
+  const { p } = lampPage({ preview: () => { throw new Error("no"); } });
+  p._visit("replace-light", "light.gone|switch.p1");
+  p._pageHtml();
+  await calm();
+  assert.match(p._pageHtml(), /p1 is a switch[\s\S]*data-kind="as-light" data-id="switch\.p1"/);
+});
+
+test("swap: the two with a toggle, and their other entities", async () => {
+  const review = { old: aboutLamp("light.a", "a"), new: aboutLamp("light.b", "b"), pairs: [[1, 2], [aboutLamp("sensor.a", "A"), aboutLamp("sensor.b", "B")]].map(([one, two]) => ({ one, two })), alone: [], native: [], groups: [], items: [], names: {} };
+  const { p, sent, toasts } = lampPage({ preview: review, start: { record: "r", items: [] } });
+  p._visit("swap-lights", "light.a|");
+  await calm();
+  assert.doesNotMatch(p._pageHtml(), /switch\.p1/); // only lights
+  p._visit("swap-lights", "light.a|light.b");
+  p._pageHtml();
+  await calm();
+  const html = p._pageHtml();
+  assert.equal(html.match(/role="switch"/g).length, 2);
+  assert.match(html, /Also swapped \(1\)[\s\S]*sensor\.a and sensor\.b[\s\S]*continue to work with the same IDs/);
+  await tap(p, "run-lamp");
+  assert.equal(sent.find((m) => m.step === "start").kind, "swap");
+  assert.match(toasts.at(-1)[0], /a and b have each other's ID/);
+});
+
+test("remove: a deletion asks first, and the page says what stays", async () => {
+  const entities = [{ ...aboutLamp("light.gone", "Desk lamp"), state: "gone", deletes: false }, { ...aboutLamp("light.old", "Old strip"), state: "orphan", deletes: true }];
+  const review = { entities, groups: [], items: [], left: [{ kind: "automation", key: "a", name: "Night", url: "/a" }], names: {} };
+  const { p, sent } = lampPage({ preview: review, start: { record: "r", items: [] } });
+  let asked;
+  p._ask = (what, act) => (asked = { ...what, act });
+  p._visit("remove-lights", "light.gone,light.old");
+  p._pageHtml();
+  await calm();
+  assert.match(p._pageHtml(), /Remove 2 items[\s\S]*Home Assistant deletes it[\s\S]*Night[\s\S]*You cannot undo a deletion/);
+  await tap(p, "run-lamp");
+  assert.equal(asked.title, "Delete this entity?");
+  assert.ok(!sent.some((m) => m.step === "start"));
+  await asked.act();
+  assert.ok(sent.some((m) => m.step === "start" && m.kind === "remove"));
+});
+
+test("readable IDs: each place can stay", async () => {
+  const { p, sent } = lampPage({ preview: { groups: [], items: [lampItem("One"), lampItem("Two")], names: {} }, start: { record: "r", items: [] } });
+  p._visit("readable", "");
+  p._pageHtml();
+  await calm();
+  await tap(p, "lamp-skip", { data: { id: "scene:One" }, checked: false });
+  assert.match(p._pageHtml(), /1 place will change/);
+  await tap(p, "run-lamp");
+  assert.deepEqual(sent.find((m) => m.step === "start").skip, ["scene:One"]);
+});

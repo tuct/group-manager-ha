@@ -241,6 +241,7 @@ async def test_deconz_not_loaded(hass: HomeAssistant) -> None:
         "links": {},
         "show_as": {"switches": [], "lights": []},
         "integrations": INTEGRATIONS_JSON,
+        "problems": None,
         "errors": [],
     }
 
@@ -272,6 +273,7 @@ async def test_zha_component_without_setup(hass: HomeAssistant) -> None:
         "links": {},
         "show_as": {"switches": [], "lights": []},
         "integrations": INTEGRATIONS_JSON,
+        "problems": None,
         "errors": [],
     }
 

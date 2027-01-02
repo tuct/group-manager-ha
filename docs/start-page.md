@@ -19,7 +19,9 @@ The cards of remotes, automations, lights and switches show only the name, the i
 
 Groups that no remote, automation or script controls are at the end of their area, with the mark **No remote or automation**. A crossed-out icon shows a remote, light or switch that is not available. Items that are not available are at the end of their list.
 
-The mark **1 member not found** shows a group with a light or switch that Home Assistant does not have any more. Open the group, select **Edit group**, and select **Save**. This removes the member. If you added the device again, it has a new entity ID. Then select its new light or switch before you save.
+The mark **1 member not found** shows a group with a light or switch that Home Assistant does not have any more. Open the group, select **Edit group**, and select **Save**. This removes the member. If you added the device again, it has a new entity ID. Then replace the old one in all places. Refer to [Replace a light or switch](lights-and-switches.md#replace-a-light-or-switch).
+
+The button **Lights and switches** opens the page with all lights and switches. The number shows how many of them need attention. Refer to [Lights and switches](lights-and-switches.md).
 
 The mark **Direct** with a remote icon shows a light or switch that a remote controls directly, or through an automation. We recommend a group between a remote and its lights. To replace, add or remove a light later, you change only the group. The remote and the automations stay the same. Group Manager suggests a group for each of these lights and switches. Refer to [Create a group from a suggestion](suggestions.md#create-a-group-from-a-suggestion).
 

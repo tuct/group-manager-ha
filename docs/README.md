@@ -9,6 +9,7 @@ To install Group Manager, refer to the [README](../README.md#installation).
 | [Groups](groups.md) | Create, change and delete groups, and make them faster |
 | [Hybrid groups](hybrid-groups.md) | Add lights to a Zigbee group, and keep the lights together |
 | [Suggested groups](suggestions.md) | Create a group from a suggestion, and select where it is used |
+| [Lights and switches](lights-and-switches.md) | How to find lights that are gone, and how to replace, swap or remove them |
 | [Scenes](scenes.md) | The difference between a group and a scene, what to do when they overlap, and how to repair a scene |
 | [Set areas](areas.md) | Set the area of one item or of many items |
 | [Show a switch as a light](show-as-light.md) | Use a smart plug with a lamp as a light |

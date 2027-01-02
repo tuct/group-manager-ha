@@ -1,0 +1,83 @@
+# Lights and switches: replace, swap and remove
+
+[All documentation](README.md)
+
+A new lamp or plug has a new entity ID. Groups, automations, scenes and dashboards continue to use the old ID, and then they have no effect. This page finds these lights and switches, and puts the new ones in their place.
+
+Select **Lights and switches** on the start page. The number on the button shows how many need attention.
+
+![The page Lights and switches with lamps that are gone, with a proposal for a replacement](../images/lights-and-switches.png)
+
+## What the page shows
+
+- **Gone, but still used**: Home Assistant does not have this entity any more, but something uses it.
+- **Not provided any more**: Home Assistant still has the entity, but its integration does not.
+- **Disabled, but still used**: the entity is disabled in Home Assistant, but something uses it.
+- **Unavailable for a longer time**: the device is out of reach for 7 days or more.
+- **Unavailable**: the device is out of reach now.
+- **Available**: all other lights and switches. Select **All** to see them.
+
+Select **Used in …** to see each place that uses the light or switch.
+
+Settings of a device, for example its child lock, show only if something uses them. To see all, select **Also show settings of devices**.
+
+Select **Ignore** to hide a light or switch from **Needs attention**. It stays in the list **All**.
+
+### Is it still here?
+
+Group Manager asks this question after 7 days. Some devices are only unplugged, for example the lights of a Christmas tree. Select **Still here** for these devices. Group Manager then does not ask again until the device was available in between.
+
+## Replace a light or switch
+
+1. Select **Replace**. If the page shows **Probably now** with the correct one, select **Use this** and go to step 3.
+2. Select the light or switch that is in its place now. Possible matches are first, with the reason.
+3. Select how to replace it. Refer to the table below.
+4. Select what the new one takes over from the old one: the area, the name, and the labels, icon and aliases.
+5. Read the list **What changes**. Select **Show changes** to see the lines before and after the change.
+6. Optional: with **Change each place**, clear the check box of each place that must stay as it is.
+7. Select **Replace**.
+8. Do the steps in the list **Change these yourself**. For example, only deCONZ can change the members of a deCONZ group.
+
+| How | What happens | When to use it |
+|---|---|---|
+| **Change each place** | Groups, automations, scripts, scenes, dashboards, remotes and Tessera screens get the new ID. | You have a new device. |
+| **Give it the old ID** | The new one gets the entity ID of the old one. Everything that uses this ID works again, also YAML files. | You connected the same device again. |
+
+Group Manager compares the hardware addresses of the two devices. If they are the same, it selects **Give it the old ID**. The devices of some integrations have no address, for example some Matter devices. The page then tells you that it does not know.
+
+You can give the old ID only if the old light or switch is gone or not available. A light and a switch cannot have the same ID.
+
+If the old one is a light and the new one is a switch, show the switch as a light first. The page has a button for this. Refer to [Show a switch as a light](show-as-light.md).
+
+## Swap two lights or switches
+
+Two identical plugs can have the ID of each other, for example after you connected them again.
+
+1. Open the page of one of the two.
+2. Select **Swap IDs**.
+3. Select the other one.
+4. Use the toggles to find out which one is which.
+5. Select **Swap**.
+
+The two get the entity ID, name, area, labels and icon of each other. Group Manager also swaps their other entities, for example the power sensors. If Home Assistant shows the plugs as lights, Group Manager also swaps the lights. Groups, automations and dashboards stay the same.
+
+## Remove what is gone
+
+1. Select **Remove**. To remove more than one, select their check boxes first.
+2. Read the list **What changes**. Group Manager removes the light or switch from groups and scenes.
+3. Select **Remove**.
+4. Open the places in the list **Change these yourself**. Group Manager does not remove steps from automations, scripts and dashboards.
+
+If the integration does not provide the entity any more, Group Manager also deletes it from Home Assistant. You cannot undo a deletion. If the integration still provides the entity, delete the device in Home Assistant.
+
+## Readable IDs
+
+The automation editor of Home Assistant can write internal IDs, for example `84323453af23c1d2e3f4a5b6c7d8e9f0`. An internal ID belongs to one device. When you replace the device, the automation stops working.
+
+If Group Manager finds internal IDs of entities, the page shows a message. Select **Show changes** to see the places, and then **Use readable IDs**. The automations work as before, but they contain entity IDs, for example `light.shelf`.
+
+Each time Group Manager replaces something, it writes the entity ID.
+
+## Undo
+
+Select **Undo** in the message, or later in the list **Last changes**. Group Manager shows what happens before it changes something. It does not change an automation, script, scene or dashboard that you edited in between.

@@ -158,6 +158,11 @@ const PLACES = {
   integration: "Integration",
 };
 const PLACE_ICONS = { automation: "robot", script: "script", scene: "scene", dashboard: "dashboard", bilresa: "remote", group: "group", tessera: "tessera" };
+// the page Lights and switches: what it shows, and the pages that change something (replacement.py)
+const LAMP_VIEWS = { problem: "Needs attention", unavailable: "Unavailable", all: "All" };
+const LAMP_PAGES = ["replace-light", "swap-lights", "remove-lights", "readable"];
+// why one is probably in the place of another (health.py)
+const MATCHES = { device: "Same device", name: "Same name", id: "Almost the same ID", model: "Same model and area, and newer" };
 // why a use stays as it is (replace.py), and what to do
 const LEFT = {
   blueprint: "It uses a blueprint. Select the other entity in its settings, if the blueprint accepts it.",
@@ -304,7 +309,7 @@ export const groupId = (domain, name) => {
   const slug = name.normalize("NFD").replace(/[\u0300-\u036f']/g, "").replace(/ß/g, "ss").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
   return `${domain}.${slug === "group" || slug.startsWith("group_") ? slug : ["group", slug].filter(Boolean).join("_")}`;
 };
-const plural = (n, word) => `${n} ${n === 1 ? word : word.endsWith("y") ? `${word.slice(0, -1)}ies` : word === "switch" ? "switches" : `${word}s`}`;
+const plural = (n, word) => `${n} ${n === 1 ? word : /[^aeiou]y$/.test(word) ? `${word.slice(0, -1)}ies` : word === "switch" ? "switches" : `${word}s`}`;
 const UNDO = "You can undo this directly after the change.";
 const OWN_WHY = "A Home Assistant light group cannot contain a switch. The entity ID, the name, the area, and everything that uses the group stay the same.";
 const goneText = (ids) => `${listed(ids)} ${ids.length === 1 ? "does" : "do"} not exist any more. The change removes ${ids.length === 1 ? "it" : "them"} from the group.`;
@@ -434,6 +439,7 @@ class GroupManagerPanel extends HTMLElement {
     this._created = null; // the id of the last group that was created here
     this._pending = null; // the id of a group just created, until it is in the data
     this._busy = false; // a swap is on its way
+    this._lamps = null; // the page Lights and switches (refer to _newLamps)
     this._areas = null; // what is selected on the page that sets many areas (refer to _newAreas)
     this._draft = null; // the open form: {mode, entryId, ownEntity, domain, name, entities, hide_members, all, search, order, saved, errName, errMembers, error, saving}
     this._beforeUnload = (e) => {
@@ -489,6 +495,7 @@ class GroupManagerPanel extends HTMLElement {
           this._busy = false;
           if (this._pending && data.groups.some((g) => g.id === this._pending)) this._pending = null;
           this._render();
+          if (this._page?.kind === "lights") this._loadLamps();
           if (this._startTop !== null) window.scrollTo(0, this._startTop);
           this._startTop = null;
         },
@@ -1397,6 +1404,8 @@ class GroupManagerPanel extends HTMLElement {
       return node ? [node.what, node.name] : ["Remote"];
     }
     if (kind === "areas") return ["Set areas"];
+    if (kind === "lights") return ["Lights and switches"];
+    if (LAMP_PAGES.includes(kind)) return this._lampTitle(kind, id);
     if (kind === "scene") return ["Scene", this._sceneOf(id)?.name].filter(Boolean);
     if (kind === "repair-scene") return ["Scene", this._sceneOf(id.split("|")[0])?.name, this._repairTitle(id)].filter(Boolean);
     if (kind === "as-light" || kind === "as-switch") return [kind === "as-light" ? "Show as light" : "Show as switch", this._changeName()].filter(Boolean);
@@ -1850,6 +1859,8 @@ class GroupManagerPanel extends HTMLElement {
     if (kind === "own-group") return this._ownHtml(id);
     if (kind === "add-to") return this._addHtml(id);
     if (kind === "areas") return this._areasHtml();
+    if (kind === "lights") return this._lampsHtml();
+    if (LAMP_PAGES.includes(kind)) return this._lampHtml(kind, id);
     if (kind === "scene") return this._sceneHtml(id);
     if (kind === "repair-scene") return this._repairHtml(id);
     const node = this._controlNodes().find((n) => n.key === id);
@@ -2274,7 +2285,7 @@ class GroupManagerPanel extends HTMLElement {
       ${this._areaBox(place, entityId)}${this._asLightHtml(entityId)}${advice}
       <div class="two"><div class="stack">${this._controlsHtml(entityId, one, l.controls)}${this._inScenesHtml(entityId, groups)}${this._alsoOnHtml(entityId, groups)}</div>
       <div class="stack"><div><h3>In ${plural(groups.length, "group")}</h3>${groups.length ? groups.map(row).join("") : `<p class="muted">This ${one} is not in a group.</p>`}<button class="btn plain" ${this._openAdd({ ids: [entityId] })}>Add to group</button></div></div></div>
-      <div class="actions"><button class="btn outlined" data-action="more-info" data-entity="${esc(entityId)}">Open ${one} settings</button></div>`;
+      <div class="actions"><button class="btn outlined" data-action="more-info" data-entity="${esc(entityId)}">Open ${one} settings</button><button class="btn outlined" ${this._open("replace-light", `${entityId}|`)}>Replace</button><button class="btn outlined" ${this._open("swap-lights", `${entityId}|`)}>Swap IDs</button></div>`;
   }
 
   // What controls a light or a group: by itself, then through each group it is in.
@@ -2568,6 +2579,9 @@ class GroupManagerPanel extends HTMLElement {
     const unchanged = (now) => {
       if (!same(now, item.before)) throw new Error("It changed a moment ago. Try again.");
     };
+    const lamp = LAMP_PAGES.includes(c.kind) || c.kind === "undo-lights";
+    if (item.kind === "bilresa" && lamp) return this._lampSend("remote", { record: c.record, subentry_id: item.key, back: !!c.back });
+    if (item.kind === "tessera" && lamp) return this._hass.connection.sendMessagePromise({ type: "group_manager/tiles", change: c.record, screen: item.key, back: !!c.back });
     if (item.kind === "bilresa" && c.kind === "use-group") return this._useSend("remote", { group: c.id, subentry_id: item.key, back: c.undone });
     if (item.kind === "bilresa") return this._send("remote", { record: c.record, subentry_id: item.key, back: c.back });
     if (item.kind === "tessera") {
@@ -2654,6 +2668,391 @@ class GroupManagerPanel extends HTMLElement {
       ${part(`Will also control ${it}`, `An action for ${to === "light" ? "lights" : "switches"} in an area, floor, label, or device includes ${it} after the change.`, having("reached"), (i) => this._itemRow(i, []))}
       </div></div>
       ${this._foot(c.phase === "done" ? "" : this._changeSum(c), actions)}`;
+  }
+
+  // ---- the page Lights and switches ----
+
+  // shows: a key of LAMP_VIEWS; picked: the dead ones to remove or to keep
+  _newLamps() {
+    return { shows: "problem", search: "", settings: false, picked: new Set(), data: null, error: "", loading: false, again: false };
+  }
+
+  _lampSend(step, message = {}) {
+    return this._hass.connection.sendMessagePromise({ type: "group_manager/lights/change", step, ...message });
+  }
+
+  // Read the list, and once more if something changed in the meantime.
+  async _loadLamps() {
+    const s = (this._lamps ||= this._newLamps());
+    if (s.loading) {
+      s.again = true;
+      return;
+    }
+    s.loading = true;
+    do {
+      s.again = false;
+      try {
+        s.data = await this._hass.connection.sendMessagePromise({ type: "group_manager/lights" });
+        s.error = "";
+      } catch (err) {
+        s.error = reason(err);
+      }
+    } while (s.again);
+    s.loading = false;
+    this._keepPicked(s);
+    if (this._page?.kind === "lights") this._renderLive();
+  }
+
+  _keepPicked(s) {
+    const dead = new Set((s.data?.lights || []).filter((x) => x.state !== "ok").map((x) => x.entity_id));
+    s.picked = new Set([...s.picked].filter((id) => dead.has(id)));
+  }
+
+  // "for 12 days", "since today"
+  _sinceText(x) {
+    if (!x.since) return "";
+    const days = Math.floor((Date.now() - new Date(x.since)) / 864e5);
+    if (days < 1) return "since today";
+    return `for ${x.before ? "more than " : ""}${plural(days, "day")}`;
+  }
+
+  _usedText(uses) {
+    const count = new Map();
+    for (const u of uses) count.set(u.kind === "bilresa" ? "remote" : u.kind, (count.get(u.kind === "bilresa" ? "remote" : u.kind) || 0) + 1);
+    return count.size ? `Used in ${listed([...count].map(([kind, n]) => plural(n, kind === "tessera" ? "Tessera screen" : kind)))}` : "No use found";
+  }
+
+  _lampRow(x) {
+    const s = this._lamps;
+    const dead = x.state !== "ok";
+    const state = { gone: "", orphan: "Its integration does not provide it any more", disabled: "Disabled in Home Assistant", unavailable: `Unavailable ${this._sinceText(x)}`, ok: "" }[x.state];
+    const facts = [x.protocol && this._protocolLabel(x.protocol), this._areaName(x.area_id), state].filter(Boolean).join(" · ");
+    const best = x.proposals[0];
+    const button = (action, text, more = "", label = "") => `<button class="btn plain" data-action="${action}" data-id="${esc(x.entity_id)}" ${more} aria-label="${esc(`${label || text}: ${x.name}`)}">${text}</button>`;
+    const open = (kind, id, text, label) => `<button class="btn plain" ${this._open(kind, id)} aria-label="${esc(`${label || text}: ${x.name}`)}">${text}</button>`;
+    const uses = x.uses.length && s.open?.has(x.entity_id) ? `<div class="lamp-uses">${x.uses.map((u) => this._itemRow(u, [])).join("")}</div>` : "";
+    const keep = x.state === "disabled" ? "" : x.keep ? button("lamp-keep", "Ask again", 'data-keep="no"') : dead && x.problem ? button("lamp-keep", x.state === "unavailable" ? "Still here" : "Ignore", 'data-keep="yes"') : "";
+    const body = `<span class="m-name"><span class="name">${esc(x.name)}</span>${x.name === x.entity_id ? "" : `<span class="line sub">${esc(x.entity_id)}</span>`}<span class="line sub">${esc(facts)}</span></span>`;
+    return `<div class="lamp${dead && x.state !== "disabled" ? " boxed" : ""}"><div class="area-row">${
+      dead && x.state !== "disabled"
+        ? `<label class="check"><input type="checkbox" data-action="lamp-pick" data-id="${esc(x.entity_id)}" aria-label="${esc(x.name)}" ${s.picked.has(x.entity_id) ? "checked" : ""}>${body}</label>`
+        : `<button class="member" ${this._open("light", x.entity_id)}>${body}</button>`
+    }<div class="lamp-buttons">${keep}${open("replace-light", `${x.entity_id}|`, "Replace")}${dead && x.state !== "disabled" ? open("remove-lights", x.entity_id, "Remove") : ""}</div></div>
+      ${x.longer && x.problem && x.state === "unavailable" ? '<p class="lamp-ask">Is it still here?</p>' : ""}
+      ${dead && best ? `<div class="lamp-best"><span>Probably now: <strong>${esc(this._name(best.entity_id))}</strong> <span class="sub">${esc(`${best.entity_id} · ${MATCHES[best.reason]}`)}</span></span>${open("replace-light", `${x.entity_id}|${best.entity_id}`, "Use this", "Replace with this")}</div>` : ""}
+      ${x.uses.length ? `<button class="btn plain lamp-used" data-action="lamp-uses" data-id="${esc(x.entity_id)}" aria-expanded="${!!uses}">${esc(this._usedText(x.uses))}</button>` : `<p class="sub lamp-used">${dead || x.state === "ok" ? "No use found" : ""}</p>`}${uses}</div>`;
+  }
+
+  _lampsHtml() {
+    const s = (this._lamps ||= this._newLamps());
+    if (!s.data && !s.loading && !s.error) this._loadLamps();
+    const title = "<h2>Lights and switches</h2>";
+    if (!s.data) return title + (s.error ? alertBox("error", "Could not read the lights and switches", s.error, '<button class="btn plain" data-action="reload-lamps">Try again</button>') : '<p class="muted" role="status">Looking for each use…</p>');
+    const rows = s.data.lights.filter((x) => s.settings || !x.setting || x.uses.length);
+    const views = { problem: (x) => x.problem, unavailable: (x) => x.state !== "ok", all: () => true };
+    const q = s.search.trim().toLowerCase();
+    const shown = rows.filter(views[s.shows]).filter((x) => !q || `${x.name} ${x.entity_id} ${this._areaName(x.area_id)} ${x.device || ""}`.toLowerCase().includes(q));
+    const chips = Object.entries(LAMP_VIEWS).map(([key, text]) => `<button class="chip${s.shows === key ? " on" : ""}" data-action="lamp-view" data-value="${key}" aria-pressed="${s.shows === key}">${s.shows === key ? icon(ICONS.check) : ""}${text} (${rows.filter(views[key]).length})</button>`).join("");
+    const parts = [
+      ["Gone, but still used", "They do not exist any more. What uses them has no effect.", (x) => x.state === "gone" && !x.keep],
+      ["Not provided any more", "Home Assistant still has them, but their integration does not.", (x) => x.state === "orphan" && !x.keep],
+      ["Disabled, but still used", "Enable them in Home Assistant, or replace them.", (x) => x.state === "disabled"],
+      ["Unavailable for a longer time", "Group Manager asks after 7 days.", (x) => x.state === "unavailable" && x.longer],
+      ["Unavailable", "", (x) => x.state === "unavailable" && !x.longer && !x.keep],
+      ["Still here, or ignored", "Group Manager does not ask about these.", (x) => x.keep && x.state !== "ok"],
+      ["Available", "", (x) => x.state === "ok"],
+    ].map(([name, text, test]) => {
+      const list = shown.filter(test);
+      return list.length ? `<section><h3>${name} (${list.length})</h3>${text ? `<p class="muted">${text}</p>` : ""}${list.map((x) => this._lampRow(x)).join("")}</section>` : "";
+    });
+    const empty = q ? "No results found. Try changing the search." : s.shows === "all" ? "No lights or switches yet." : "No problems found. All lights and switches that something uses are there.";
+    const n = s.picked.size;
+    const internal = s.data.internal ? alertBox("info", `${plural(s.data.internal, "place")} ${s.data.internal === 1 ? "uses" : "use"} internal IDs`, "An internal ID belongs to one device. When you replace the device, the place stops working. Group Manager can write the entity ID instead, for example light.shelf.", `<div class="alert-actions"><button class="btn plain" ${this._open("readable", "")}>Show changes</button></div>`) : "";
+    const undo = s.data.undo.slice(0, 5);
+    return `${title}<p class="muted">Find the ones that are gone, and put others in their place.</p>
+      ${s.error ? alertBox("error", "Could not read the lights and switches again", s.error) : ""}${internal}
+      <div class="chips" role="group" aria-label="Show">${chips}</div>
+      <input type="search" data-lamps="search" value="${esc(s.search)}" placeholder="Search by name, ID, or area" aria-label="Search">
+      <label class="check"><input type="checkbox" data-action="lamp-settings" ${s.settings ? "checked" : ""}><span>Also show settings of devices<span class="line sub">For example the display or the child lock of an air purifier.</span></span></label>
+      ${parts.join("") || `<p>${empty}</p>`}
+      ${undo.length ? `<section><h3>Last changes</h3>${undo.map((u) => `<div class="area-row"><span class="m-name">${esc(this._undoName(u))}</span><button class="btn plain" data-action="lamp-undo" data-id="${esc(u.record)}" aria-label="${esc(`Undo: ${this._undoName(u)}`)}">Undo</button></div>`).join("")}</section>` : ""}
+      ${n ? `<div class="bar on area-bar"><div><strong>${n} selected</strong></div><button class="btn plain" data-action="lamp-keep" data-id="" data-keep="yes">Still here</button><button class="btn accent" ${this._open("remove-lights", [...s.picked].join(","))}>Remove</button></div>` : ""}`;
+  }
+
+  _undoName(u) {
+    return { replace: `${u.title} replaced another one`, swap: `${u.title}: IDs swapped`, remove: `${u.title} removed`, readable: "Readable IDs" }[u.kind];
+  }
+
+  async _keepLamps(ids, keep) {
+    try {
+      const data = await this._hass.connection.sendMessagePromise({ type: "group_manager/lights/keep", entities: ids, keep });
+      const s = this._lamps;
+      for (const id of ids) s.picked.delete(id);
+      s.data = data;
+      this._renderLive();
+      if (keep) this._toast(ids.length === 1 ? "Group Manager does not ask about it any more" : `Group Manager does not ask about ${ids.length} any more`, () => this._keepLamps(ids, false));
+    } catch (err) {
+      this._toast(`Could not save this: ${reason(err)}`);
+    }
+  }
+
+  // ---- replace, swap and remove lights and switches, and readable IDs ----
+
+  _lampAsk(c) {
+    const entities = c.ids;
+    if (c.kind === "swap-lights") return { kind: "swap", entities };
+    if (c.kind === "remove-lights") return { kind: "remove", entities };
+    if (c.kind === "readable") return { kind: "readable" };
+    return { kind: "replace", entities, ...(c.how && { how: c.how }), ...(c.take && { take: [...c.take] }) };
+  }
+
+  // id: the entities, "|" between the old one and the new one, or the ones to remove
+  async _loadLampChange(kind, id) {
+    const ids = id.split(kind === "remove-lights" ? "," : "|").filter(Boolean);
+    const c = { kind, id, ids, phase: "loading", review: null, how: null, take: null, skip: new Set(), open: new Set(), progress: {}, error: "", notice: "", search: "" };
+    this._change = c;
+    if (kind !== "remove-lights" && kind !== "readable" && ids.length < 2) {
+      c.phase = "pick";
+      // the reasons for the best ones are in the list
+      if (!this._lamps?.data) this._loadLamps().then(() => this._change === c && this._renderLive());
+      return;
+    }
+    await this._askLamp(c);
+  }
+
+  async _askLamp(c) {
+    c.phase = "loading";
+    try {
+      c.review = await this._lampSend("preview", this._lampAsk(c));
+      c.how = c.review.how || null;
+      c.take ||= c.review.take ? new Set(c.review.take) : null;
+      c.error = "";
+    } catch (err) {
+      c.error = reason(err);
+    }
+    c.phase = "review";
+    if (this._change === c) this._renderLive();
+  }
+
+  _lampTitle(kind, id) {
+    const first = id && this._lampName(id.split(/[|,]/)[0]);
+    const more = id.split(",").length - 1;
+    return { "replace-light": ["Replace", first], "swap-lights": ["Swap", first], "remove-lights": ["Remove", more ? `${more + 1} lights and switches` : first], readable: ["Readable IDs"] }[kind];
+  }
+
+  _lampName(id) {
+    const row = this._lamps?.data?.lights.find((x) => x.entity_id === id);
+    const shown = [this._change?.review?.old, ...(this._change?.review?.entities || [])].find((x) => x?.entity_id === id);
+    return this._state(id) ? this._name(id) : shown?.name || row?.name || id;
+  }
+
+  // Which light takes the place, or which two change places.
+  _lampPickHtml(c) {
+    const [old] = c.ids;
+    const swap = c.kind === "swap-lights";
+    const name = this._lampName(old);
+    const row = this._lamps?.data?.lights.find((x) => x.entity_id === old);
+    const why = new Map(swap ? [] : (row?.proposals || []).map((p) => [p.entity_id, MATCHES[p.reason]]));
+    const domain = old.split(".")[0];
+    const area = row?.area_id || this._areaOf(old);
+    const q = c.search.trim().toLowerCase();
+    const groups = swap ? [] : (this._data?.groups || []).filter((g) => g.entity_id && g.entity_id !== old).map((g) => ({ entity_id: g.entity_id, name: g.name, group: true }));
+    const order = [...why.keys()];
+    const list = [...this._lights().filter((l) => !l.extra && l.entity_id !== old), ...groups]
+      .map((l) => ({ ...l, area: this._areaOf(l.entity_id), first: why.has(l.entity_id) ? order.indexOf(l.entity_id) : 99 }))
+      .filter((l) => (swap ? l.entity_id.startsWith(`${domain}.`) : (this._state(l.entity_id)?.state || "unavailable") !== "unavailable") && (!q || `${l.name} ${l.entity_id} ${this._areaName(l.area)}`.toLowerCase().includes(q)))
+      .sort((a, b) => a.first - b.first || b.entity_id.startsWith(domain) - a.entity_id.startsWith(domain) || (b.area === area) - (a.area === area) || a.name.localeCompare(b.name));
+    const item = (l) => `<button class="member" data-action="lamp-other" data-id="${esc(l.entity_id)}"><span class="m-name"><span class="name">${esc(l.name)}</span><span class="line sub">${esc([this._areaName(l.area), l.entity_id].filter(Boolean).join(" · "))}</span></span><span class="m-state sub">${esc(why.get(l.entity_id) || (l.group ? "Group" : this._connectionOf(this._connection(l.entity_id)).label))}</span>${icon(ICONS.next)}</button>`;
+    const best = list.filter((l) => l.first < 99);
+    const rest = list.filter((l) => l.first === 99);
+    return `<div class="d-head"><div class="d-title"><h2>${swap ? "Swap" : "Replace"} ${esc(name)}</h2><p class="muted">${esc(old)}</p></div></div>
+      <p>${swap ? "Select the other one. You see a preview first." : "Select the light or switch that is in its place now. You see a preview first."}</p>
+      <input type="search" data-add="search" value="${esc(c.search)}" placeholder="Search by name, ID, or area" aria-label="Search">
+      ${best.length ? `<div><h3>Possible matches</h3>${best.map(item).join("")}</div>` : ""}
+      <div>${best.length && rest.length ? "<h3>Others</h3>" : ""}${rest.map(item).join("") || (best.length ? "" : '<p class="muted">No results found. Try changing the search.</p>')}</div>
+      <div class="actions"><button class="btn plain" data-action="back">Cancel</button>${!swap && this._hass.entities?.[old] ? `<button class="btn outlined" ${this._open("swap-lights", `${old}|`)}>Swap the IDs of two</button>` : ""}</div>`;
+  }
+
+  _lampHtml(kind, id) {
+    if (this._change?.kind !== kind || this._change.id !== id) this._loadLampChange(kind, id);
+    const c = this._change;
+    if (c.phase === "pick") return this._lampPickHtml(c);
+    const [old, now] = c.ids.map((x) => this._lampName(x));
+    const many = c.ids.length > 1;
+    const head = { "replace-light": `Replace ${old}`, "swap-lights": `Swap ${old} and ${now}`, "remove-lights": `Remove ${many ? plural(c.ids.length, "item") : old}`, readable: "Use readable IDs" }[kind];
+    const title = `<div class="d-head"><div class="d-title"><h2>${esc(head)}</h2></div></div>`;
+    if (!c.review) {
+      if (!c.error) return `${title}<p class="muted" role="status">Looking for each use…</p>`;
+      const plug = kind === "replace-light" && c.ids[0].startsWith("light.") && c.ids[1].startsWith("switch.");
+      return title + (plug ? alertBox("info", `${now} is a switch`, `${old} is a light. Show the switch as a light first. Then replace ${old} with this light.`, `<div class="alert-actions"><button class="btn plain" ${this._open("as-light", c.ids[1])}>Show as light</button></div>`) : alertBox("error", "This is not possible", c.error)) + '<div class="actions"><button class="btn plain" data-action="back">Back</button></div>';
+    }
+    const r = c.review;
+    const busy = c.phase !== "review";
+    const done = c.phase === "done";
+    const items = c.items || r.items;
+    const change = items.filter((i) => i.change);
+    const left = items.filter((i) => i.manual || i.notes.some((n) => LEFT[n]));
+    const failed = this._failed(c);
+    const choose = !done && (kind === "readable" || (kind === "replace-light" && c.how === "places"));
+    const states = { saving: "Saving…", saved: "Changed", failed: "Not changed" };
+    const withBox = (key, name, html) => (choose ? `<div class="use-row"><input type="checkbox" data-action="lamp-skip" data-id="${esc(key)}" aria-label="${esc(`Change ${name}`)}" ${c.skip.has(key) ? "" : "checked"} ${busy ? "disabled" : ""}><div>${html}</div></div>` : html);
+    const place = (i) => {
+      const key = `${i.kind}:${i.key}`;
+      const p = c.progress[key];
+      const lines = [i.notes.includes("template") && "Check this: it has a template.", p?.text].filter(Boolean);
+      return withBox(key, i.name, `<div class="place">${this._itemRow(i, lines, p ? `<span class="m-state${p.state === "failed" ? " bad" : ""}">${states[p.state]}</span>` : "")}${this._diffHtml(i, r.names)}</div>`);
+    };
+    const group = (g) => {
+      // with equal names, or with an id that changes, only the id says which one
+      const plain = c.how === "id" || (many && old === now);
+      const gone = g.before.filter((m) => !g.after.includes(m)).map((m) => (plain ? m : this._lampName(m)));
+      const added = g.after.filter((m) => !g.before.includes(m)).map((m) => (plain ? m : this._lampName(m)));
+      const text = same(g.before, g.after) ? "The members stay the same." : [gone.length && `Without ${listed(gone)}`, added.length && `with ${listed(added)}`].filter(Boolean).join(", ");
+      return withBox(g.id, g.name, this._itemRow({ kind: "group", name: g.name }, [capital(text)]));
+    };
+    const part = (name, text, html) => (html ? `<div><h3>${name}</h3>${text ? `<p class="muted">${text}</p>` : ""}${html}</div>` : "");
+    const message =
+      (c.notice ? alertBox("warning", "", c.notice) : "") +
+      (c.error ? alertBox("error", done ? "The change stopped" : "", c.error) : "") +
+      (done && failed.length ? alertBox("warning", `${plural(failed.length, "place")} did not change`, "Try again, or change the place yourself.") : "") +
+      (done && !failed.length && !c.error ? alertBox("info", this._lampDone(c), left.length ? "Some places remain for you. Refer to the list below." : "") : "");
+    const mine = [...(r.native || []).map((g) => this._itemRow({ kind: "group", name: g.name }, [`Change its members in ${SOURCES[g.source]?.label || g.source}.`])), ...left.map((i) => this._itemRow(i, this._whyLeft({ ...i, notes: i.notes || [] }, true).map((x) => (i.kind === "group" ? "Change its members there." : x))))];
+    const extra = { "replace-light": () => this._replaceParts(c, busy || done), "swap-lights": () => this._swapParts(c, done), "remove-lights": () => this._removeParts(c), readable: () => "<div><p>An internal ID belongs to one device. When you replace the device, a place with this ID stops working. With entity IDs, everything works as now, and you can read it.</p></div>" }[kind]();
+    const users = (r.left || []).map((u) => this._itemRow(u, [u.kind === "group" ? "It has no other member. Delete the group, or add other lights." : u.kind === "scene" ? "It has no other entity. Delete the scene, or add other lights." : "Remove it there, if you do not need it any more."]));
+    const n = change.filter((i) => !c.skip.has(`${i.kind}:${i.key}`)).length + r.groups.filter((g) => !c.skip.has(g.id) && !same(g.before, g.after)).length;
+    const label = { "replace-light": "Replace", "swap-lights": "Swap", "remove-lights": "Remove", readable: "Use readable IDs" }[kind];
+    const nothing = (kind === "readable" && !n) || (kind === "remove-lights" && !n && !r.entities.some((e) => e.deletes)) || (kind === "replace-light" && c.how === "places" && !n && !c.take?.size);
+    const sum = `${n ? `${plural(n, "place")} will change.` : "No place will change."} ${kind === "remove-lights" && r.entities.some((e) => e.deletes) ? "You cannot undo a deletion." : n || kind !== "readable" ? "You can undo this later." : ""}`;
+    const actions = done
+      ? `<button class="btn plain" data-action="back">Close</button>${failed.length ? '<button class="btn accent" data-action="lamp-retry">Try again</button>' : ""}`
+      : `<button class="btn plain" data-action="back">Cancel</button><button class="btn ${kind === "remove-lights" ? "danger" : "accent"}" data-action="run-lamp" ${busy || nothing ? "disabled" : ""}>${c.phase === "saving" ? "Changing…" : label}</button>`;
+    return `${title}<div aria-live="polite">${message}</div>
+      <div class="two"><div class="stack">${extra}</div>
+      <div class="stack">${part(done ? "Changes" : "What changes", choose ? "Clear the check box of a place that must stay." : "", r.groups.map(group).join("") + change.map(place).join("")) || `<div><h3>What changes</h3><p class="muted">${kind === "swap-lights" ? "All places continue to work with the same IDs." : "No place needs a change."}</p></div>`}
+      ${part("Change these yourself", "", mine.join("") + users.join(""))}</div></div>
+      ${this._foot(done ? "" : sum, actions)}`;
+  }
+
+  _lampDone(c) {
+    const [old, now] = c.ids.map((x) => c.names?.[x] || this._lampName(x));
+    return { "replace-light": `${now} is in the place of ${old}`, "swap-lights": `${old} and ${now} have each other's ID`, "remove-lights": c.ids.length > 1 ? `${c.ids.length} removed` : `${old} removed`, readable: "The places use readable IDs" }[c.kind];
+  }
+
+  _replaceParts(c, off) {
+    const r = c.review;
+    const both = `<div>${[["Old", r.old], ["New", r.new]].map(([what, x]) => `<div class="member"><span class="m-name">${this._which(what, x.name)}<span class="line sub">${esc([x.entity_id, this._areaName(x.area_id)].filter(Boolean).join(" · "))}</span></span>${what === "New" ? this._toggle(x) : ""}</div>`).join("")}</div>`;
+    const hardware = { true: "Both have the same hardware address, so this is the same device.", false: "They have different hardware addresses, so this is a new device.", null: "Group Manager cannot find out if this is the same device. Did you only connect it again? Then give it the old ID." }[r.same];
+    const way = (how, name, text, no = "") => `<label class="check"><input type="radio" name="how" data-action="lamp-how" data-id="${how}" ${c.how === how ? "checked" : ""} ${off || no ? "disabled" : ""}><span>${name}<span class="line sub">${esc(no || text)}</span></span></label>`;
+    const ways = `<div><h3>How</h3><p class="muted">${hardware}</p>${way("places", "Change each place", `Groups, automations, scenes, and dashboards get ${r.new.entity_id}.`)}${way("id", "Give it the old ID", `${r.new.name} becomes ${r.old.entity_id}. Everything that uses this ID works again, also YAML files.${r.old_moves ? ` The old one becomes ${r.old_moves}.` : ""}`, r.no_id ? `Not possible: ${r.no_id}.` : "")}</div>`;
+    const text = { area: (t) => ["Area", this._areaName(t.to)], name: (t) => ["Name", `${t.to}, in place of ${t.from}`], labels: (t) => ["Labels, icon, and aliases", [t.labels.length && plural(t.labels.length, "label"), t.icon && "the icon", t.aliases.length && plural(t.aliases.length, "alias").replace("aliass", "aliases")].filter(Boolean).join(", ")] };
+    const takes = r.takes.map((t) => {
+      const [name, sub] = text[t.what](t);
+      return `<label class="check"><input type="checkbox" data-action="lamp-take" data-id="${t.what}" ${c.take.has(t.what) ? "checked" : ""} ${off ? "disabled" : ""}><span>${name}<span class="line sub">${esc(sub)}</span></span></label>`;
+    });
+    return `${both}${ways}${takes.length ? `<div><h3>Take over from the old one</h3>${takes.join("")}</div>` : ""}`;
+  }
+
+  _swapParts(c, done) {
+    const r = c.review;
+    const row = (x) => `<div class="member"><span class="m-name"><span class="name">${esc(x.name)}</span><span class="line sub">${esc([x.entity_id, this._areaName(x.area_id)].filter(Boolean).join(" · "))}</span></span>${this._toggle(x)}</div>`;
+    const more = r.pairs.slice(1);
+    return `<div><p>${done ? "Turn them on to check the result." : "Turn them on to find out which one is which. Then swap them."}</p>${row(r.old)}${row(r.new)}</div>
+      <div><p>The two get each other's entity ID, name, area, labels, and icon. Automations, groups, and dashboards then control the correct one.</p></div>
+      ${more.length ? `<div><h3>Also swapped (${more.length})</h3><p class="muted">The other entities of the two devices.</p>${rowsHtml(more.map((p) => `${p.one.entity_id} and ${p.two.entity_id}`))}</div>` : ""}
+      ${r.alone.length ? `<div><h3>Not swapped</h3><p class="muted">The other device has nothing that is equal.</p>${rowsHtml(r.alone.map((x) => x.entity_id))}</div>` : ""}`;
+  }
+
+  _removeParts(c) {
+    const r = c.review;
+    const text = (e) => (e.deletes ? "Home Assistant deletes it." : e.state === "gone" ? "It does not exist any more. Only its uses go." : "Its integration still provides it, so only its uses go. To delete it, delete the device in Home Assistant.");
+    return `<div>${r.entities.map((e) => `<div class="member"><span class="m-name"><span class="name">${esc(e.name)}</span><span class="line sub">${esc(e.entity_id)}</span><span class="line sub">${esc(text(e))}</span></span></div>`).join("")}</div>`;
+  }
+
+  async _runLamp(c, sure = false) {
+    if (this._change !== c || c.phase !== "review") return;
+    if (c.kind === "remove-lights" && !sure) {
+      const deleted = c.review.entities.filter((e) => e.deletes);
+      if (deleted.length) return this._ask({ title: deleted.length === 1 ? "Delete this entity?" : `Delete ${deleted.length} entities?`, text: `${listed(deleted.map((e) => e.name))} ${deleted.length === 1 ? "is" : "are"} deleted from Home Assistant. You cannot undo this.`, label: "Delete" }, () => this._runLamp(c, true));
+    }
+    Object.assign(c, { phase: "saving", error: "", notice: "", progress: {} });
+    c.names = Object.fromEntries(c.ids.map((x) => [x, this._lampName(x)]));
+    this._renderLive();
+    try {
+      const review = await this._lampSend("preview", this._lampAsk(c));
+      if (!same(review, c.review)) {
+        Object.assign(c, { review, phase: "review", notice: "Something changed since you opened this page. Check it again." });
+        this._renderLive();
+        return;
+      }
+      const result = await this._lampSend("start", { ...this._lampAsk(c), ...(c.kind === "replace-light" || c.kind === "readable" ? { skip: [...c.skip] } : {}) });
+      Object.assign(c, { record: result.record, items: result.items });
+      await this._saveLamp(c, result.items);
+    } catch (err) {
+      c.error = reason(err);
+    }
+    this._endLamp(c);
+  }
+
+  // Save each place; the ones that did not work can be tried again.
+  async _saveLamp(c, items) {
+    for (const item of items.filter((i) => i.change)) {
+      const key = `${item.kind}:${item.key}`;
+      c.progress[key] = { state: "saving" };
+      if (this._change === c) this._renderLive();
+      try {
+        await this._saveItem(item, c);
+        c.progress[key] = { state: "saved" };
+      } catch (err) {
+        c.progress[key] = { state: "failed", text: reason(err) };
+      }
+    }
+  }
+
+  _endLamp(c) {
+    c.phase = "done";
+    this._loadLamps();
+    if (this._change === c) this._renderLive();
+    if (c.error || this._failed(c).length) {
+      if (this._page?.id !== c.id) this._toast("Some places did not change. Open Lights and switches and check them.");
+    } else this._toast(this._lampDone(c), () => this._undoLamp(c.record));
+  }
+
+  async _retryLamp(c) {
+    const again = c.items.filter((i) => c.progress[`${i.kind}:${i.key}`]?.state === "failed");
+    Object.assign(c, { phase: "saving", error: "" });
+    await this._saveLamp(c, again);
+    this._endLamp(c);
+  }
+
+  async _askUndoLamp(record) {
+    try {
+      const r = await this._lampSend("revert_preview", { record });
+      const lines = [...r.groups.map((g) => ({ kind: "group", key: g.id, name: g.name, before: g.before, after: g.after })), ...r.items];
+      const notes = r.deleted.length ? [this._line("trash", `${plural(r.deleted.length, "entity")} ${r.deleted.length === 1 ? "stays" : "stay"} deleted`, listed(r.deleted), "", "warning")] : [];
+      const what = r.kind === "swap" ? "Both have their IDs from before" : "Everything is again as it was";
+      this._askUndo(() => [...notes, lines.length ? this._placesLine(lines, what, r.names) : this._line("light", what, r.title, "")], () => this._undoLamp(record));
+    } catch (err) {
+      this._toast(`Could not undo the change: ${reason(err)}`);
+    }
+  }
+
+  async _undoLamp(record) {
+    const c = { kind: "undo-lights", record, back: true, progress: {} };
+    try {
+      const { items } = await this._lampSend("revert", { record });
+      await this._saveLamp(c, items);
+      const failed = items.filter((i) => c.progress[`${i.kind}:${i.key}`]?.state === "failed");
+      if (failed.length) this._toast(`Could not change ${this._short(failed.map((i) => i.name))} back: ${this._failed(c)[0].text}`);
+      else {
+        await this._lampSend("forget", { record });
+        this._toast("Change undone");
+      }
+    } catch (err) {
+      this._toast(`Could not undo the change: ${reason(err)}`);
+    }
+    if (LAMP_PAGES.includes(this._change?.kind)) this._change = null;
+    await this._loadLamps();
+    this._renderLive();
   }
 
   // ---- a group where its members are used now ----
@@ -4005,7 +4404,7 @@ class GroupManagerPanel extends HTMLElement {
 
   _areasSlot() {
     const missing = this._areaItems().filter((x) => !x.area && x.used).length;
-    return `<div class="h-row"><span class="muted">${missing ? `${plural(missing, "item")} ${missing === 1 ? "has" : "have"} no area.` : ""}</span><button class="btn outlined" ${this._open("areas", "")}>Set areas</button></div>`;
+    return `<div class="h-row"><span class="muted">${missing ? `${plural(missing, "item")} ${missing === 1 ? "has" : "have"} no area.` : ""}</span><span class="h-buttons"><button class="btn outlined" ${this._open("lights", "")}>Lights and switches${this._data.problems ? ` (${this._data.problems})` : ""}</button><button class="btn outlined" ${this._open("areas", "")}>Set areas</button></span></div>`;
   }
 
   _areasHtml() {
@@ -4359,6 +4758,14 @@ class GroupManagerPanel extends HTMLElement {
       }
       return;
     }
+    if (t.dataset?.lamps) {
+      this._lamps.search = t.value;
+      this._renderLive();
+      const field = this.shadowRoot.querySelector("[data-lamps]");
+      field?.focus({ preventScroll: true });
+      if (e.type === "input") field?.setSelectionRange(t.value.length, t.value.length);
+      return;
+    }
     if (t.dataset?.filter) {
       this._search = t.value;
       this._renderLive();
@@ -4455,6 +4862,61 @@ class GroupManagerPanel extends HTMLElement {
       case "old-too":
         this._go(() => (this._oldToo = !this._oldToo));
         this._renderLive();
+        break;
+      case "reload-lamps":
+        this._lamps.error = "";
+        this._loadLamps();
+        this._renderLive();
+        break;
+      case "lamp-view":
+        this._lamps.shows = target.dataset.value;
+        this._renderLive();
+        break;
+      case "lamp-settings":
+        this._lamps.settings = target.checked;
+        this._renderLive();
+        break;
+      case "lamp-pick":
+        this._lamps.picked[target.checked ? "add" : "delete"](id);
+        this._renderLive();
+        break;
+      case "lamp-uses": {
+        const open = (this._lamps.open ||= new Set());
+        open[open.has(id) ? "delete" : "add"](id);
+        this._renderLive();
+        break;
+      }
+      case "lamp-keep":
+        await this._keepLamps(id ? [id] : [...this._lamps.picked], target.dataset.keep === "yes");
+        break;
+      case "lamp-undo":
+        await this._askUndoLamp(id);
+        break;
+      case "lamp-other": {
+        const page = { kind: this._change.kind, id: `${this._change.ids[0]}|${id}` };
+        this._go(() => {
+          this._page = page;
+          this._moved(0);
+        }, true);
+        break;
+      }
+      case "lamp-how":
+        this._change.how = id;
+        await this._askLamp(this._change);
+        break;
+      case "lamp-take":
+        this._change.take[target.checked ? "add" : "delete"](id);
+        await this._askLamp(this._change);
+        break;
+      case "lamp-skip":
+        this._change.skip[target.checked ? "delete" : "add"](id);
+        this._renderLive();
+        break;
+      case "run-lamp":
+        await this._runLamp(this._change);
+        break;
+      case "lamp-retry":
+        await this._retryLamp(this._change);
         break;
       case "others-too":
         this._go(() => (this._othersToo = this._othersToo.includes(id) ? this._othersToo.filter((x) => x !== id) : [...this._othersToo, id]));
@@ -4843,6 +5305,7 @@ class GroupManagerPanel extends HTMLElement {
     if (done && this._entry.steps && this._entry.prev === this._place({ page: { kind, id } })) return this._back();
     if (c?.phase !== "saving") this._change = null; // look again
     if (kind === "areas") this._areas = this._newAreas();
+    if (kind === "lights") this._loadLamps();
     this._go(() => {
       this._page = { kind, id };
       this._draft = null;
@@ -5385,6 +5848,20 @@ input[type="checkbox"] { flex: none; width: 20px; height: 20px; margin: 0; accen
 .area-row .line { display: block; }
 .area-row select, .area-bar select { flex: 0 1 260px; width: auto; }
 .narrow .area-row select, .narrow .area-bar select { flex: 1 1 100%; }
+.h-buttons { display: flex; flex-wrap: wrap; gap: ${sp(2)}; }
+.lamp { padding: ${sp(2)} 0; border-bottom: 1px solid var(--gm-line); }
+.lamp .area-row { padding: 0; border: none; }
+.lamp .area-row .member { flex: 1 1 260px; width: auto; border: none; }
+.lamp-buttons { display: flex; flex-wrap: wrap; }
+.lamp-best { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 ${sp(3)}; padding: ${sp(1)} ${sp(3)}; border-radius: ${br("md")}; background: var(--gm-soft); overflow-wrap: anywhere; }
+.lamp-ask { margin: ${sp(1)} 0; font-weight: ${MEDIUM}; }
+.lamp-used { margin: 0; }
+.btn.lamp-used { margin-inline-start: -${sp(4)}; }
+.boxed > :not(.area-row) { margin-inline-start: ${sp(8)}; }
+.boxed > .btn.lamp-used { margin-inline-start: ${sp(4)}; }
+.lamp-uses { padding-inline-start: ${sp(3)}; }
+.use-row { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: ${sp(3)}; }
+.use-row > input { margin-top: ${sp(4)}; }
 .area-list { display: flex; flex-direction: column; gap: ${sp(1)}; }
 .area-bar { position: sticky; bottom: ${sp(4)}; z-index: 1; background: linear-gradient(var(--gm-soft), var(--gm-soft)), var(--gm-card); }
 .narrow .area-bar > div { flex: 1 1 100%; }

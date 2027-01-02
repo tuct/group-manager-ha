@@ -104,6 +104,7 @@ Group Manager shows a preview before each change in Home Assistant. Nothing chan
 ## More functions
 
 - **Make groups faster.** Group Manager shows how many commands a group needs, and which groups can need fewer. Refer to [The kinds of groups](https://github.com/tuct/group-manager-ha/blob/main/docs/groups.md#the-kinds-of-groups).
+- **Replace a light or switch** in all places after you get a new one. Group Manager also finds the ones that are gone, and can swap or remove them. Refer to [Lights and switches](https://github.com/tuct/group-manager-ha/blob/main/docs/lights-and-switches.md).
 - **Set areas** for many items at the same time. Refer to [Set areas](https://github.com/tuct/group-manager-ha/blob/main/docs/areas.md).
 - **Show a switch as a light**, and use the light in all places. Refer to [Show a switch as a light](https://github.com/tuct/group-manager-ha/blob/main/docs/show-as-light.md).
 

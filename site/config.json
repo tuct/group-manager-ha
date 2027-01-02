@@ -15,6 +15,7 @@
       ["Hybrid groups", "docs/hybrid-groups.md"],
       ["Suggested groups", "docs/suggestions.md"],
       ["Scenes", "docs/scenes.md"],
+      ["Replace a light or switch", "docs/lights-and-switches.md"],
       ["Set areas", "docs/areas.md"],
       ["Show a switch as a light", "docs/show-as-light.md"],
       ["Lights and their controls", "docs/controls.md"]
