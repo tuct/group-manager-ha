@@ -2610,8 +2610,20 @@ class GroupManagerPanel extends HTMLElement {
     return ["It is in a YAML file. Change it there."];
   }
 
+  // An automation in a list, by its id in the editor or its entity ID: is it off?
+  _offItem(item) {
+    if (item.kind !== "automation") return false;
+    const states = this._hass?.states || {};
+    if (this._offIds?.states !== states) {
+      const off = Object.entries(states).filter(([id]) => this._isOff(id));
+      this._offIds = { states, ids: new Set(off.flatMap(([id, s]) => [id, String(s.attributes?.id ?? id)])) };
+    }
+    return this._offIds.ids.has(String(item.key));
+  }
+
   _itemRow(item, lines, state = "") {
-    const body = `<span class="m-name">${this._which(PLACES[item.kind], item.name)}${lines.map((l) => `<span class="line sub">${esc(l)}</span>`).join("")}</span>${state}`;
+    const all = this._offItem(item) ? ["This automation is off.", ...lines] : lines;
+    const body = `<span class="m-name">${this._which(PLACES[item.kind], item.name)}${all.map((l) => `<span class="line sub">${esc(l)}</span>`).join("")}</span>${state}`;
     return item.url ? `<a class="member" href="${esc(item.url)}" data-action="navigate">${body}${icon(ICONS.next)}</a>` : `<div class="member">${body}</div>`;
   }
 

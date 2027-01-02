@@ -3038,6 +3038,20 @@ test("readable IDs: each place can stay", async () => {
 
 const PART = { entity_id: "sensor.gone_power", name: "Power", uses: [{ kind: "dashboard", key: "", name: "Home", url: "/h" }, { kind: "energy", key: "energy", name: "Energy", url: "/config/energy" }], options: [{ entity_id: "sensor.a_power", name: "Power" }, { entity_id: "sensor.a_energy", name: "Energy" }], to: "sensor.a_power" };
 
+test("an automation that is off is in the list, and the list tells it", async () => {
+  const { p } = await opened([use("on"), use("off"), use("automation.yaml", { choices: [], left: ["yaml"] })], stored());
+  const off = () => p._pageHtml().split("This automation is off.").length - 1;
+  assert.equal(off(), 0);
+  const automation = (id, state) => ({ state, attributes: { id } });
+  p._hass = { ...p._hass, states: { ...p._hass.states, "automation.first": automation("on", "on"), "automation.second": automation("off", "off") } };
+  assert.equal(off(), 1);
+  assert.match(p._pageHtml(), /edit\/off"(?:(?!edit\/)[\s\S])*This automation is off\./);
+  p._hass = { ...p._hass, states: { ...p._hass.states, "automation.yaml": { state: "off", attributes: {} } } };
+  assert.equal(off(), 2);
+  // a script with the same id is something else
+  assert.equal(p._offItem({ kind: "script", key: "off" }), false);
+});
+
 test("replace: the other entities of the device, each with a choice", async () => {
   const energy = lampItem("Energy", { id: "energy:energy", kind: "energy", manual: true, change: false, before: null, after: null });
   const preview = (m) => ({ ...REPLACING, items: [energy], parts: [{ ...PART, to: m.parts?.[PART.entity_id] ?? PART.to }, { ...PART, entity_id: "sensor.gone_x", name: "X", options: [], to: "" }] });

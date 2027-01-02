@@ -96,6 +96,8 @@ If Group Manager finds internal IDs of entities or devices, the page shows a mes
 
 A template can select a device, for example for each button of a remote. Group Manager then writes `device_id('light.shelf')` in the template. Home Assistant finds the same device with it.
 
+The list also contains automations that are off, with the text **This automation is off**. They stay off after the change.
+
 These internal IDs stay:
 
 - IDs of devices that do not exist any more.
