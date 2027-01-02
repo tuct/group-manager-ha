@@ -7,8 +7,6 @@
 **See what controls your lights, and keep it simple when they change.**
 All remotes, groups, scenes, lights and switches in Home Assistant on one page.
 
-<a href="https://youtu.be/aaGmM67J3ag"><img src="https://raw.githubusercontent.com/tuct/group-manager-ha/main/images/example_home.png" width="830" alt="An illustration of a home with a kitchen and a living room. The remotes and lights use Zigbee, Matter, Thread, Wi-Fi, Tasmota and ESPHome. A diagram adjacent to it shows that each remote and touch screen controls a group, and each group controls its lights. The text is: Every remote controls a group"></a>
-
 ▶ **[Watch the video: Swap a light without breaking Home Assistant](https://youtu.be/aaGmM67J3ag)** (3 minutes, on YouTube)
 
 **Status: 0.1.1, an early version.** It shows what is connected, makes and changes groups, and helps you to replace lights.
