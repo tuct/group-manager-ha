@@ -2570,13 +2570,29 @@ test("a suggested group takes no line of a scene; a phone shows the group of a s
   assert.doesNotMatch(html, /data-key="scene\.movie"/);
 });
 
-test("a scene with the native part of a group has lines to its lamps, not to the whole group", () => {
+test("a scene with the native part of a group has a line to the group, and lights up only its lamps", () => {
   const whole = helper("Whole", ["light.counter", "light.desk"]);
   const p = panel([COUNTER, whole], { "light.a": on("a"), "light.b": on("b"), "light.c": on("c"), "light.desk": on("desk") });
   Object.assign(p._data, { scenes: [scene("movie", [sets("light.counter"), sets("light.desk", { state: "off" })])], links: { [whole.id]: { enabled: true, leaders: ["light.counter"] } } });
   const map = p._map();
-  assert.deepEqual([...map.groups.find((n) => n.scene).sets], [["light.a", "30%"], ["light.b", "30%"], ["light.c", "30%"], ["light.desk", "Off"]]);
-  assert.deepEqual(map.edges.filter((e) => e.a === "scene.movie").map((e) => e.b), ["light.a", "light.b", "light.c", "light.desk"]);
+  assert.deepEqual([...map.groups.find((n) => n.scene).sets], [["helper:Whole", "30%"], ["light.desk", "Off"]]);
+  p._data.scenes = [scene("movie", [sets("light.counter")])];
+  p._data.controls = [SCENE_DUSK];
+  p._hass.states["automation.dusk"] = { entity_id: "automation.dusk", state: "on", attributes: {} };
+  const one = p._map();
+  const near = (key) => [...p._path(one.edges, key).near].sort();
+  assert.deepEqual(near("scene.movie"), ["automation.dusk", "helper:Whole", "light.a", "light.b", "light.c"]);
+  assert.deepEqual(near("light.desk"), ["helper:Whole"]); // the scene does not set it
+  assert.deepEqual(near("light.a"), ["automation.dusk", "helper:Whole", "scene.movie"]);
+  assert.deepEqual(near("helper:Whole"), ["automation.dusk", "light.a", "light.b", "light.c", "light.desk", "scene.movie"]);
+  assert.deepEqual(one.lights.map((n) => [n.key, n.count]), [["light.desk", 0], ["light.a", 1], ["light.b", 1], ["light.c", 1]]);
+  p._sel = "scene.movie";
+  assert.match(p._colsHtml(one), /data-key="helper:Whole"[\s\S]*Only Counter/);
+  p._narrow = true;
+  assert.match(p._colsHtml(one), /data-key="helper:Whole"[\s\S]*Only Counter: 30%/);
+  // with the whole group too, it sets all
+  p._data.scenes = [scene("movie", [sets("light.whole"), sets("light.counter")])];
+  assert.ok([...p._path(p._map().edges, "scene.movie").near].includes("light.desk"));
 });
 
 test("the user can hide the scenes; the lights only in a scene are then with the others", () => {

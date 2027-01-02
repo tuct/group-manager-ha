@@ -837,20 +837,27 @@ class GroupManagerPanel extends HTMLElement {
       .map((s) => ({
         col: "group", key: s.id, name: s.name, what: "Scene", icon: "scene", section: this._sceneSection(s), scene: s, hide: this._hiddenLeft.includes("scene"), connections: [], count: 0,
         leaves: [...this._walk(s.lights.map((l) => l.entity_id)).leaves], screens: this._screensOf(s.id), repair: this._needsRepair(s), words: `${this._sceneSource(s)} ${s.id}`,
-        sets: this._setBy(s, keyOf),
+        ...this._setBy(s, keyOf),
       }))
       .sort(byArea);
   }
 
-  // What a scene sets: {key: words}. A scene with only the native part of a group does not set
-  // the other lights, and they do not follow a scene: it gets its lines to the lamps of that part.
+  // What a scene sets. sets: {key: words}. only: {key of a group: {name, lamps}}, if the scene has only
+  // the native part of this group: it does not set the other lights, and they do not follow a scene.
   _setBy(s, keyOf) {
-    const sets = new Map();
-    for (const l of s.lights.filter((x) => x.problem !== "missing")) {
-      const part = this._wholeOf(l.entity_id)?.members.length > 1;
-      for (const id of part ? this._groupOf(l.entity_id).members.map((m) => m.entity_id) : [l.entity_id]) if (!part || !sets.has(keyOf(id))) sets.set(keyOf(id), settingWords(l));
+    const [sets, only] = [new Map(), new Map()];
+    const lights = s.lights.filter((l) => l.problem !== "missing");
+    const isPart = (l) => this._wholeOf(l.entity_id)?.members.length > 1;
+    for (const l of lights.filter(isPart)) {
+      const part = this._groupOf(l.entity_id);
+      sets.set(keyOf(l.entity_id), settingWords(l));
+      only.set(keyOf(l.entity_id), { name: part.name, lamps: new Set(part.members.map((m) => keyOf(m.entity_id))) });
     }
-    return sets;
+    for (const l of lights.filter((x) => !isPart(x))) {
+      sets.set(keyOf(l.entity_id), settingWords(l));
+      only.delete(keyOf(l.entity_id)); // the whole group is in the scene too
+    }
+    return { sets, only };
   }
 
   _sceneSource(s) {
@@ -906,11 +913,11 @@ class GroupManagerPanel extends HTMLElement {
     const all = new Map([...controls.filter((n) => !n.off), ...groups, ...scenes, ...lights].map((n) => [n.key, n]));
     const edges = [];
     const known = new Set();
-    const connect = (from, to, dev, link) => {
+    const connect = (from, to, dev, link, only) => {
       const key = JSON.stringify([from.key, to]);
       if (!all.has(to) || known.has(key)) return;
       known.add(key);
-      edges.push({ a: from.key, b: to, dev: !!dev, ...(from.board ? { board: true } : {}), ...(link ? { link } : {}) });
+      edges.push({ a: from.key, b: to, dev: !!dev, ...(from.board ? { board: true } : {}), ...(link ? { link } : {}), ...(only ? { only } : {}) });
     };
     for (const n of controls) {
       if (n.old || n.off) continue;
@@ -919,7 +926,7 @@ class GroupManagerPanel extends HTMLElement {
       for (const id of n.scenes) connect(n, id, n.byDevice);
     }
     // the gateway has the scene, or Home Assistant sends each setting
-    for (const n of scenes) for (const key of n.sets.keys()) connect(n, key, n.scene.source !== "homeassistant");
+    for (const n of scenes) for (const key of n.sets.keys()) connect(n, key, n.scene.source !== "homeassistant", false, n.only.get(key)?.lamps);
     for (const n of groups) {
       for (const m of n.part?.members || []) connect(n, keyOf(m.entity_id), true);
       for (const id of n.members) if (id !== n.part?.entity_id) connect(n, keyOf(id), n.byDevice);
@@ -931,13 +938,31 @@ class GroupManagerPanel extends HTMLElement {
     }
     // each control counts for everything that it reaches, as in the lines
     for (const n of controls.filter((x) => !x.off && !x.board)) {
-      const seen = new Set([n.key]);
-      for (const x of seen) for (const e of edges) if (e.a === x) seen.add(e.b);
-      for (const key of seen) if (all.get(key).col !== "control") all.get(key).count++;
+      for (const key of this._reach(edges, n.key, "a", "b").seen) if (all.get(key).col !== "control") all.get(key).count++;
     }
     // in each area, the groups that nothing controls are last
     groups.sort((a, b) => (a.section === b.section && !a.count - !b.count) || byArea(a, b));
     return { controls, groups: [...groups, ...scenes], lights, all, edges };
+  }
+
+  // The items and connections in one direction. A scene with only a part of a group (edge.only)
+  // goes through this group to the lamps of the part, and not to the others.
+  _reach(edges, key, from, to, skip = () => false) {
+    const seen = new Set([key]);
+    const lit = new Set();
+    const steps = [{ key, edge: null }];
+    const known = new Set();
+    for (const { key: x, edge } of steps)
+      for (const e of edges) {
+        if (e[from] !== x || skip(e[to])) continue;
+        const [into, out] = from === "a" ? [edge, e] : [e, edge];
+        if (into?.only && out && !into.only.has(out.b)) continue;
+        seen.add(e[to]);
+        lit.add(e);
+        // the way to the item only matters where a connection is for some of the lamps
+        if (!known.has(e)) known.add(e) && steps.push({ key: e[to], edge: e });
+      }
+    return { seen, lit };
   }
 
   // The items and connections that lead to one item, or come from it.
@@ -945,12 +970,12 @@ class GroupManagerPanel extends HTMLElement {
     const near = new Set();
     const lit = new Set();
     for (const [from, to] of [["a", "b"], ["b", "a"]]) {
-      const seen = new Set([key]);
       const away = (x) => this._sections?.get(x) !== this._sections?.get(key);
       // not from a dashboard card to another area, and not from an item to the card of another area
       const skip = (x) => (this._dashboards?.has(key) || this._dashboards?.has(x)) && away(x);
-      for (const x of seen) for (const e of edges) if (e[from] === x && !skip(e[to])) seen.add(e[to]) && lit.add(e);
-      for (const x of seen) near.add(x);
+      const found = this._reach(edges, key, from, to, skip);
+      for (const x of found.seen) near.add(x);
+      for (const e of found.lit) lit.add(e);
     }
     near.delete(key);
     return { near, lit };
@@ -977,7 +1002,7 @@ class GroupManagerPanel extends HTMLElement {
       const [from, to] = [all.get(e.a), all.get(e.b)];
       if (other.key !== key) lines.push(`Through ${other.name}`);
       else if (e.link) lines.push(from === n ? "Leads it" : `Follows ${other.name}`);
-      else if (from.scene) lines.push([from === n ? "Sets it" : "", from.sets.get(to.key)].filter(Boolean).join(": ") || "Sets it");
+      else if (from.scene) lines.push([from === n ? "Sets it" : from.only.has(to.key) ? `Only ${from.only.get(to.key).name}` : "", from.sets.get(to.key)].filter(Boolean).join(": ") || "Sets it");
       else if (from.col === "group") lines.push(from === n ? `Contains ${other.name}` : "Member");
       else if (to.col === "control") lines.push(from === n ? "Starts this automation" : `Started by ${other.name}`);
       else if (from.board) lines.push(from.board.of || listed(this._placesOn(from, to).map((p) => p.name)));
@@ -1538,6 +1563,7 @@ class GroupManagerPanel extends HTMLElement {
     const mixed = own === "group" && [this._sel, ...path.near].some((key) => map.all.get(key).scene);
     const cols = COLS.map((c, n) => ({ ...c, n })).filter((c) => !focused || c.col !== own || mixed);
     const blocks = this._areaBlocks(map);
+    if (path) path.only = map.all.get(this._sel).only;
     const card = (n) => this._cardHtml(n, path, focused ? this._how(map, path, this._sel, n) : null);
     const html = blocks.map(([name, b]) => {
       const lists = cols.map(({ col, title, n }) => {
@@ -1645,6 +1671,8 @@ class GroupManagerPanel extends HTMLElement {
         line = words && sub(words);
         if (!line) small = " one";
       }
+      const some = !how && path?.only?.get(n.key);
+      if (some) line += sub(`Only ${some.name}`);
       const hints = how ? "" : n.scene ? (n.repair ? `<span class="tip warn">${icon(ICONS.warning)}<span>Needs repair</span></span>` : "") : (n.missing ? tip(icon(ICONS.info), `${plural(n.missing, "member")} not found`) : "") + (n.part ? tip(this._connectionHtml(this._connection(n.part.entity_id)), `With ${n.part.name}`) : "") + (n.faster ? tip(icon(ICONS.info), "Can be faster") : "") + (n.wrap ? tip(icon(ICONS.info), "Hybrid group recommended") : "") + (n.canBeOwn ? tip(icon(ICONS.info), "Can be a Group Manager group") : "") + (n.col === "group" && !n.count ? tip(crossedOut(ICONS.remote), "No remote or automation", true) : "");
       body = `<span class="text">${name}${line}${hints}</span><span class="side">${this._screensHtml(n.screens)}</span>`;
     }

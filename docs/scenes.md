@@ -16,6 +16,13 @@ You can use the two together. For example, a press of a button toggles the group
 
 A scene can also contain a group. All lamps of the group then get the same setting.
 
+If a scene contains only the native part of a hybrid group, the other lights of the hybrid group do not change. Select the scene on the start page. The card of the hybrid group then shows **Only** and the name of the native group. To set all lights, put the hybrid group in the scene:
+
+1. Open the scene in the editor of Home Assistant.
+2. Add the hybrid group below **Entities**. A Group Manager group is an entity. It is not in the list of devices.
+3. Remove the native group from the scene. A native group can be a device, for example with deCONZ.
+4. Save the scene.
+
 ## See what a scene does
 
 1. Find the scene on the start page. Scenes are in the list **Groups and scenes**.
