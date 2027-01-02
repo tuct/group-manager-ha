@@ -12,7 +12,7 @@ All remotes, groups, scenes, lights and switches in Home Assistant on one page.
 ▶ **[Watch the video: Swap a light without breaking Home Assistant](https://youtu.be/aaGmM67J3ag)** (3 minutes, on YouTube)
 
 **Status: 0.1.1, an early version.** It shows what is connected, makes and changes groups, and helps you to replace lights.
-It runs on one real Home Assistant installation, with deCONZ and Matter. The tests of ZHA, Zigbee2MQTT, Philips Hue and Z-Wave use simulated data only.
+It runs on one real Home Assistant installation, with deCONZ, Matter, IKEA BILRESA and Tessera. The tests of ZHA, Zigbee2MQTT, Philips Hue and Z-Wave use simulated data only.
 
 [![HACS custom repository](https://img.shields.io/badge/HACS-custom-41BDF5)](#installation)
 [![Home Assistant 2026.10 or newer](https://img.shields.io/badge/Home%20Assistant-%E2%89%A5%202026.10-18BCF2?logo=homeassistant&logoColor=white)](#requirements)
