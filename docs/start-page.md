@@ -2,10 +2,11 @@
 
 [All documentation](README.md)
 
-The start page has one block for each area. The blocks are below each other. Areas with many connections between them are adjacent. Areas without a connection to another area are after them, and items without an area are in the last block. Each block has three lists:
+The start page has one block for each area. The blocks are below each other. Areas with many connections between them are adjacent. Areas without a connection to another area are after them, and items without an area are in the last block. Each block has these lists:
 
 - **Remotes and automations**: the remotes, automations and scripts that control lights and switches. **Dashboards and screens** can be below them.
-- **Groups and scenes**: each group, with its kind, the number of its lights and the number of its controls. Scenes are below the groups. Refer to [Scenes](scenes.md).
+- **Groups**: each group, with its kind, the number of its lights and the number of its controls. Suggested groups are here too.
+- **Scenes**: the scenes, below the groups. Refer to [Scenes](scenes.md).
 - **Lights and switches**: each light and switch. The page of the item shows its groups and its controls.
 
 Icons at the left show how an item is connected, for example with Zigbee, or with Matter over Thread. For lights and switches, they are adjacent to the icon of the item. Remotes and groups show them in place of an icon. Matter over Thread has the Thread icon. Matter over Wi-Fi or Ethernet has the Matter icon. Point to an icon to see its name.

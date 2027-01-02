@@ -603,7 +603,7 @@ test("a selected item: what leads to it and what comes from it, the rest is only
 test("a phone: areas with all types; a selected item shows what is connected, and how", () => {
   const p = connected();
   p._narrow = true;
-  assert.match(p._colsHtml(p._map()), /<h2>Kitchen<[\s\S]*<h3 class="section">Groups and scenes<[\s\S]*<h2>No area<[\s\S]*Remotes and automations/);
+  assert.match(p._colsHtml(p._map()), /<h2>Kitchen<[\s\S]*<h3 class="section">Groups<[\s\S]*<h2>No area<[\s\S]*Remotes and automations/);
   p._sel = "r1";
   const html = p._colsHtml(p._map());
   assert.doesNotMatch(html, /switch\.p1|Remotes and automations/);
@@ -2737,6 +2737,15 @@ test("the user can hide the scenes; the lights only in a scene are then with the
   assert.deepEqual(shown("group"), ["helper:House"]);
   assert.ok(!shown("light").includes("light.a"));
   assert.deepEqual(leftHidden(["scene"]), ["scene"]);
+});
+
+test("the scenes have their own title, below the groups and the suggested groups", () => {
+  const p = withScenes([scene("movie", [sets("light.desk")])]);
+  p._ideaHtml = () => "<i>idea</i>";
+  p._areaBlocks = (map) => [["Office", { control: [], group: map.groups, light: [], ideas: [{}], others: [] }]];
+  const html = p._colsHtml(p._map());
+  assert.match(html, />Groups<[\s\S]*<i>idea<\/i>[\s\S]*>Scenes<[\s\S]*data-key="scene\.movie"/);
+  assert.doesNotMatch(html.split(">Scenes<")[0], /scene\.movie/);
 });
 
 test("a scene without an area is where all its lights are", () => {

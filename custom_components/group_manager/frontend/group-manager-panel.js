@@ -1617,7 +1617,7 @@ class GroupManagerPanel extends HTMLElement {
     const focused = this._narrow && this._sel;
     const own = map.all.get(this._sel)?.col;
     const path = this._sel ? this._path(map.edges, this._sel) : null;
-    // the groups and the scenes have one list, but a scene is connected to a group
+    // the groups and the scenes have one column, but a scene is connected to a group
     const mixed = own === "group" && [this._sel, ...path.near].some((key) => map.all.get(key).scene);
     const cols = COLS.map((c, n) => ({ ...c, n })).filter((c) => !focused || c.col !== own || mixed);
     const blocks = this._areaBlocks(map);
@@ -1625,12 +1625,16 @@ class GroupManagerPanel extends HTMLElement {
     const card = (n) => this._cardHtml(n, path, focused ? this._how(map, path, this._sel, n) : null);
     const html = blocks.map(([name, b]) => {
       const lists = cols.map(({ col, title, n }) => {
+        const part = (text, nodes, more = "") => (nodes.length || more ? `<h3 class="section">${text}</h3><div class="items">${nodes.map(card).join("")}${more}</div>` : "");
+        if (col === "group") {
+          const ideas = b.ideas.map((s) => this._ideaHtml(s)).join("");
+          return `<div data-col="${n}">${part("Groups", b.group.filter((x) => !x.scene), ideas)}${part("Scenes", b.group.filter((x) => x.scene))}</div>`;
+        }
         if (col === "control") {
-          const part = (text, nodes) => (nodes.length ? `<h3 class="section">${text}</h3><div class="items">${nodes.map(card).join("")}</div>` : "");
           return `<div data-col="${n}">${part(title, b.control.filter((x) => !x.board))}${part("Dashboards and screens", b.control.filter((x) => x.board))}</div>`;
         }
-        const cards = b[col].map(card).join("") + (col === "group" ? b.ideas.map((s) => this._ideaHtml(s)).join("") : "");
-        const others = col === "light" ? this._othersHtml(name, b.others, path) : "";
+        const cards = b[col].map(card).join("");
+        const others = this._othersHtml(name, b.others, path);
         return `<div data-col="${n}">${cards || others ? `<h3 class="section">${title}</h3>` : ""}${cards ? `<div class="items">${cards}</div>` : ""}${others}</div>`;
       });
       // a phone leaves out the type of the selected item

@@ -68,7 +68,7 @@ To do this in the scene editor of Home Assistant, add the hybrid group below **E
 
 ## See what a scene does
 
-1. Find the scene on the start page. Scenes are in the list **Groups and scenes**.
+1. Find the scene on the start page. Scenes are in the list **Scenes**, below the groups of the area.
 2. Select the scene. Lines show what activates it and which lights it sets.
 3. Select **Open details**.
 4. Read **What it sets**. Each line shows a light with its setting, for example "30%, warm white".
