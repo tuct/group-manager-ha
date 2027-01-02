@@ -180,6 +180,8 @@ const APART = {
   card: "A card selects its entity with a template. Check the card.",
   device: "The remote controls it without Home Assistant. Change it where the remote is set up. Select a native group there, not single lights: then you change the remote only one time.",
 };
+// a remote that talks to the lights or the native group itself: that is the best way, so nothing to change
+const DIRECT = (item) => item.left.includes("device");
 // what only the user can change, with steps and a check (by_hand.py)
 const HAND_APPS = { bilresa: "IKEA BILRESA", tessera: "Tessera" };
 const HAND_STATES = { done: "Done", open: "Not changed yet", unknown: "Could not check" };
@@ -3405,7 +3407,8 @@ class GroupManagerPanel extends HTMLElement {
       ${done ? "" : intro}
       <div class="two"><div class="stack">${sections || `<div><p class="muted">No other use of these ${many} found that Group Manager can change.</p></div>`}</div>
       <div class="stack">${done ? "" : part("Uses the group now", `Group Manager put the group here. You can go back to the separate ${many}.`, back, backRow)}
-      ${part("Change these yourself", `They continue to use the separate ${many}.`, left.length ? [left] : [], (list) => this._leftRows(list, c, (i) => Object.keys(APART).filter((n) => i.left.includes(n)).map((n) => APART[n])) + this._handFoot(c))}</div></div>
+      ${part("Works without a change", "They control it directly, also without Home Assistant. Keep this connection.", left.filter(DIRECT), (i) => this._itemRow(i, []))}
+      ${part("Change these yourself", `They continue to use the separate ${many}.`, left.some((i) => !DIRECT(i)) ? [left.filter((i) => !DIRECT(i))] : [], (list) => this._leftRows(list, c, (i) => Object.keys(APART).filter((n) => i.left.includes(n)).map((n) => APART[n])) + this._handFoot(c))}</div></div>
       ${this._foot(done ? "" : this._useSum(c, g), actions)}`;
   }
 
@@ -3969,7 +3972,8 @@ class GroupManagerPanel extends HTMLElement {
     const cardIds = cards.flatMap((i) => i.choices).filter((x) => x.added).map((x) => x.id);
     const allCards = cardIds.every((x) => c.selected.has(x));
     const useLeft = (c.use?.items || []).filter((i) => i.left.length);
-    const remotes = c.only ? useLeft.filter((i) => i.left.includes("device")) : [];
+    const remotes = useLeft.filter(DIRECT);
+    const rest = useLeft.filter((i) => !DIRECT(i));
     const also = c.group ? this._groupControls(c.group.entity_id) : [];
     const boards = c.group ? this._screensOf(c.group.entity_id).map((x) => x.screen.name) : [];
     const directly = this._directly(c.leader);
@@ -4025,8 +4029,9 @@ class GroupManagerPanel extends HTMLElement {
       ${live ? part("Will use the new group", `They control or show only ${target} now.`, rows("use", useItems.filter((i) => i.choices.some(theirs)), theirs)) : part("Places that change", "", rows("use", useItems))}
       ${cards.length ? `<div><div class="h-row"><h3>Cards of the added lights</h3><button class="btn plain" data-action="add-cards" aria-label="${allCards ? "Clear" : "Select"} all: Cards of the added lights">${allCards ? "Clear all" : "Select all"}</button></div><p class="muted">They show the added lights separately, and stay as they are. Select a card to show ${esc(c.name)} there instead.</p>${rows("cards", cards, (x) => x.added)}</div>` : ""}
       ${part("Also controls the new members", `They use ${c.name} already.`, [...also, ...boards].length ? `<p>${esc(listed([...new Set([...also, ...boards])]))}</p>` : "")}
-      ${linked || !remotes.length ? "" : part("Works without a change", `They control ${target}, which has the same lights. If you replace the lights later, set up these remotes again.`, remotes.map((i) => this._itemRow(i, [])).join(""))}
-      ${linked ? part("Works without a change", `They control only ${target}. The other lights follow.`, useLeft.map((i) => this._itemRow(i, [])).join("")) : part("Change these yourself", c.only ? `They continue to use ${target}, and work as before. Change them before you replace the lights.` : `They continue to use only ${target}.`, this._leftRows(useLeft.filter((i) => !remotes.includes(i)), c, (i) => Object.keys(APART).filter((n) => i.left.includes(n)).map((n) => APART[n])) + this._handFoot(c))}
+      ${linked || !remotes.length ? "" : part(c.only ? "Works without a change" : `Controls only ${esc(target)}`, c.only ? `They control ${target} directly, and it has the same lights. Keep this connection.` : `They control ${target} directly, and not the other lights. To control all of them, select Keep the lights together.`, remotes.map((i) => this._itemRow(i, [])).join(""))}
+      ${linked ? part("Works without a change", `They control only ${target}. The other lights follow.`, [...remotes, ...rest.filter((i) => !i.steps?.length)].map((i) => this._itemRow(i, [])).join("")) : ""}
+      ${linked && !rest.some((i) => i.steps?.length) ? "" : part("Change these yourself", c.only ? `They continue to use ${target}, and work as before. Change them before you replace the lights.` : `They continue to use only ${target}.`, this._leftRows(linked ? rest.filter((i) => i.steps?.length) : rest, c, (i) => Object.keys(APART).filter((n) => i.left.includes(n)).map((n) => APART[n])) + this._handFoot(c))}
       </div></div>
       ${this._foot(c.phase === "done" ? "" : this._addSum(c), actions)}`;
   }

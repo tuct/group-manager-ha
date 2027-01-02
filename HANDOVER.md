@@ -86,7 +86,7 @@ The structure is copied from `room-climate-ha`: a plain web component with no bu
 | What | Command | Result on 2027-01-02 |
 |---|---|---|
 | Backend | `pytest -q -p no:cacheprovider` | 432 passed, HA 2026.10.4 |
-| Panel | `node --test tests/frontend_panel.mjs` | 175 passed |
+| Panel | `node --test tests/frontend_panel.mjs` | 176 passed |
 | Lint | `ruff check .` and `ruff format --check .` | clean |
 
 **On Windows:** HA does not support Windows. Use a Python 3.14.8 venv from uv and a POSIX shim on `PYTHONPATH`. The memory note `ha-tests-on-windows` has the details. The session's copies (`gm-venv`, `gm-shim` in the scratchpad) can be gone; build them again:
@@ -157,6 +157,7 @@ In this order:
 - Follow https://contributors.home-assistant.io/design/ for all UI work.
 - Dashboards and screens on the start page (owner's choices): only remotes and automations show from the start. A view of a dashboard has no area. Thus it has one card in each area where it is used, with only the connections there (`_map`, `_path`). A Tessera screen is an ESPHome device and has the area of that device. They are no controls: they do not count, and get no red line. `_hiddenLeft` hides types, but the facts stay.
 - A hybrid group can have only a native group in it (owner's request): automations use its entity ID, which stays the same after a change from Zigbee to Matter. The page `add-to` with `|only`. There is no link, because nothing follows. The two groups are one card.
+- Do not suggest to change a remote that controls a light or a native group directly, for example Zigbee to Zigbee (owner's decision on 2027-01-02). It shows below **Works without a change**.
 - IKEA BILRESA and Tessera (owner's decision on 2027-01-02): only tell the user what to change, give a link, and check the result, until these projects have an official interface. Advise a group each time, because the user then changes the remote or the screen only one time. The writers (`tiles.py`, `async_save`, `async_remote`) are in the git history before this date.
 - A native group that is used through Home Assistant gets the recommendation for a hybrid group (`_wrapFor`, owner's request). Remotes in the same network do not count.
 - Suggestions from screens (`async_on_screens`): only lights, only one area, and only if nothing has all of them already. Switches gave bad suggestions, for example three printers.

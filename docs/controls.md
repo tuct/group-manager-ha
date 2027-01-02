@@ -35,6 +35,8 @@ Select a group there, not single lights. You then make this change only one time
 | IKEA BILRESA, Tessera | A group in Home Assistant, for example a Group Manager group. |
 | deCONZ, ZHA, Zigbee2MQTT, Philips Hue, Z-Wave | A group of the same system, if the system has groups. To add other lights, make a [hybrid group](hybrid-groups.md) around it. |
 
+If a remote controls a native group directly, do not change it. This connection is fast, and it also works without Home Assistant.
+
 A group can have only one light. This is useful for a light that you will possibly replace.
 
 For IKEA BILRESA and Tessera, Group Manager shows what to change, and it can check the result:

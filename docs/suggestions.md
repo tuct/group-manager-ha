@@ -72,7 +72,9 @@ You can select these places:
 
 If a place controls only some of the lights, it then controls all lights of the group. The preview names the other lights.
 
-Change the places below **Change these yourself** yourself. Examples are blueprints, YAML files, Tessera screens, and the remotes of IKEA BILRESA, deCONZ, Zigbee2MQTT and ZHA. Automations are also there if their actions are different or have another action between them.
+Change the places below **Change these yourself** yourself. Examples are blueprints, YAML files, Tessera screens, and IKEA BILRESA remotes. Automations are also there if their actions are different or have another action between them.
+
+Some remotes control a light or a native group directly, for example from Zigbee to Zigbee. They are below **Works without a change**. Keep this connection, because it also works without Home Assistant.
 
 For IKEA BILRESA and Tessera, the list shows each step and a link. After you make the changes, select **Verify**. You do this only one time, because the group stays when you replace a light. Refer to [Change a remote or a screen only one time](controls.md#change-a-remote-or-a-screen-only-one-time).
 

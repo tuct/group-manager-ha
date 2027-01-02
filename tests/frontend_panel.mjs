@@ -1428,6 +1428,16 @@ test("the page of a group offers to use it, until nothing switches the members s
   assert.match(html, /data-kind="use-group" data-id="helper:Lamps">Change where it is used/);
 });
 
+test("a remote that controls the native group directly: nothing to change", async () => {
+  const remote = { ...use("STYRBAR"), kind: "remote", key: "d", choices: [], left: ["device"] };
+  const { p } = await opened([remote], stored());
+  assert.match(p._pageHtml(), /Works without a change<[\s\S]*Keep this connection[\s\S]*STYRBAR/);
+  assert.doesNotMatch(p._pageHtml(), /Change these yourself|only one time/);
+  const { p: both } = await opened([remote, WHEEL_USE], stored());
+  assert.match(both._pageHtml(), /Works without a change<[\s\S]*STYRBAR[\s\S]*Change these yourself<[\s\S]*Wheel · CH 1/);
+  assert.equal(both._pageHtml().match(/class="member"[^>]*>(?:(?!class="member")[\s\S])*?STYRBAR</g).length, 1); // one row
+});
+
 test("the choices: only the safe ones are selected, and each says what then follows", async () => {
   const left = { ...use("odd"), choices: [], left: ["apart"] };
   const { p, sent } = await opened([use("on", { choices: [pick("automation:on#all", { notes: ["brightness"], brightness: "45%" })] }), ONE, TILES, WHEEL_USE, left], stored());
@@ -2005,12 +2015,19 @@ test("the preview: a new group around a native one, with each step, and nothing 
   assert.match(html, /data-action="add-off" data-id="automation\.off" checked[\s\S]*light\.gone does not exist any more/);
   assert.match(html, /Will use the new group<[\s\S]*data-id="automation:cook#all" checked[\s\S]*Works without a change<[\s\S]*Dimmer/);
   assert.match(html, /<p>1 group will be created\. 1 place will change\. 2 automations will be turned off, not deleted\. You can undo this/);
-  // without the link, the automations are still necessary, and so is a change of the remote
+  assert.doesNotMatch(html, /Change these yourself/);
+  // a screen does not follow the link: the user changes it
+  const items = p._change.use.items;
+  p._change.use.items = [...items, { ...WHEEL_USE }];
+  assert.match(p._pageHtml(), /Works without a change<[\s\S]*Dimmer[\s\S]*Change these yourself<[\s\S]*Wheel · CH 1[\s\S]*Turn or press: change/);
+  p._change.use.items = items;
+  // without the link, the automations are still necessary. The remote keeps its direct connection
   p._change.keep = false;
   p._change.off = new Set();
   const without = p._pageHtml();
   assert.match(without, /data-action="add-off" data-id="automation\.off"\s+disabled>[\s\S]*Only possible if/);
-  assert.match(without, /Change these yourself<[\s\S]*Dimmer/);
+  assert.match(without, /Controls only Counter<[\s\S]*select Keep the lights together[\s\S]*Dimmer/);
+  assert.doesNotMatch(without, /Change these yourself/);
   p._change.name = " ";
   sent.length = 0;
   await p._startAdd(p._change);
@@ -2048,7 +2065,7 @@ test("a hybrid group with only a native group in it: one entity ID for all, also
   assert.match(p._detailHtml(COUNTER.id), /data-kind="add-to" data-id="light\.counter\|only">Create hybrid group</);
   const html = p._pageHtml();
   assert.match(html, /Create a hybrid group for Counter<[\s\S]*you change only the group[\s\S]*value="Counter"[\s\S]*light\.group_counter[\s\S]*Hybrid · 1 command/);
-  assert.match(html, /Works without a change<[\s\S]*set up these remotes again[\s\S]*Dimmer/);
+  assert.match(html, /Works without a change<[\s\S]*Keep this connection[\s\S]*Dimmer/);
   assert.doesNotMatch(html, /add-keep|add-off|Change these yourself/);
   assert.deepEqual(p._title(), ["Group", "Counter", "Create hybrid group"]);
   sent.length = 0;
