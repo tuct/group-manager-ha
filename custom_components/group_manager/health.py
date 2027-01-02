@@ -27,7 +27,7 @@ from homeassistant.helpers.json import json_dumps
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from .by_hand import BILRESA, BILRESA_URL, bindings, targets
+from .by_hand import BILRESA, BILRESA_SETTINGS_URL, BILRESA_URL, remotes, targets
 from .const import DOMAIN, GROUP_DOMAINS, SOURCE_HELPER, SOURCE_OWN
 from .model import (
     SWITCH_AS_X,
@@ -592,9 +592,10 @@ class Health:
     @callback
     def _remotes(self) -> Iterator[tuple[dict[str, Any], Any]]:
         """The remotes that control lights without an automation."""
-        for _entry, subentry in bindings(self.hass):
-            use = _use(BILRESA, subentry.subentry_id, subentry.title, BILRESA_URL)
-            yield use, targets(subentry.data)
+        for subentry, name, gone in remotes(self.hass):
+            url = BILRESA_SETTINGS_URL if gone else BILRESA_URL
+            use = _use(BILRESA, subentry.subentry_id, name, url)
+            yield use | ({"gone": True} if gone else {}), targets(subentry.data)
         for control in self._controls():
             if control.kind not in ("automation", "script", BILRESA):
                 yield _use("remote", control.id, control.name, control.edit_url), [*control.does]

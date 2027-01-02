@@ -19,6 +19,8 @@ Select **Lights and switches** on the start page. The number on the button shows
 
 Select **Used in …** to see the places that use the light or switch. The list does not include the settings of other integrations, for example HomeKit Bridge. Refer to [Helpers and other integrations](integrations.md#helpers-and-other-integrations).
 
+If you removed an IKEA BILRESA remote from Matter, its settings can still be there. The list then shows **This remote does not exist any more**. Open the integration from the list, and delete the settings of this remote.
+
 Settings of a device, for example its child lock, show only if something uses them. To see all, select **Also show settings of devices**.
 
 Select **Ignore** to hide a light or switch from **Needs attention**. It stays in the list **All**.

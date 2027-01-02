@@ -29,8 +29,8 @@ from .by_hand import (
     BILRESA,
     BILRESA_URL,
     Step,
-    bindings,
     remote_steps,
+    remotes,
     screen_steps,
 )
 from .cards import use_on_cards
@@ -345,8 +345,9 @@ class GroupUsage:
         ]
         ids = dict.fromkeys(sorted(members), group.entity_id or "")
         by_hand = [
-            self._by_hand(BILRESA, s.subentry_id, s.title, BILRESA_URL, remote_steps(s.data, ids))
-            for _entry, s in bindings(self.hass)
+            self._by_hand(BILRESA, s.subentry_id, name, BILRESA_URL, remote_steps(s.data, ids))
+            for s, name, gone in remotes(self.hass)
+            if not gone
         ]
         by_hand += [
             self._by_hand(KIND_TESSERA, s.entity_id or s.id, s.name, s.url, screen_steps(s, ids))

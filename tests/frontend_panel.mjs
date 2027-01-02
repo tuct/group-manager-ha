@@ -3048,6 +3048,10 @@ test("an automation that is off is in the list, and the list tells it", async ()
   assert.match(p._pageHtml(), /edit\/off"(?:(?!edit\/)[\s\S])*This automation is off\./);
   p._hass = { ...p._hass, states: { ...p._hass.states, "automation.yaml": { state: "off", attributes: {} } } };
   assert.equal(off(), 2);
+  // a remote that the user removed: only its settings are left
+  const wheel = { kind: "bilresa", key: "s", name: "Wheel · CH 1", url: "/config/integrations/integration/ikea_bilresa" };
+  assert.doesNotMatch(p._itemRow(wheel, []), /does not exist/);
+  assert.match(p._itemRow({ ...wheel, gone: true }, []), /Wheel · CH 1[\s\S]*This remote does not exist any more\. Open IKEA BILRESA, and delete its settings\./);
   // a script with the same id is something else
   assert.equal(p._offItem({ kind: "script", key: "off" }), false);
 });

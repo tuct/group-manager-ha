@@ -24,7 +24,7 @@ from homeassistant.helpers.target import TargetSelection, async_extract_referenc
 from homeassistant.loader import IntegrationNotLoaded, async_get_loaded_integration
 from homeassistant.util.yaml import load_yaml
 
-from .by_hand import BILRESA, BILRESA_URL, Step, bindings, remote_steps, screen_steps
+from .by_hand import BILRESA, BILRESA_URL, Step, remote_steps, remotes, screen_steps
 from .const import DOMAIN, GROUP_DOMAINS
 from .model import device_entities
 from .replace import INDIRECT_TARGETS, NOTE_TEXT, Entities, replace
@@ -301,9 +301,9 @@ async def _async_dashboards(hass: HomeAssistant, entities: Entities) -> list[Usa
 
 @callback
 def _remotes(hass: HomeAssistant, entities: Entities) -> Iterator[Usage]:
-    for _entry, subentry in bindings(hass):
-        if steps := remote_steps(subentry.data, entities.ids):
-            key, name = subentry.subentry_id, subentry.title
+    for subentry, name, gone in remotes(hass):
+        if not gone and (steps := remote_steps(subentry.data, entities.ids)):
+            key = subentry.subentry_id
             yield Usage(BILRESA, key, name, BILRESA_URL, manual=True, steps=steps)
 
 

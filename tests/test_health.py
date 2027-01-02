@@ -14,6 +14,7 @@ import yaml
 
 from custom_components.group_manager.const import DOMAIN
 from custom_components.group_manager.health import Lamp, named_in, proposals, same_device
+from homeassistant.config_entries import ConfigSubentryData
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr, entity_registry as er
@@ -268,6 +269,37 @@ async def test_ids_of_devices(hass: HomeAssistant, index: Any, tmp_path: Path) -
             for t in (text, new)
         )
         assert was == now == (shelf if x else "")
+
+
+async def test_removed_remote(hass: HomeAssistant, index: Any) -> None:
+    """A BILRESA remote that is not in Matter any more: only its settings are left."""
+
+    def binding(title: str, node: int, target: str) -> ConfigSubentryData:
+        data = {"node_id": node, "channel": 1, "target": target}
+        return ConfigSubentryData(
+            data=data, subentry_type="binding", title=title, unique_id=f"{node}:1"
+        )
+
+    both = [binding("Wheel · CH 1", n, "light.old") for n in (6, 36)]
+    MockConfigEntry(domain="ikea_bilresa", subentries_data=both).add_to_hass(hass)
+
+    async def found() -> list[tuple[str, str, bool]]:
+        uses = (await _rows(index))["light.old"]["uses"]
+        return [(u["name"], u["url"], "gone" in u) for u in uses if u["kind"] == "bilresa"]
+
+    # Matter is not ready
+    assert await found() == [("Wheel · CH 1", "/ikea-bilresa", False)] * 2
+    node = f"deviceid_00000000000000AB-{36:016X}-MatterNodeDevice"
+    add_device(hass, "matter", "Wheel 8", identifiers={("matter", node)})
+    settings = "/config/integrations/integration/ikea_bilresa"
+    assert await found() == [
+        ("Wheel · CH 1", settings, True),
+        ("Wheel 8 · CH 1", "/ikea-bilresa", False),
+    ]
+    # nothing to change on a remote that is gone
+    preview = await index.replacements.async_preview("light.old", "light.sofa", "places", [])
+    items = [i["name"] for i in preview["items"] if i["kind"] == "bilresa"]
+    assert items == ["Wheel 8 · CH 1"]
 
 
 async def test_only_options_of_helpers(hass: HomeAssistant, index: Any) -> None:

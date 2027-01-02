@@ -15,11 +15,15 @@ from typing import Any
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.core import HomeAssistant, callback
 
+from .model import device_name
+from .networks import matter_nodes
 from .screens import KIND_TESSERA, Screen
 from .sources.bilresa import BILRESA_DOMAIN
 
 BILRESA = "bilresa"
 BILRESA_URL = "/ikea-bilresa"
+# here the user can delete the settings of a remote that is gone
+BILRESA_SETTINGS_URL = f"/config/integrations/integration/{BILRESA_DOMAIN}"
 KINDS = frozenset({BILRESA, KIND_TESSERA})
 BILRESA_TARGETS = (
     "target",
@@ -47,6 +51,23 @@ def bindings(hass: HomeAssistant) -> Iterable[tuple[ConfigEntry, ConfigSubentry]
         for subentry in entry.subentries.values():
             if subentry.subentry_type == "binding":
                 yield entry, subentry
+
+
+@callback
+def remotes(hass: HomeAssistant) -> Iterable[tuple[ConfigSubentry, str, bool]]:
+    """Each binding, its name, and if the remote is gone: the user removed it from Matter.
+
+    The title is from the time when the user made the binding. The remote can have another
+    name since then.
+    """
+    devices = {str(node): device for node, device in reversed(matter_nodes(hass))}
+    for _entry, subentry in bindings(hass):
+        device = devices.get(str(subentry.data.get("node_id")))
+        name = subentry.title
+        if device and " · " in name:
+            name = f"{device_name(device)} · {name.rsplit(' · ', 1)[1]}"
+        # with no Matter device at all, Matter itself is not ready
+        yield subentry, name, bool(devices) and device is None
 
 
 def remote_steps(data: Mapping[str, Any], ids: Mapping[str, str]) -> list[Step]:

@@ -10,6 +10,7 @@
 - **Readable IDs**: when Group Manager changes an automation, it writes `light.shelf` and not an internal ID. It can also change the internal IDs that are there now, also IDs of devices and IDs in templates.
 - A new group automatically gets the area of its members. You can select a different area in the form.
 - Corrected: the page now updates automatically after a change to a scene or a script.
+- IKEA BILRESA remotes show with the name of the device. If you removed a remote, the list of uses tells you.
 - Each list of places tells you if an automation is off.
 - **Native group still used**: a mark on a hybrid group if a screen, a dashboard, an automation or a remote still uses its native group through Home Assistant.
 - **Verify**: Group Manager does not change IKEA BILRESA remotes and Tessera screens any more. It shows each step with a link, and **Verify** checks the result. Select a group there, and you change them only one time. Refer to [Change a remote or a screen only one time](controls.md#change-a-remote-or-a-screen-only-one-time).

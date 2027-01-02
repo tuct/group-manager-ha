@@ -2622,7 +2622,8 @@ class GroupManagerPanel extends HTMLElement {
   }
 
   _itemRow(item, lines, state = "") {
-    const all = this._offItem(item) ? ["This automation is off.", ...lines] : lines;
+    const note = this._offItem(item) ? "This automation is off." : item.gone ? "This remote does not exist any more. Open IKEA BILRESA, and delete its settings." : "";
+    const all = note ? [note, ...lines] : lines;
     const body = `<span class="m-name">${this._which(PLACES[item.kind], item.name)}${all.map((l) => `<span class="line sub">${esc(l)}</span>`).join("")}</span>${state}`;
     return item.url ? `<a class="member" href="${esc(item.url)}" data-action="navigate">${body}${icon(ICONS.next)}</a>` : `<div class="member">${body}</div>`;
   }
