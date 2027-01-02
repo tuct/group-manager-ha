@@ -11,6 +11,9 @@
   lights in their place. With the record of an earlier change: the way back.
 * group_manager/show_as/remote: change a binding of a BILRESA remote (show_as.py).
 * group_manager/tiles: save the tiles of a Tessera screen, for one of the two (screens.py).
+* group_manager/lights: all lights and switches with their uses, and the dead ones (health.py).
+* group_manager/lights/keep: an unavailable one is still there: do not ask about it.
+* group_manager/lights/change: replace one, swap two or remove dead ones (replacement.py).
 * group_manager/link/set: keep a hybrid group together, or stop it (link.py).
 * group_manager/zha/read_bindings: ask a ZHA remote what it controls (controls.py).
 """
@@ -32,6 +35,7 @@ from homeassistant.helpers import (
 
 from . import helpers_flow
 from .const import DOMAIN, GROUP_DOMAINS, SOURCE_HELPER, SOURCE_OWN
+from .replacement import ID, PLACES, READABLE, REMOVE, REPLACE, SWAP, Replacements
 from .sources.zha import ReadError, ZhaReader
 
 if TYPE_CHECKING:
@@ -68,6 +72,9 @@ def async_register(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_show_as_finish)
     websocket_api.async_register_command(hass, ws_show_as_remote)
     websocket_api.async_register_command(hass, ws_scene)
+    websocket_api.async_register_command(hass, ws_lights)
+    websocket_api.async_register_command(hass, ws_lights_keep)
+    websocket_api.async_register_command(hass, ws_lights_change)
     websocket_api.async_register_command(hass, ws_link_set)
     websocket_api.async_register_command(hass, ws_zha_read_bindings)
 
@@ -403,6 +410,7 @@ async def ws_scene(
         probatio.Required("type"): "group_manager/tiles",
         probatio.Exclusive("group", "for"): str,
         probatio.Exclusive("record", "for"): str,
+        probatio.Exclusive("change", "for"): str,
         probatio.Required("screen"): cv.entity_id,
         probatio.Optional("back", default=False): bool,
     }
@@ -416,7 +424,9 @@ async def ws_tiles(
         connection.send_error(msg["id"], ERR_NOT_LOADED, "Group Manager is not set up")
         return
     change = index.show_as if "record" in msg else index.group_usage
-    key = msg.get("record") or msg.get("group", "")
+    if "change" in msg:
+        change = index.replacements
+    key = msg.get("change") or msg.get("record") or msg.get("group", "")
     try:
         await change.async_tiles(key, msg["screen"], connection.user.id, back=msg["back"])
     except helpers_flow.HelperError as err:
@@ -424,6 +434,104 @@ async def ws_tiles(
         return
     index.async_schedule()
     connection.send_result(msg["id"])
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({probatio.Required("type"): "group_manager/lights"})
+@websocket_api.async_response
+async def ws_lights(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """All lights and switches."""
+    if (index := _index(hass)) is None:
+        connection.send_error(msg["id"], ERR_NOT_LOADED, "Group Manager is not set up")
+        return
+    connection.send_result(msg["id"], await index.async_lights())
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): "group_manager/lights/keep",
+        probatio.Required("entities"): _MEMBERS,
+        probatio.Required("keep"): bool,
+    }
+)
+@websocket_api.async_response
+async def ws_lights_keep(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """They are still there."""
+    if (index := _index(hass)) is None:
+        connection.send_error(msg["id"], ERR_NOT_LOADED, "Group Manager is not set up")
+        return
+    await index.health.async_keep(msg["entities"], msg["keep"])
+    connection.send_result(msg["id"], await index.async_lights())
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): "group_manager/lights/change",
+        # preview changes nothing. start and revert give what the panel must save; then finish
+        probatio.Required("step"): probatio.In(
+            ("preview", "start", "remote", "revert_preview", "revert", "forget")
+        ),
+        probatio.Optional("kind"): probatio.In((REPLACE, SWAP, REMOVE, READABLE)),
+        probatio.Optional("entities", default=list): _MEMBERS,  # the old one and the new one
+        probatio.Optional("how"): probatio.In((PLACES, ID)),
+        probatio.Optional("take"): [str],
+        probatio.Optional("skip", default=list): [str],
+        probatio.Optional("record", default=""): str,
+        probatio.Optional("subentry_id", default=""): str,
+        probatio.Optional("back", default=False): bool,
+    }
+)
+@websocket_api.async_response
+async def ws_lights_change(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Replace, swap or remove lights and switches, or go back."""
+    if (index := _index(hass)) is None:
+        connection.send_error(msg["id"], ERR_NOT_LOADED, "Group Manager is not set up")
+        return
+    try:
+        result = await _lights_change(index.replacements, msg)
+    except helpers_flow.HelperError as err:
+        connection.send_error(msg["id"], err.code, str(err))
+        return
+    if not msg["step"].endswith("preview"):
+        index.async_schedule()
+    connection.send_result(msg["id"], result)
+
+
+async def _lights_change(change: Replacements, msg: dict[str, Any]) -> Any:
+    step, kind, entities, record = msg["step"], msg.get("kind"), msg["entities"], msg["record"]
+    if step == "remote":
+        return await change.async_remote(record, msg["subentry_id"], back=msg["back"])
+    if step == "revert_preview":
+        return await change.async_revert_preview(record)
+    if step == "revert":
+        return await change.async_revert(record)
+    if step == "forget":
+        return await change.async_forget(record)
+    if kind == READABLE:
+        if step == "preview":
+            return await change.async_readable_preview()
+        return await change.async_readable(msg["skip"])
+    if kind == REMOVE and entities:
+        act = change.async_remove_preview if step == "preview" else change.async_remove
+        return await act(entities)
+    if len(entities) != 2:
+        raise helpers_flow.HelperError(helpers_flow.ERR_INVALID, "Select two lights or switches")
+    if kind == SWAP:
+        act = change.async_swap_preview if step == "preview" else change.async_swap
+        return await act(*entities)
+    if step == "preview":
+        return await change.async_preview(*entities, msg.get("how"), msg.get("take"))
+    return await change.async_start(
+        *entities, msg.get("how") or PLACES, msg.get("take") or [], msg["skip"]
+    )
 
 
 async def _use_group(

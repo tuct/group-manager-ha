@@ -179,6 +179,18 @@ class GroupLinks:
             await self._store.async_save({"groups": self._records})
         self.async_update()
 
+    async def async_rename(self, ids: dict[str, str]) -> None:
+        """Other lights are in the place of these, also as a leader."""
+        changed = False
+        for record in self._records.values():
+            leaders = [ids.get(e, e) for e in record.get("leaders") or []]
+            if leaders != (record.get("leaders") or []):
+                record["leaders"] = leaders
+                changed = True
+        if changed:
+            await self._store.async_save({"groups": self._records})
+        self.async_update()
+
     @callback
     def diagnostics(self) -> dict[str, Any]:
         """The records, and the last decisions."""

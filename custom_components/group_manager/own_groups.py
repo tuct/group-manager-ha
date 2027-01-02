@@ -15,7 +15,8 @@ the group must change.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 import logging
 from types import MappingProxyType
@@ -147,6 +148,7 @@ class OwnGroups:
         self._lights: dict[str, OwnLight] = {}
         self._add: Callable[[str, OwnLight], None] | None = None
         self._lock = asyncio.Lock()
+        self._keeps = False  # the members stay, also if another entity gets their id
 
     # ---- the source ----
 
@@ -191,6 +193,8 @@ class OwnGroups:
 
         @callback
         def renamed(event: Event[er.EventEntityRegistryUpdatedData]) -> None:
+            if self._keeps:
+                return
             if event.data["action"] != "update" or not (old := event.data.get("old_entity_id")):
                 return
             new = event.data["entity_id"]
@@ -299,6 +303,25 @@ class OwnGroups:
             )
             self._hide(subentry)
             self.async_update()
+
+    @contextmanager
+    def keep_members(self) -> Iterator[None]:
+        """Entities get each other's ids: a group has the same ids, and so the other entity."""
+        self._keeps = True
+        try:
+            yield
+        finally:
+            self._keeps = False
+
+    @callback
+    def async_set_members(self, key: str, entities: list[str]) -> None:
+        """Only other members, also ones that do not exist now (replacement.py)."""
+        if (subentry := self._subentries.get(key)) is None:
+            return
+        self._show(subentry.data.get("hidden", []))
+        self._save(subentry, entities=list(entities))
+        self._hide(subentry)
+        self.async_update()
 
     async def async_delete(self, key: str) -> None:
         """Delete a group."""

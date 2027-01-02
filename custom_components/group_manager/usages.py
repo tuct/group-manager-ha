@@ -54,6 +54,11 @@ BILRESA_TARGETS = (
 _OWN_ENTRIES = frozenset({DOMAIN, GROUP_DOMAIN, SWITCH_AS_X_DOMAIN, BILRESA_DOMAIN})
 
 
+def own_entries() -> frozenset[str]:
+    """Integrations whose settings are not in the list of other integrations."""
+    return _OWN_ENTRIES
+
+
 @dataclass(slots=True)
 class Usage:
     """One automation, script, scene, dashboard, remote or other place."""
@@ -225,7 +230,7 @@ def _edited(
             usage = _usage(domain, key, name, config, entities, url=url)
             if _worth(usage):
                 yield usage
-        for key, name, config in _loaded(hass, domain):
+        for key, name, config in loaded(hass, domain):
             if key in configs:
                 continue
             usage = _usage(domain, key or name, name, config, entities)
@@ -234,7 +239,7 @@ def _edited(
 
 
 @callback
-def _loaded(hass: HomeAssistant, domain: str) -> Iterator[tuple[str | None, str, Any]]:
+def loaded(hass: HomeAssistant, domain: str) -> Iterator[tuple[str | None, str, Any]]:
     """The id, name and configuration of all that is loaded, also from other YAML files."""
     if domain == "scene":
         platform = hass.data.get(_SCENE_PLATFORM)

@@ -21,6 +21,8 @@ from dataclasses import dataclass, field
 import re
 from typing import Any
 
+from .const import GROUP_DOMAINS
+
 # what the user must do or know, for the panel
 NOTE_TEMPLATE = "template"  # replaced in a template
 NOTE_ACTION = "action"  # not replaced: an action that can need the old entity
@@ -304,6 +306,8 @@ class _Worker:
         new = self.entities.new(str(part.get("entity_id")))
         if new is None:
             return self._plain(part)
+        if self.entities.old_domain not in GROUP_DOMAINS:
+            return self._plain(part)  # for example the power sensor of a plug
         kind = part.get("type")
         step = {k: v for k, v in part.items() if k not in _DEVICE_KEYS}
         for key in ("trigger", "platform"):

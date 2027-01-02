@@ -59,6 +59,7 @@ async def test_websocket(hass: HomeAssistant, hass_ws_client, group_setup: None)
         "networks": {},
         "links": {},
         "show_as": {"switches": [], "lights": []},
+        "problems": 0,
         "integrations": INTEGRATIONS_JSON,
         "errors": [],
     }

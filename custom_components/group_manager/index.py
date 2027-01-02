@@ -37,12 +37,14 @@ from .const import DOMAIN, GROUP_DOMAINS, REFRESH_DELAY
 from .controls import Reader
 from .follow import async_followers
 from .group_usage import GroupUsage
+from .health import Health
 from .helpers_flow import ERR_NOT_FOUND, HelperError
 from .integration import INTEGRATIONS, for_page
 from .link import GroupLinks
 from .model import Control, Group
 from .networks import matter_networks
 from .own_groups import OwnGroups
+from .replacement import Replacements
 from .scene_repair import SceneRepair
 from .scenes import SceneInfo, SceneReader, async_scenes
 from .screens import KIND_TESSERA, Screen, ScreenReader, TesseraReader
@@ -93,6 +95,21 @@ class GroupIndex:
         )
         self.links = GroupLinks(
             hass, groups=lambda: self.groups()[0], controls=lambda: self.controls()[0]
+        )
+        self.health = Health(
+            hass,
+            groups=lambda: self.groups()[0],
+            controls=lambda: self.controls()[0],
+            screens=self._tessera_screens,
+        )
+        self.replacements = Replacements(
+            hass,
+            health=self.health,
+            own=self.own,
+            links=self.links,
+            groups=lambda: self.groups()[0],
+            screens=self._tessera_screens,
+            save_screen=self._async_save_screen,
         )
         self._dismissed: set[str] = set()
         self._store: Store[dict[str, list[str]]] = Store(
@@ -181,6 +198,7 @@ class GroupIndex:
             "screens": [s.as_dict() for s in screens],
             "networks": matter_networks(self.hass),
             "show_as": show_as,
+            "problems": self.health.problems,
             "integrations": for_page(),
             "errors": errors,
         }
@@ -212,6 +230,27 @@ class GroupIndex:
             *(self._async_refresh_part(part) for part in (*self.sources, *self.readers)),
             *(self._async_refresh_screens(reader, user_id) for reader in self.screen_readers),
         )
+        before = self.health.problems
+        try:
+            await self.health.async_lights()
+        except Exception:
+            _LOGGER.exception("Could not look for lights and switches with a problem")
+        if self.health.problems != before and self._unsubs:  # not stopped in the meantime
+            self.async_schedule()
+
+    async def async_lights(self) -> dict[str, Any]:
+        """The page Lights and switches."""
+        before = self.health.problems
+        lights = await self.health.async_lights()
+        if self.health.problems != before:
+            self.async_schedule()
+        internal = {(u["kind"], u["key"]) for uses in self.health.internal.values() for u in uses}
+        return {
+            "lights": lights,
+            "undo": self.replacements.snapshot(),
+            # places that name an entity by an id that nobody can read
+            "internal": len(internal),
+        }
 
     async def _async_refresh_part(self, part: Source | Reader) -> None:
         if (refresh := getattr(part, "async_refresh", None)) and await refresh(self.hass):
@@ -230,6 +269,8 @@ class GroupIndex:
         await self.group_usage.async_load()
         await self.links.async_load()
         await self.scene_repair.async_load()
+        await self.health.async_load()
+        await self.replacements.async_load()
         self._dismissed = set((await self._store.async_load() or {}).get("ids", []))
 
     async def async_dismiss(self, suggestion_id: str, dismissed: bool) -> None:
@@ -270,6 +311,9 @@ class GroupIndex:
             bus.async_listen(
                 EVENT_STATE_CHANGED, self._on_state, event_filter=self._members_changed
             ),
+            bus.async_listen(
+                EVENT_STATE_CHANGED, self.health.on_event, event_filter=self.health.changes
+            ),
             bus.async_listen(_EVENT_AUTOMATION_RELOADED, self._on_event),
             async_dispatcher_connect(self.hass, SIGNAL_CONFIG_ENTRY_CHANGED, self._on_entry),
         ]
@@ -277,6 +321,8 @@ class GroupIndex:
             if reader.event:
                 self._unsubs.append(bus.async_listen(reader.event, self._on_layout(reader)))
         self._unsubs.append(self.links.async_stop)
+        self.health.async_start()
+        await self.replacements.async_resume()
         self.own.async_update()
         self.links.async_update()
 
