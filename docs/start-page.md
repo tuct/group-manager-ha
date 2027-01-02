@@ -66,6 +66,8 @@ Your browser keeps this choice. The numbers on the cards do not change, because 
 4. Select **Back** to go to the page before.
 5. Select **Clear selection** to go back to the full lists.
 
+<img src="../images/start-page-selected.png" width="720" alt="The start page with example data. The scene Movie is selected. Lines go from an automation, a touch screen and a dashboard to the scene, and from the scene to a group, a lamp and a plug. Related items that are not connected to the scene are dimmed">
+
 These are the views:
 
 | View | What it shows |

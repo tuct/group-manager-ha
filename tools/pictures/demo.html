@@ -1,0 +1,99 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Group Manager with example data</title>
+<!-- The Group Manager page with example data, for the pictures of the documentation (make.py).
+     Options in the address: light, screens, lamps, part, twice, story=replace, story=combine. -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700">
+<style>
+
+body{margin:0;min-height:100vh;background:#111;--primary-color:#009ac7;--primary-background-color:#111;--card-background-color:#1c1c1c;--primary-text-color:#e1e1e1;--secondary-text-color:#9b9b9b;--divider-color:#363636;--secondary-background-color:#282828;--app-header-background-color:#1c1c1c;--app-header-text-color:#e1e1e1;color-scheme:dark;font-family:Roboto,sans-serif}
+::-webkit-scrollbar{width:0;height:0}
+#toast{position:fixed;z-index:9;left:16px;bottom:16px;display:flex;align-items:center;gap:24px;padding:14px 16px;border-radius:8px;background:#e1e1e1;color:#141414;font-size:14px}#toast[hidden]{display:none}#toast b{font-weight:500;color:#00708f}
+</style></head><body><div id="toast" hidden></div><script type="module">
+localStorage.clear(); // what the page shows does not depend on an earlier visit
+const INT=await(await fetch("../../tests/integrations.json")).json();
+const PANEL="../../custom_components/group_manager/";await import(PANEL+"frontend/group-manager-panel.js");
+const VERSION=(await(await fetch(PANEL+"manifest.json")).json()).version;
+const {lampsMock}=await import("./lamps_mock.js");const Q=new URLSearchParams(location.search);if(Q.has("light")){const s=document.createElement("style");s.textContent="body{background:#fafafa;--primary-background-color:#fafafa;--card-background-color:#fff;--primary-text-color:#141414;--secondary-text-color:#5e5e5e;--divider-color:#e0e0e0;--secondary-background-color:#e5e5e5;--app-header-background-color:#009ac7;--app-header-text-color:#fff;color-scheme:light}";document.head.append(s)}
+const STORY=Q.get("story");
+const areas={kitchen:{name:"Kitchen"},living:{name:"Living room"},patio:{name:"Patio"}};
+// example devices: name, integration, area, state, network
+const E={
+"light.counter_left":["Counter left","deconz","kitchen","on"],"light.counter_right":["Counter right","deconz","kitchen","on"],"light.dining":["Dining lamp","matter","kitchen","on","thread"],"light.window":["Window lamp","deconz","kitchen","on"],
+"light.couch_left":["Couch left","deconz","living","on"],"light.couch_right":["Couch right","deconz","living","on"],"light.corner":["Corner lamp","deconz","living","on"],"light.shelf":["Shelf lamp","matter","living","on","thread"],"switch.star":["Star plug","tasmota","living","on"],
+"light.fence":["Fence lights","esphome","patio","off"],"light.tree":["Tree lights","tasmota","patio","off"],"light.porch":["Porch lamp","deconz","patio","off"]};
+// the Zigbee lamp in the kitchen gets a Matter lamp in its place
+if(STORY==="replace"){E["light.dining"]=["Dining lamp","deconz","kitchen","on"];E["light.dining_new"]=["New dining lamp","matter","kitchen","on","thread"]}
+const PROTO={deconz:"zigbee",matter:"matter",tasmota:"tasmota",esphome:"esphome"};
+const states={},entities={},devices={},networks={};
+const set=(id,s,n)=>states[id]={entity_id:id,state:s,attributes:{friendly_name:n}};
+for(const[id,[n,p,a,s,net]]of Object.entries(E)){set(id,s,n);entities[id]={entity_id:id,platform:p,device_id:"d_"+id,area_id:a};devices["d_"+id]={id:"d_"+id,name:n,area_id:a,config_entries:["1"],identifiers:[]};if(net)networks[id]=net}
+const mem=id=>({entity_id:id,name:states[id]?.attributes.friendly_name||id,protocol:PROTO[E[id]?.[1]]||"zigbee",integration:E[id]?.[1]||"deconz",area_id:null,device_id:"d_"+id});
+const G=(source,key,name,area_id,ids)=>{const e="light."+key;set(e,"on",name);entities[e]={entity_id:e,platform:source==="own"?"group_manager":"deconz",area_id};return{id:source+":"+key,source,name,domain:"light",mechanism:source==="own"?"per_member":"native_multicast",entity_id:e,area_id,editable:source==="own",edit_url:source==="own"?null:"/config/integrations/integration/deconz",entry_id:source==="own"?key:null,options:{},warnings:[],members:ids.map(mem)}};
+let groups=[G("deconz","counter","Counter","kitchen",["light.counter_left","light.counter_right"]),null,G("deconz","couch","Couch","living",["light.couch_left","light.couch_right","light.corner"])];
+groups[1]=G("own","group_kitchen","Kitchen","kitchen",["light.counter","light.dining"]);groups.push(G("own","group_living","Living room","living",["light.couch","light.shelf","switch.star"]));
+const links={"own:group_kitchen":{enabled:true,leaders:["light.counter"],chosen:false},"own:group_living":{enabled:true,leaders:["light.couch"],chosen:false}};
+const does=(ids,part="",press="",d="on")=>Object.fromEntries(ids.map(i=>[i,[{part,press,does:[d]}]]));
+const auto=(k,n,area,ids,d="on")=>{const e="automation."+k;set(e,"on",n);entities[e]={entity_id:e,platform:"automation",area_id:area};return{id:e,kind:"automation",name:n,entity_id:e,does:does(ids,"","",d),triggers:[],buttons:[],certain:true,warning:null,edit_url:"/config/automation/edit/"+k,read_at:null,device_id:null}};
+const rem=(k,kind,n,area,b,ids)=>{devices[k]={id:k,name:n,area_id:area,config_entries:["1"],identifiers:[]};if(kind==="bilresa")networks[k]="thread";return{id:k,kind,name:n,entity_id:null,does:does(ids,b,"press","toggle"),triggers:[],buttons:[b],certain:true,warning:null,edit_url:null,read_at:null,device_id:k}};
+const controls=[rem("w1","bilresa","BILRESA scroll wheel","kitchen","Channel 1",["light.group_kitchen","light.window"]),rem("w2","deconz","TRÅDFRI remote control","living","On/off button",["light.couch"]),
+auto("cooking","Cooking","kitchen",["light.group_kitchen"]),auto("evening","Evening lights","living",["light.window","light.group_living"]),auto("movie","Movie night","living",["light.group_living"],"off"),
+auto("patio_on","Patio on at sunset","patio",["light.fence","light.tree","light.porch"]),auto("patio_off","Patio off at eleven","patio",["light.fence","light.tree","light.porch"],"off")];
+const place=(id,view,ents)=>({id:"dashboard:home/"+id,kind:"dashboard",name:"Home",url:"/home/"+id,places:[{name:view,entities:ents,url:"/home/"+id}]});
+const screens=[{id:"dashboard:home",kind:"dashboard",name:"Home",url:"/lovelace",places:[{name:"Kitchen",entities:["light.group_kitchen","light.window"],url:"/lovelace/kitchen"},{name:"Living room",entities:["light.group_living","scene.cozy","scene.movie"],url:"/lovelace/living"}],entity_id:null}];
+if(Q.has("screens")){const e="sensor.esp_screens_living_room";set(e,"4","Living room");devices.p1={id:"p1",name:"Living room screen",area_id:"living",config_entries:["1"],identifiers:[]};entities[e]={entity_id:e,platform:"mqtt",device_id:"p1"};screens.push({id:"tessera:"+e,kind:"tessera",name:"Couch screen",url:"/x_esp_screen_manager",entity_id:e,places:[{name:"Page 1",url:null,entities:["light.group_living","scene.movie"]}]})}
+let suggestions=[{id:"light:patio",domain:"light",name:"Patio lights",members:["light.fence","light.tree","light.porch"].map(mem),uses:["patio_on","patio_off"].map(k=>({entity_id:"automation."+k,name:states["automation."+k].attributes.friendly_name,edit_url:"/x",brightness:null})),existing:null,dismissed:false,screens:null}];delete suggestions[0].screens;
+const L=id=>states[id]?.attributes.friendly_name;
+const act=(d,t)=>({action:"light.turn_"+d,target:{entity_id:t}});
+const conf=c=>({id:c.id.split(".")[1],alias:c.name,triggers:[c.id.includes("patio_off")||c.id.includes("movie")?{trigger:"time",at:c.id.includes("movie")?"20:15:00":"23:00:00"}:{trigger:"sun",event:"sunset"}],actions:Object.entries(c.does).map(([e,x])=>act(x[0].does[0],e)),mode:"single"});
+let undo=null;
+const sl=(entity_id,x={})=>({entity_id,name:states[entity_id]?.attributes.friendly_name||entity_id,state:"on",brightness:null,kelvin:null,rgb:null,effect:null,old_tone:false,problem:"",...x});
+const sc=(k,name,area_id,lights,x={})=>{const id="scene."+k;set(id,"2027-01-01T18:00:00",name);entities[id]={entity_id:id,platform:"homeassistant",area_id};return{id,name,source:"homeassistant",area_id,lights,others:[],known:true,group:null,key:k,edit_url:"/config/scene/edit/"+k,undo:false,...x}};
+const WARM=[255,169,87];
+const off={state:"off"};
+let scenes=[sc("movie","Movie",'living',[sl("light.couch",{brightness:30,kelvin:2700,rgb:WARM}),sl("light.shelf",{brightness:20,rgb:[60,90,255]}),sl("switch.star",off)]),
+sc("cozy","Cozy evening",'living',[sl("light.reading_lamp",{name:"Window lamp",brightness:60,kelvin:2700,rgb:WARM,problem:"missing"}),sl("light.old_floor_lamp",{name:"Floor lamp",brightness:40,rgb:[255,120,30],problem:"missing"}),sl("light.corner",{brightness:45,kelvin:2400,rgb:[255,155,61],old_tone:true}),sl("light.shelf",{brightness:25,rgb:[180,60,255]})]),
+sc("dinner","Dinner",'kitchen',[sl("light.dining",{brightness:80,kelvin:2700,rgb:WARM}),sl("light.counter",{brightness:25,kelvin:2700,rgb:WARM}),sl("light.window",off)]),sc("porch","Porch bright","patio",[sl("light.porch",{state:""}),sl("light.fence",{state:""})],{source:"deconz",known:false,key:null,edit_url:null})];
+if(STORY==="replace")scenes.find(s=>s.key==="dinner").lights=[sl("light.group_kitchen",{brightness:50,kelvin:2700,rgb:WARM})];
+const act2=(part,press)=>[{part,press,does:["scene"]}];
+controls.find(c=>c.id==="automation.movie").does={};controls.find(c=>c.id==="automation.movie").scenes={"scene.movie":act2("","")};
+controls.find(c=>c.id==="w1").scenes={"scene.dinner":act2("Channel 1","double")};
+// only the Zigbee group: the lamps with other connections come in the story
+if(STORY==="combine"){groups=groups.filter(g=>g.entity_id!=="light.group_living");delete links["own:group_living"];delete states["light.group_living"];delete entities["light.group_living"];
+for(const k of ["movie","cozy"]){delete states["scene."+k];delete entities["scene."+k]}scenes=scenes.filter(s=>s.area_id!=="living");
+for(const c of controls){if(c.id==="automation.movie"){c.does=does(["light.couch"],"","","off");delete c.scenes}if(c.does["light.group_living"]){c.does["light.couch"]=c.does["light.group_living"];delete c.does["light.group_living"]}}
+screens[0].places[1].entities=["light.couch"]}
+const conf0={id:"cozy",name:"Cozy evening",entities:{"light.reading_lamp":{brightness:153,color_mode:"color_temp",color_temp:370,friendly_name:"Window lamp",state:"on"},"light.old_floor_lamp":{brightness:102,color_mode:"hs",hs_color:[24,88],friendly_name:"Floor lamp",state:"on"},"light.corner":{brightness:115,color_mode:"color_temp",color_temp:417,friendly_name:"Corner lamp",state:"on"},"light.shelf":{brightness:64,color_mode:"hs",hs_color:[277,76],friendly_name:"Shelf lamp",state:"on"}}};
+const scenePrev=m=>{const b=structuredClone(conf0),a={...b,entities:{}},lost={};for(const[e,v]of Object.entries(b.entities)){const x={...v};if(x.color_temp){x.color_temp_kelvin=Math.round(1e6/x.color_temp);delete x.color_temp}if(!(e in m.choices))a.entities[e]=x;else if(m.choices[e]){const n=m.choices[e];x.friendly_name=L(n);if(x.hs_color&&n==="light.tree"){lost[n]=["color"];delete x.hs_color;delete x.color_mode}a.entities[n]=x}}
+return{item:{id:"scene:cozy",kind:"scene",key:"cozy",name:"Cozy evening",url:"/x",change:true,before:b,after:a},problems:[{entity_id:"light.reading_lamp",name:"Window lamp",problem:"missing",light:true,proposal:"light.window"},{entity_id:"light.old_floor_lamp",name:"Floor lamp",problem:"missing",light:true,proposal:null}],groups:[],tones:["light.corner"],lost,empty:false}};
+// what uses the lights `from`, and how it looks with `to`
+const plan=(from,to,sel)=>{const out=[];const ch=(id,n,x={})=>({id,selected:sel?sel.includes(id):true,mode:"all",actions:n,places:1,notes:[],brightness:null,lights:from.map(L),extra:[],...x});
+ for(const c of controls){const hit=from.filter(f=>c.does[f]);if(!hit.length)continue;
+  if(c.kind==="deconz"){out.push({kind:"remote",key:c.id,name:c.name,url:null,left:["device"],choices:[],change:false,before:null,after:null});continue}
+  const k=c.kind+":"+c.id,choice=ch(k+"#all",hit.length,c.kind==="bilresa"?{target:"target"}:{});
+  if(c.kind==="bilresa"){out.push({kind:"bilresa",key:c.id,name:c.name+" · Channel 1",url:"/ikea-bilresa",left:[],choices:[choice],before:{target:from[0]},after:{target:to}});continue}
+  const b=conf(c),a={...b,actions:[]};let done=false;for(const x of b.actions){if(!from.includes(x.target.entity_id))a.actions.push(x);else if(!done){done=true;a.actions.push({...x,target:{entity_id:to}})}}
+  out.push({kind:"automation",key:b.id,name:c.name,url:c.edit_url,left:[],choices:[choice],before:b,after:a})}
+ for(const s of screens)for(const p of s.places)if(p.entities.some(e=>from.includes(e)))out.push({kind:"dashboard",key:"",name:s.name,url:p.url,left:[],choices:[ch("dash#"+p.name,1,{card:"tile",title:"",view:p.name,removed:false})],before:{views:[{title:p.name,cards:p.entities.map(e=>({type:"tile",entity:e}))}]},after:{views:[{title:p.name,cards:p.entities.map(e=>({type:"tile",entity:from.includes(e)?to:e}))}]}});
+ return out.map(i=>{const on=i.choices.some(x=>x.selected);return{notes:[],manual:false,...i,change:on,before:on?i.before:null,after:on?i.after:null}})};
+const apply=(from,to)=>{suggestions=suggestions.filter(s=>!s.members.every(m=>from.includes(m.entity_id)));for(const c of controls){if(c.kind==="deconz")continue;const hit=from.filter(f=>c.does[f]);if(!hit.length)continue;const keep=c.does[hit[0]];for(const h of hit)delete c.does[h];c.does[to]=keep}
+ for(const s of screens)for(const p of s.places)p.entities=[...new Set(p.entities.map(e=>from.includes(e)?to:e))]};
+const slug=n=>"group_"+n.toLowerCase().replace(/\W+/g,"_");
+if(Q.has("part")){const m=scenes.find(x=>x.key==="movie");m.area_id=null;entities["scene.movie"].area_id=null}
+if(Q.has("part")||Q.has("twice")){const m=scenes.find(x=>x.key==="movie");m.lights=[m.lights[0]];if(Q.has("twice"))m.lights.push(sl("light.corner",{brightness:30,rgb:[60,90,255]}))}
+const lamps=lampsMock({Q,states,entities,L,areaOf:e=>entities[e]?.area_id||null});let cb;const snap=()=>({scenes:structuredClone(scenes),groups:[...groups],links:{...links},suggestions:[...suggestions],dismissed:[],controls:controls.map(c=>({...c,does:{...c.does}})),screens:structuredClone(screens),networks,show_as:{switches:[],lights:[]},integrations:INT,errors:[],...(Q.has("lamps")?{problems:5}:{})});
+const push=()=>{cb(snap());el.hass=hass()};const wait=ms=>new Promise(r=>setTimeout(r,ms));const saved={};window.sent=[];
+const connection={subscribeMessage:async f=>{cb=f;setTimeout(push,5);return()=>{}},sendMessagePromise:async m=>{window.sent.push(m);const t=m.type.replace("group_manager/","");await wait(5);{const x=lamps(m);if(x)return structuredClone(x)}
+ if(t==="scene"){if(m.scene==="scene.cozy")return structuredClone(scenePrev(m));const g=groups.find(x=>x.entity_id==="light.couch");const V={"light.couch":{brightness:77,color_mode:"color_temp",color_temp_kelvin:2700,state:"on"}};if(Q.has("twice"))V["light.corner"]={brightness:77,color_mode:"rgb",rgb_color:[60,90,255],state:"on"};const E={};for(const[e,v]of Object.entries(V)){if(e in m.choices){if(m.choices[e])E[m.choices[e]]=v}else if(m.split.includes(e)){for(const x of g.members)if(!V[x.entity_id])E[x.entity_id]=v}else E[e]=v}const b={id:"movie",name:"Movie",entities:V},a={id:"movie",name:"Movie",entities:E};const ch=JSON.stringify(a)!==JSON.stringify(b);return{item:{id:"scene:movie",kind:"scene",key:"movie",name:"Movie",url:"/x",change:ch,before:ch?b:null,after:ch?a:null},problems:[],groups:[{entity_id:"light.couch",name:"Couch",lamps:g.members.map(x=>x.entity_id)}],tones:[],lost:{},empty:false}}
+ if(/^use_group\/(preview|start)$/.test(t)){const g=groups.find(x=>x.id===m.group);const to=g?.entity_id||"light."+slug(m.name||"x");const from=m.part?[m.part]:g.members.map(x=>x.entity_id);const items=m.add&&!m.part?[]:plan(from,to,m.selected);
+if(m.add){let d=items.find(i=>i.kind==="dashboard");if(!d)items.push(d={kind:"dashboard",key:"",name:"Home",url:"/x",left:[],choices:[],notes:[],manual:false,change:false,before:null,after:null});
+for(const e of m.add)d.choices.push({id:"dash#"+e+"+",selected:!!m.selected?.includes("dash#"+e+"+"),card:"tile",title:"",view:"Living room",removed:false,added:true,lights:[L(e)],extra:from.map(L)});
+if(!d.before&&d.choices.some(x=>x.selected)){d.change=true;d.before={views:[{title:"Living room",cards:m.add.map(e=>({type:"tile",entity:e}))}]};d.after={views:[{title:"Living room",cards:[{type:"tile",entity:to}]}]}}}for(const i of items)if(i.before)saved[i.kind+i.key]=i.before;if(t.endsWith("start"))setTimeout(()=>{apply(from,to);push()},60);return structuredClone({items,back:[],names:{},off:[]})}
+ if(t==="helper/create"){const k=slug(m.name),like=groups.find(g=>g.entity_id===m.like);const area=m.area_id||like?.area_id||m.entities.map(e=>entities[e]?.area_id).find(Boolean);groups=[...groups,G("own",k,m.name,area,m.entities)];links["own:"+k]={enabled:false,leaders:like?[m.like]:[],chosen:false};if(!like)suggestions=suggestions.map(s=>({...s,existing:"own:"+k}));push();return{entry_id:k,id:"own:"+k}}
+ if(t==="helper/update"){groups=groups.map(g=>g.entry_id===m.entry_id?{...g,name:m.name,members:m.entities.map(mem)}:g);push();return{}}
+ if(t==="link/set"){links[m.group]={...links[m.group],enabled:m.enabled};push();return{}}
+ if(t==="lovelace/config")return structuredClone(saved.dashboard);return{}}};
+const hass=()=>({states:{...states},areas,entities:{...entities},devices,connection,language:"en",callService:async()=>{},callApi:async(m,p,b)=>{const k="automation"+p.split("/").pop();if(m==="POST"){saved[k]=b;return{}}return structuredClone(saved[k])}});
+const el=document.createElement("group-manager-panel");el.panel={config:{version:VERSION}};document.body.appendChild(el);el.hass=hass();window.el=el;
+const toast=document.querySelector("#toast");window.hideToast=()=>{toast.hidden=true};
+addEventListener("hass-notification",e=>{const{message,action}=e.detail;toast.replaceChildren(message);if(action){const b=document.createElement("b");b.textContent=action.text;toast.append(b)}toast.hidden=!message});
+await document.fonts.load("500 14px Roboto");await document.fonts.load("14px Roboto");await document.fonts.load("700 14px Roboto");await wait(200);el._drawLines?.();window.ready=true;
+</script></body></html>

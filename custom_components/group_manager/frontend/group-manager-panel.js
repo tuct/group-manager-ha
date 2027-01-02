@@ -6070,6 +6070,7 @@ dialog.large p { margin: 0; }
 .ask-body { display: flex; flex-direction: column; gap: ${sp(3)}; margin: ${sp(3)} calc(-1 * ${sp(1)}); padding: ${sp(1)}; overflow: auto; }
 .ask-body h3 { font-size: ${fs("m")}; }
 .ask-body .line { display: block; }
+.field > .line { display: block; }
 .field select { display: block; margin-top: ${sp(2)}; font-weight: 400; }
 .place { display: flex; flex-direction: column; }
 .place.hand { padding-bottom: ${sp(2)}; }

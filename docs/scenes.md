@@ -20,6 +20,8 @@ A scene sets only the lights that it contains. It does not turn off the others.
 
 ## Use a group and a scene together
 
+<img src="../images/groups-and-scenes.webp" width="720" alt="An animation. One press on a remote turns on the group Couch, and a hold dims all its lights together. Two presses activate the scene Movie: the couch lights get 30% warm white, the shelf lamp gets blue, and the plug turns off. After that, the group still dims its lights. Then a new lamp replaces an old one in the group. The scene does not change, and the new lamp gets the same look">
+
 You can use the two for the same lights. For example, a press of a button toggles the group, and a double press activates a scene.
 
 A scene can contain a group or single lamps:
