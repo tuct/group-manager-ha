@@ -39,6 +39,7 @@ class BilresaReader:
             remotes.setdefault(str(node_id), device)
         registry = er.async_get(hass)
         found: dict[str, tuple[str, str | None, Does, set[str]]] = {}
+        scenes: dict[str, Does] = {}
         for entry in hass.config_entries.async_loaded_entries(BILRESA_DOMAIN):
             for subentry in entry.subentries.values():
                 if subentry.subentry_type != "binding":
@@ -60,6 +61,9 @@ class BilresaReader:
                         missing = WARNING_REMOTE_MISSING if remotes and not remote else None
                         found[node] = (name, missing, Does(), set())
                     found[node][2].add(target, [word], part, press)
+                    if word == "next_scene":
+                        for scene in _bilresa_scenes(subentry.data):
+                            scenes.setdefault(node, Does()).add(scene, [word], part, press)
                     found[node][3].add(part)
         return [
             Control(
@@ -67,6 +71,7 @@ class BilresaReader:
                 kind="bilresa",
                 name=name,
                 does=does.result(),
+                scenes=scenes[node].result() if node in scenes else {},
                 buttons=_bilresa_buttons(parts),
                 warning=missing,
                 edit_url="/ikea-bilresa",
@@ -81,6 +86,11 @@ def _bilresa_buttons(used: set[str]) -> list[str]:
     if any(part.startswith("Channel") for part in used):
         return ["Channel 1", "Channel 2", "Channel 3"]
     return ["Button 1", "Button 2"]
+
+
+def _bilresa_scenes(data: Mapping[str, Any]) -> list[str]:
+    """The scenes that a press goes through."""
+    return [s for s in data.get("scenes") or [] if isinstance(s, str) and s.startswith("scene.")]
 
 
 def _bilresa_does(data: Mapping[str, Any]) -> list[tuple[str, str, str]]:

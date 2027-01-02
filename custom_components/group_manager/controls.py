@@ -64,7 +64,8 @@ _VERB_WORDS = {
 }
 _TARGET_KEYS = ("entity_id", "device_id", "area_id", "floor_id", "label_id")
 _DEVICE_ID = re.compile(r"\b[0-9a-f]{32}\b")
-_ENTITY_ID = re.compile(rf"\b(?:{'|'.join(GROUP_DOMAINS)})\.[a-z0-9_]+\b")
+_SCENE = "scene"
+_ENTITY_ID = re.compile(rf"\b(?:{'|'.join((*GROUP_DOMAINS, _SCENE))})\.[a-z0-9_]+\b")
 _EVENT_ENTITY_ID = re.compile(r"\bevent\.[a-z0-9_]+\b")
 _ACTION = re.compile(r"^\w+$")
 
@@ -184,11 +185,12 @@ class AutomationReader:
                 _LOGGER.exception("Could not read what %s controls", entity_id)
                 continue
             for actions, certain in ((fixed, True), (selected, False)):
-                does = Does()
+                does, scenes = Does(), Does()
                 for target, words in actions.items():
                     if certain or target not in fixed:
-                        does.add(target, words)
-                if targets := does.result():
+                        (scenes if target.startswith(f"{_SCENE}.") else does).add(target, words)
+                targets, activates = does.result(), scenes.result()
+                if targets or activates:
                     found.append(
                         Control(
                             id=entity_id if certain else f"{entity_id}:template",
@@ -199,6 +201,7 @@ class AutomationReader:
                             certain=certain,
                             entity_id=entity_id,
                             edit_url=edit_url,
+                            scenes=activates,
                         )
                     )
         return found
@@ -214,7 +217,7 @@ def _steps(step: Any) -> Iterator[dict[str, Any]]:
         return
     if any(key in step for key in CONDITIONS):
         return
-    if any(key in step for key in ("action", "service", "device_id")):
+    if any(key in step for key in ("action", "service", "device_id", _SCENE)):
         yield step
         return
     for key in NESTED:
@@ -242,35 +245,58 @@ def _words(verb: str, data: Any) -> set[str]:
 def _targets(
     hass: HomeAssistant, actions: Any, resolver: Resolver
 ) -> tuple[dict[str, set[str]], dict[str, set[str]]]:
-    """What these actions do with the entities they name, and with the ones in templates."""
+    """What these actions do with the entities they name, and with the ones in templates.
+
+    Also the scenes that they activate.
+    """
     fixed: dict[str, set[str]] = {}
     selected: dict[str, set[str]] = {}
     for step in _steps(actions):
-        name = step.get("action") or step.get("service")
-        if isinstance(name, str):
-            domain, _, verb = name.partition(".")
-            if domain == "homeassistant" and (verb in _ON_OFF or "{" in verb):
-                domains = GROUP_DOMAINS
-            elif domain in GROUP_DOMAINS:
-                domains = (domain,)
-            else:
-                continue
-            places = [step, step.get("target"), step.get("data")]
-            words = _words(verb, step.get("data"))
-        elif step.get("domain") in GROUP_DOMAINS:
-            # a device action: the device is where the entity is, not a target of its own
-            domains = (step["domain"],)
-            places = [{"entity_id": step.get("entity_id")}]
-            words = _words(str(step.get("type")), step)
-        else:
+        if (step.get("action") or step.get("service")) == f"{_SCENE}.apply":
+            _applied(step.get("data"), resolver, fixed)
             continue
+        domains, places, words = _command(step)
         for place in places:
             in_fixed, in_template = _place(hass, place, resolver, domains)
             for entities, result in ((in_fixed, fixed), (in_template, selected)):
                 for entity_id in entities:
-                    if entity_id.split(".", 1)[0] in domains:
-                        result.setdefault(entity_id, set()).update(words)
+                    if (domain := entity_id.split(".", 1)[0]) in domains:
+                        does = {_SCENE} if domain == _SCENE else words
+                        result.setdefault(entity_id, set()).update(does)
     return fixed, selected
+
+
+def _command(step: dict[str, Any]) -> tuple[tuple[str, ...], list[Any], set[str]]:
+    """The domains that an action is for, the places with its targets, and what it does."""
+    name = step.get("action") or step.get("service")
+    if isinstance(name, str):
+        domain, _, verb = name.partition(".")
+        places = [step, step.get("target"), step.get("data")]
+        words = _words(verb, step.get("data"))
+        if domain == "homeassistant" and (verb in _ON_OFF or "{" in verb):
+            more = (_SCENE,) if verb == "turn_on" else ()
+            return (*GROUP_DOMAINS, *more), places, words
+        if domain in GROUP_DOMAINS or (domain == _SCENE and verb == "turn_on"):
+            return (domain,), places, words
+    elif isinstance(scene := step.get(_SCENE), str):
+        return (_SCENE,), [{"entity_id": scene}], {_SCENE}
+    elif step.get("domain") in GROUP_DOMAINS:
+        # a device action: the device is where the entity is, not a target of its own
+        places = [{"entity_id": step.get("entity_id")}]
+        return (step["domain"],), places, _words(str(step.get("type")), step)
+    return (), [], set()
+
+
+def _applied(data: Any, resolver: Resolver, fixed: dict[str, set[str]]) -> None:
+    """scene.apply has the settings of each light in the action."""
+    entities = data.get("entities") if isinstance(data, dict) else None
+    for name, value in entities.items() if isinstance(entities, dict) else ():
+        entity_id = resolver.entity(str(name))
+        if entity_id is None or entity_id.split(".", 1)[0] not in GROUP_DOMAINS:
+            continue
+        state = value.get("state") if isinstance(value, dict) else value
+        off = state is False or state == "off"
+        fixed.setdefault(entity_id, set()).update(_words("turn_off" if off else "turn_on", value))
 
 
 def _place(

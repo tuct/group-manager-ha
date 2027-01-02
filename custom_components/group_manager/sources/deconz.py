@@ -34,6 +34,7 @@ from ..const import MECHANISM_NATIVE, PROTOCOL_ZIGBEE
 from ..controls import Does, button_name, device_id
 from ..integration import Integration, register
 from ..model import Control, Group, area_of, make_member
+from ..scenes import SceneLight
 from . import WARNING_OTHER_MEMBERS, Parts, StaticSource
 
 _LOGGER = logging.getLogger(__name__)
@@ -227,9 +228,15 @@ class DeconzReader:
                 for sensor_id, sensor in hub.api.sensors.items()
                 if getattr(sensor, "type", "") == "ZHASwitch"
             }
+            scenes: dict[str, Does] = {}
             for rule in rules.values():
                 if not isinstance(rule, dict) or rule.get("status", "enabled") != "enabled":
                     continue
+                for scene, words in _rule_scenes(registry, hub, rule).items():
+                    for sensor_id, event in _rule_sensors(hub, rule).items():
+                        part, press = self._button(hub, sensor_id, event)
+                        scenes.setdefault(sensor_id, Does()).add(scene, words, part, press)
+                        does.setdefault(sensor_id, Does())
                 for target, words in _rule_does(registry, hub, rule).items():
                     for sensor_id, event in _rule_sensors(hub, rule).items():
                         part, press = self._button(hub, sensor_id, event)
@@ -245,6 +252,7 @@ class DeconzReader:
                         kind="deconz",
                         name=name if sensor_id else "Automation in deCONZ",
                         does=collected.result(buttons),
+                        scenes=scenes[sensor_id].result(buttons) if sensor_id in scenes else {},
                         buttons=buttons,
                         # the serial number is the first part, as in the deCONZ integration
                         device_id=device_id(
@@ -303,6 +311,45 @@ def _rule_does(registry: er.EntityRegistry, hub: Any, rule: dict[str, Any]) -> d
 
 
 _SCENES = {"next": "next_scene", "prev": "previous_scene"}
+
+
+def _rule_scenes(
+    registry: er.EntityRegistry, hub: Any, rule: dict[str, Any]
+) -> dict[str, set[str]]:
+    """The scenes that a rule activates: one, or for next and previous all of the group."""
+    found: dict[str, set[str]] = {}
+    for action in rule.get("actions") or []:
+        parts = str(action.get("address", "")).split("/")  # /groups/5/scenes/1/recall
+        if len(parts) < 5 or parts[1] != "groups" or parts[3] != "scenes":
+            continue
+        prefix = f"{hub.bridgeid}/groups/{parts[2]}/scenes/"
+        if word := _SCENES.get(parts[4]):
+            for entry in registry.entities.values():
+                if entry.platform == DECONZ_DOMAIN and entry.unique_id.startswith(prefix):
+                    found.setdefault(entry.entity_id, set()).add(word)
+        elif scene := registry.async_get_entity_id("scene", DECONZ_DOMAIN, prefix + parts[4]):
+            found.setdefault(scene, set()).add("scene")
+    return found
+
+
+class DeconzScenes:
+    """The scenes of the groups. Their settings are only in deCONZ."""
+
+    platform = DECONZ_DOMAIN
+
+    @callback
+    def scene(
+        self, hass: HomeAssistant, entry: er.RegistryEntry
+    ) -> tuple[str | None, list[SceneLight] | None]:
+        """The group of a scene, from its id: <bridge>/groups/5/scenes/1."""
+        address, found, _ = entry.unique_id.partition("/scenes/")
+        bridge, _, group = address.partition("/")
+        if not found:
+            return None, None
+        registry = er.async_get(hass)
+        return registry.async_get_entity_id("light", DECONZ_DOMAIN, f"{bridge}-/{group}"), None
+
+
 _FULL = 250  # deCONZ's brightness is 0 to 255; a button that is held goes to one end
 _LOW = 10
 
@@ -385,4 +432,4 @@ DECONZ = register(
 
 def make(hass: HomeAssistant, options: Mapping[str, Any]) -> Parts:
     """The groups and the rules of each gateway."""
-    return Parts(sources=[DeconzSource()], readers=[DeconzReader()])
+    return Parts(sources=[DeconzSource()], readers=[DeconzReader()], scene_readers=[DeconzScenes()])

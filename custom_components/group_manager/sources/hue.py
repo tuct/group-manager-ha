@@ -23,6 +23,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Iterator, Mapping
 from typing import Any
 
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
@@ -31,6 +32,7 @@ from ..const import MECHANISM_NATIVE, PROTOCOL_ZIGBEE
 from ..controls import Does, device_id
 from ..integration import Integration, register
 from ..model import Control, Group, area_of, make_member
+from ..scenes import SceneLight, kelvin_of, setting
 from . import WARNING_OTHER_MEMBERS, Parts, StaticSource
 
 HUE_DOMAIN = "hue"
@@ -145,6 +147,63 @@ def _action_words(action: Any) -> set[str]:
     return words
 
 
+def _scene_ids(settings: Any) -> set[str]:
+    """The scenes that an action recalls, in any of its forms."""
+    if isinstance(settings, list):
+        return {found for part in settings for found in _scene_ids(part)}
+    if not isinstance(settings, dict):
+        return set()
+    recall = settings.get("recall")
+    if isinstance(recall, dict) and recall.get("rtype") in ("scene", "smart_scene"):
+        return {str(recall.get("rid"))}
+    return {found for part in settings.values() for found in _scene_ids(part)}
+
+
+class HueScenes:
+    """The scenes of the rooms and zones, with the setting of each light."""
+
+    platform = HUE_DOMAIN
+
+    @callback
+    def scene(
+        self, hass: HomeAssistant, entry: er.RegistryEntry
+    ) -> tuple[str | None, list[SceneLight] | None]:
+        """A scene that changes with the time of day has no settings of its own."""
+        config = hass.config_entries.async_get_entry(entry.config_entry_id or "")
+        if config is None or config.state is not ConfigEntryState.LOADED:
+            return None, None
+        if config.runtime_data.api_version != 2:
+            return None, None
+        api = config.runtime_data.api
+        registry = er.async_get(hass)
+        group = api.scenes.get_group(entry.unique_id)
+        room = getattr(group, "grouped_light", None)
+        group_entity = room and registry.async_get_entity_id("light", HUE_DOMAIN, room)
+        actions = getattr(api.scenes.get(entry.unique_id), "actions", None)
+        if actions is None:
+            return group_entity, None
+        lights = []
+        for action in actions:
+            light = registry.async_get_entity_id("light", HUE_DOMAIN, action.target.rid)
+            if light:
+                lights.append(_hue_setting(light, action.action))
+        return group_entity, lights
+
+
+def _hue_setting(entity_id: str, action: Any) -> SceneLight:
+    """The setting of one light, in the words of Home Assistant."""
+    attributes: dict[str, Any] = {}
+    if (dimming := action.dimming) is not None:
+        attributes["brightness"] = dimming.brightness / 100 * 255
+    white = action.color_temperature
+    if white is not None and white.mirek:
+        attributes["color_temp_kelvin"] = kelvin_of(white.mirek)
+    elif action.color is not None:
+        attributes["xy_color"] = (action.color.xy.x, action.color.xy.y)
+    on = action.on is None or action.on.on
+    return setting(entity_id, "on" if on else "off", attributes)
+
+
 class HueReader:
     """The remotes that the user set in the Hue app."""
 
@@ -193,7 +252,8 @@ class HueReader:
             symbol = _DIMMER_BUTTONS.get(number) if model.startswith(_DIMMER_MODELS) else None
             return symbol or f"Button {number}"
 
-        does = Does()
+        does, scenes = Does(), Does()
+        registry = er.async_get(hass)
         used: set[int] = set()
         for key, part in parts.items():
             number = numbers.get(key, 0) if isinstance(key, str) else key
@@ -206,6 +266,9 @@ class HueReader:
                     words.add("dim")  # what a dial is for; the settings do not say it
                 for target in targets if words else ():
                     does.add(target, words, button, press)
+                for scene_id in sorted(_scene_ids(part.get(event))):
+                    if scene := registry.async_get_entity_id("scene", HUE_DOMAIN, scene_id):
+                        scenes.add(scene, words & {"scene", "next_scene"}, button, press)
         buttons = [name(number) for number in sorted({*numbers.values(), *used} - {0})]
         if "rotary" in parts:
             buttons.append(_DIAL)
@@ -214,6 +277,7 @@ class HueReader:
             kind=SOURCE_HUE,
             name=str(device.metadata.name) if device else "Hue remote",
             does=does.result(buttons),
+            scenes=scenes.result(buttons),
             buttons=buttons,
             device_id=device_id(hass, identifiers={(HUE_DOMAIN, remote)}),
         )
@@ -270,4 +334,4 @@ HUE = register(
 
 def make(hass: HomeAssistant, options: Mapping[str, Any]) -> Parts:
     """The rooms and zones, and the remotes."""
-    return Parts(sources=[HueSource()], readers=[HueReader()])
+    return Parts(sources=[HueSource()], readers=[HueReader()], scene_readers=[HueScenes()])

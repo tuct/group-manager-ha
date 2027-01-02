@@ -19,6 +19,7 @@ from ..model import Group, area_of, device_entities, make_member
 
 if TYPE_CHECKING:
     from ..controls import Reader, TriggerReader
+    from ..scenes import SceneReader
 
 # a native group with no entity in Home Assistant (ZHA makes none for an empty group)
 WARNING_NO_ENTITY = "no_entity"
@@ -49,6 +50,7 @@ class Parts:
     sources: list[Source] = field(default_factory=list)
     readers: list[Reader] = field(default_factory=list)
     trigger_readers: list[TriggerReader] = field(default_factory=list)
+    scene_readers: list[SceneReader] = field(default_factory=list)
 
 
 class StaticSource:

@@ -67,6 +67,7 @@ def async_register(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_show_as_start)
     websocket_api.async_register_command(hass, ws_show_as_finish)
     websocket_api.async_register_command(hass, ws_show_as_remote)
+    websocket_api.async_register_command(hass, ws_scene)
     websocket_api.async_register_command(hass, ws_link_set)
     websocket_api.async_register_command(hass, ws_zha_read_bindings)
 
@@ -360,6 +361,40 @@ async def ws_use_group_remote(
 ) -> None:
     """Change the binding of a BILRESA remote to what the start gave, or back."""
     await _use_group(hass, connection, msg, "remote")
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): "group_manager/scene",
+        # preview changes nothing. start and revert give what the panel must save
+        probatio.Required("step"): probatio.In(("preview", "start", "revert")),
+        probatio.Required("scene"): cv.entity_id,
+        # by entity in the scene: the one in its place; empty: none
+        probatio.Optional("choices", default={}): {str: str},
+        probatio.Optional("split", default=[]): [str],  # groups, to set each lamp separately
+    }
+)
+@websocket_api.async_response
+async def ws_scene(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Repair a scene, or go back."""
+    if (index := _index(hass)) is None:
+        connection.send_error(msg["id"], ERR_NOT_LOADED, "Group Manager is not set up")
+        return
+    change, scene = index.scene_repair, msg["scene"]
+    try:
+        if msg["step"] == "revert":
+            result = await change.async_revert(scene)
+        elif msg["step"] == "start":
+            result = await change.async_start(scene, msg["choices"], msg["split"])
+        else:
+            result = await change.async_preview(scene, msg["choices"], msg["split"])
+    except helpers_flow.HelperError as err:
+        connection.send_error(msg["id"], err.code, str(err))
+        return
+    connection.send_result(msg["id"], result)
 
 
 @websocket_api.require_admin

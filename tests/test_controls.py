@@ -61,6 +61,39 @@ def light_on(**target: Any) -> dict[str, Any]:
 # ---- automations ----
 
 
+async def test_automation_scenes(hass: HomeAssistant) -> None:
+    """Each way to activate a scene. It is no control of the lights in it."""
+    for name in ("one", "two", "three", "four", "off"):
+        add_entity(hass, "homeassistant", f"scene.{name}")
+    add_entity(hass, "x", "light.a")
+    add_entity(hass, "x", "light.b")
+    fixed, selected = await automation(
+        hass,
+        [
+            {"action": "scene.turn_on", "target": {"entity_id": "scene.one"}},
+            {"scene": "scene.two"},
+            {
+                "action": "homeassistant.turn_on",
+                "target": {"entity_id": ["scene.three", "light.a"]},
+            },
+            {
+                "action": "scene.turn_on",
+                "target": {"entity_id": "{{ 'scene.four' if now() else 'scene.one' }}"},
+            },
+            {"scene": "scene.off", "enabled": False},
+            {
+                "action": "scene.apply",
+                "data": {"entities": {"light.b": {"state": "on", "brightness": 9}, "fan.x": "on"}},
+            },
+        ],
+    )
+    assert did(fixed) == {"light.a": "on", "light.b": "dim"}
+    once = [{"part": "", "press": "", "does": ["scene"]}]
+    assert fixed.scenes == dict.fromkeys(("scene.one", "scene.three", "scene.two"), once)
+    assert (did(selected), selected.scenes) == ({}, {"scene.four": once})
+    assert not selected.certain
+
+
 async def test_automation_branches(hass: HomeAssistant) -> None:
     """Every branch counts; a disabled action, other domains and conditions do not."""
     for name in ("a", "b", "c", "d", "e"):
@@ -436,6 +469,7 @@ async def test_deconz_rules(hass: HomeAssistant, deconz: Any) -> None:
         "Old remote": {"light.sofa": "Button 1 press: on; Button 2 press: on"},
         "Unused remote": {},
     }
+    assert not any(c.scenes for c in found.values())  # its scenes have no entity
     assert found["Hall remote"].buttons == [
         "On/off button",
         "Brighter button",
@@ -450,6 +484,32 @@ async def test_deconz_rules(hass: HomeAssistant, deconz: Any) -> None:
     found = {c.name: c for c in reader.controls(hass)}
     assert found["Desk remote"].device_id == device.id
     assert found["Hall remote"].device_id is None
+
+
+async def test_deconz_scenes(hass: HomeAssistant, deconz: Any) -> None:
+    """A button for one scene, and one that goes through all scenes of the group."""
+    for group, number in ((5, 1), (5, 2), (6, 1)):
+        unique_id = f"BRIDGE/groups/{group}/scenes/{number}"
+        add_entity(hass, "deconz", f"scene.s{group}{number}", unique_id=unique_id)
+    deconz.answers.append(
+        {
+            "1": {"conditions": press("7", 1002), "actions": act("/groups/5/scenes/2/recall")},
+            "2": {"conditions": press("7", 2002), "actions": act("/groups/5/scenes/next/recall")},
+        }
+    )
+    reader = DeconzReader()
+    await reader.async_refresh(hass)
+    found = {c.name: c for c in reader.controls(hass)}["Hall remote"]
+    assert found.scenes == {
+        "scene.s51": [{"part": "Button 2", "press": "press", "does": ["next_scene"]}],
+        "scene.s52": [
+            {"part": "Button 1", "press": "press", "does": ["scene"]},
+            {"part": "Button 2", "press": "press", "does": ["next_scene"]},
+        ],
+    }
+    assert did(found) == {
+        "light.living": "Button 1 press: scene; Button 2 press: next_scene",
+    }
 
 
 @pytest.mark.parametrize(
@@ -797,7 +857,12 @@ async def test_hue_remotes(hass: HomeAssistant) -> None:
     ]
     entry.mock_state(hass, ConfigEntryState.LOADED)
     entry.runtime_data = hue_bridge(instances)
+    add_entity(hass, "hue", "scene.sunset", unique_id="s", entry=entry)
     first, second = HueReader().controls(hass)
+    assert first.scenes == {
+        "scene.sunset": [{"part": "On button", "press": "press", "does": ["scene"]}]
+    }
+    assert second.scenes["scene.sunset"][0]["part"] == "Button 2"
     assert (first.name, first.device_id, first.kind) == ("Dimmer", dimmer.id, "hue")
     assert first.buttons == ["On button", "Brighter button", "Darker button", "Off button"]
     assert did(first) == {

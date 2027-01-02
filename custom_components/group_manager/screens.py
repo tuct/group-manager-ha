@@ -42,7 +42,9 @@ _LOGGER = logging.getLogger(__name__)
 KIND_DASHBOARD = "dashboard"
 KIND_TESSERA = "tessera"
 
-_ENTITY_ID = re.compile(rf"(?:{'|'.join(GROUP_DOMAINS)})\.[a-z0-9_]+")
+_ENTITY_ID = re.compile(rf"(?:{'|'.join((*GROUP_DOMAINS, 'scene'))})\.[a-z0-9_]+")
+# the name of an action looks like an entity: "light.turn_on"
+_ACTION_NAMES = frozenset({"action", "perform_action", "service"})
 # cards that show something, and have nothing to control it with
 _DISPLAY_CARDS = frozenset(
     {"calendar", "gauge", "history-graph", "logbook", "map", "markdown", "sensor"}
@@ -102,7 +104,7 @@ class ScreenReader(Protocol):
 
 
 def entities_in(layout: Any) -> set[str]:
-    """The lights and switches that this part of a layout can control."""
+    """The lights, switches and scenes that this part of a layout can control."""
     found: set[str] = set()
     parts = [layout]
     while parts:
@@ -110,7 +112,11 @@ def entities_in(layout: Any) -> set[str]:
         if isinstance(part, dict):
             kind = part.get("type")
             if not (isinstance(kind, str) and kind in _DISPLAY_CARDS):
-                parts += [value for key, value in part.items() if key not in _RULES]
+                parts += [
+                    value
+                    for key, value in part.items()
+                    if key not in _RULES and not (key in _ACTION_NAMES and isinstance(value, str))
+                ]
         elif isinstance(part, list):
             parts += part
         elif isinstance(part, str) and _ENTITY_ID.fullmatch(part):

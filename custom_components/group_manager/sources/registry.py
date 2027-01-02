@@ -29,4 +29,5 @@ def make_all(hass: HomeAssistant, options: Mapping[str, Any]) -> Parts:
         sources=[source for part in parts for source in part.sources],
         readers=[reader for part in parts for reader in part.readers],
         trigger_readers=[reader for part in parts for reader in part.trigger_readers],
+        scene_readers=[reader for part in parts for reader in part.scene_readers],
     )

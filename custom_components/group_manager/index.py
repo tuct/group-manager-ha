@@ -11,8 +11,9 @@ The snapshot also has the groups to suggest (suggestions.py). They follow the
 automations and scripts; the index keeps the ones the user dismissed. It has
 what controls each light and group (controls.py), the dashboards and Tessera
 screens they are on (screens.py), the network of each Matter device
-(networks.py), and the switches that can be lights (show_as.py). The index also
-runs the link that keeps hybrid groups together (link.py).
+(networks.py), the scenes (scenes.py), and the switches that can be lights
+(show_as.py). The index also runs the link that keeps hybrid groups together
+(link.py).
 """
 
 from __future__ import annotations
@@ -42,6 +43,8 @@ from .link import GroupLinks
 from .model import Control, Group
 from .networks import matter_networks
 from .own_groups import OwnGroups
+from .scene_repair import SceneRepair
+from .scenes import SceneInfo, SceneReader, async_scenes
 from .screens import KIND_TESSERA, Screen, ScreenReader, TesseraReader
 from .show_as import ShowAs
 from .sources import Source
@@ -54,7 +57,8 @@ _LOGGER = logging.getLogger(__name__)
 _WATCHED_ENTRY_DOMAINS = frozenset({DOMAIN, "group", "matter", "switch_as_x"})
 # what the suggestions come from; a script has no event for a reload, but its state
 # goes and comes back
-_SUGGESTION_DOMAINS = frozenset({"automation", "script"})
+# the same for a scene
+_SUGGESTION_DOMAINS = frozenset({"automation", "script", "scene"})
 _EVENT_AUTOMATION_RELOADED = "automation_reloaded"
 _STORAGE_VERSION = 1
 
@@ -69,6 +73,8 @@ class GroupIndex:
         readers: Sequence[Reader] = (),
         screen_readers: Sequence[ScreenReader] = (),
         entry: ConfigEntry | None = None,
+        *,
+        scene_readers: Sequence[SceneReader] = (),
     ) -> None:
         """Ask the sources for groups, and the readers for what controls them and shows them."""
         self.hass = hass
@@ -76,6 +82,8 @@ class GroupIndex:
         self.sources = [*sources, self.own]
         self.readers = readers
         self.screen_readers = screen_readers
+        self.scene_readers = scene_readers
+        self.scene_repair = SceneRepair(hass, lambda: self.groups()[0])
         self.show_as = ShowAs(hass, self._tessera_screens, self._async_save_screen)
         self.group_usage = GroupUsage(
             hass,
@@ -155,8 +163,18 @@ class GroupIndex:
         except Exception as err:
             _LOGGER.exception("Could not look for switches that can be lights")
             errors.append({"source": "show_as", "error": str(err) or type(err).__name__})
+        scenes: list[SceneInfo] = []
+        try:
+            scenes = async_scenes(self.hass, groups, self.scene_readers)
+            can_undo = self.scene_repair.can_undo()
+            for scene in scenes:
+                scene.undo = scene.id in can_undo
+        except Exception as err:
+            _LOGGER.exception("Could not read the scenes")
+            errors.append({"source": "scenes", "error": str(err) or type(err).__name__})
         return {
             "groups": [g.as_dict() for g in groups],
+            "scenes": [asdict(s) for s in scenes],
             "links": self.links.snapshot(groups, controls),
             "suggestions": suggestions,
             "dismissed": sorted(self._dismissed),
@@ -212,6 +230,7 @@ class GroupIndex:
         await self.show_as.async_load()
         await self.group_usage.async_load()
         await self.links.async_load()
+        await self.scene_repair.async_load()
         self._dismissed = set((await self._store.async_load() or {}).get("ids", []))
 
     async def async_dismiss(self, suggestion_id: str, dismissed: bool) -> None:

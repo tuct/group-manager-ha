@@ -137,19 +137,33 @@ def has(text: str, *patterns: str) -> None:
 # ---- the integrations in Home Assistant ----
 
 
+_SCENE = {"id": "1", "name": "S", "lightcount": 2, "transitiontime": 0}
+
+
 @check("deCONZ: groups, rules and button names (sources/deconz.py)")
 async def deconz(hass: core.HomeAssistant) -> None:
     """The real gateway object and library, with the answers of a gateway."""
     from pydeconz import DeconzSession
 
-    from custom_components.group_manager.sources.deconz import DeconzReader, DeconzSource
+    from custom_components.group_manager.sources.deconz import (
+        DeconzReader,
+        DeconzScenes,
+        DeconzSource,
+    )
     from homeassistant.components.deconz.const import CONF_MASTER_GATEWAY
     from homeassistant.components.deconz.hub import DeconzHub
     from homeassistant.components.deconz.light import DeconzGroup, DeconzLight
+    from homeassistant.components.deconz.scene import DeconzScene
 
     state = {"on": True, "reachable": True, "bri": 100}
     light = {"etag": "x", "manufacturername": "m", "modelid": "m", "swversion": "1"}
-    group = {"action": {}, "devicemembership": [], "etag": "x", "scenes": [], "type": "LightGroup"}
+    group = {
+        "action": {},
+        "devicemembership": [],
+        "etag": "x",
+        "scenes": [_SCENE],
+        "type": "LightGroup",
+    }
     rule = {
         "status": "enabled",
         "conditions": [
@@ -206,7 +220,8 @@ async def deconz(hass: core.HomeAssistant) -> None:
         unique_id="BRIDGE",
     )
     hub = DeconzHub(hass, entry, api)
-    hub.entities["light"] = set()  # the light platform does this when it starts
+    # the platforms do this when they start
+    hub.entities |= {"light": set(), "scene": set()}
     entry.runtime_data = hub
     add_entity(hass, entry, "light.den", DeconzGroup(api.groups["5"], hub).unique_id)
     for key, name in (("1", "light.one"), ("2", "light.two")):
@@ -223,6 +238,11 @@ async def deconz(hass: core.HomeAssistant) -> None:
     same(control.name, "Remote", "the remote")
     wanted = {"light.den": [{"part": "On/off button", "press": "press", "does": ["on"]}]}
     same(control.does, wanted, "what the remote does")
+
+    (scene,) = api.scenes.values()
+    add_entity(hass, entry, "scene.den", unique_id := DeconzScene(scene, hub).unique_id)
+    found_scene = DeconzScenes().scene(hass, er.async_get(hass).async_get("scene.den"))
+    same(found_scene, ("light.den", None), f"the group of the scene {unique_id}")
 
 
 @check("ZHA: groups (sources/zha.py)")
@@ -383,6 +403,21 @@ async def hue_remotes(hass: core.HomeAssistant) -> None:
         if "Dial" not in control.buttons or not control.does:
             raise AssertionError(f"a tap dial with no dial or no lights: {control}")
 
+    _hue_scenes(hass, entry, data)
+
+
+def _hue_scenes(hass: core.HomeAssistant, entry: Any, data: list[dict[str, Any]]) -> None:
+    from custom_components.group_manager.scenes import async_scenes
+    from custom_components.group_manager.sources.hue import HueScenes
+
+    for item in data:
+        if item["type"] in ("scene", "smart_scene"):
+            add_entity(hass, entry, f"scene.{item['id'].replace('-', '_')}", item["id"])
+    scenes = async_scenes(hass, [], [HueScenes()])
+    lit = [light for scene in scenes for light in scene.lights if light.brightness and light.rgb]
+    if not lit:
+        raise AssertionError(f"no scene with a brightness and a color: {scenes}")
+
 
 @check("Z-Wave: associations (sources/zwave.py)")
 async def zwave(hass: core.HomeAssistant) -> None:
@@ -519,6 +554,29 @@ async def core_parts(hass: core.HomeAssistant) -> None:
 
 
 # ---- what is not in Home Assistant ----
+
+
+@check("Home Assistant: the settings of a scene (scenes.py)")
+async def scenes(hass: core.HomeAssistant) -> None:
+    """A real scene, its id, and how Home Assistant sets its lights."""
+    from custom_components.group_manager.scenes import async_scenes
+    from homeassistant.components.config import scene as editor
+    from homeassistant.components.light import reproduce_state
+    from homeassistant.setup import async_setup_component
+
+    white = {"state": "on", "brightness": 255, "color_mode": "color_temp"}
+    states = [
+        {"id": "1", "name": "A", "entities": {"light.a": white | {"color_temp_kelvin": 3000}}}
+    ]
+    config = {"scene": [{"platform": "homeassistant", "states": states}]}
+    if not await async_setup_component(hass, "scene", config):
+        raise AssertionError("the scenes do not load")
+    await hass.async_block_till_done()
+    (scene,) = async_scenes(hass, [])
+    light = scene.lights[0]
+    same((scene.key, light.brightness, light.kelvin), ("1", 100, 3000), "the scene")
+    has(inspect.getsource(reproduce_state), r"COLOR_TEMP_KELVIN", r"COLOR_MODE")
+    has(inspect.getsource(editor), r"SCENE_CONFIG_PATH", r"SERVICE_RELOAD")
 
 
 @check("Zigbee2MQTT: names and topics in its newest source (sources/z2m.py)")

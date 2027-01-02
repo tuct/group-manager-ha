@@ -51,6 +51,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: GroupManagerConfigEntry)
         [AutomationReader(parts.trigger_readers), *parts.readers],
         [DashboardReader(), TesseraReader()],
         entry,
+        scene_readers=parts.scene_readers,
     )
     await index.async_load()
     entry.runtime_data = index

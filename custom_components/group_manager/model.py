@@ -80,6 +80,9 @@ class Control:
     edit_url: str | None = None
     read_at: str | None = None  # when a remote was asked (ZHA)
     device_id: str | None = None  # the remote, if it is known
+    # the scenes it activates, in the form of does. A scene sets each light in its own way, so
+    # it does not count as control of the lights
+    scenes: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
 
 
 @callback
