@@ -27,6 +27,7 @@ from homeassistant.helpers.json import json_dumps
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
+from .by_hand import BILRESA, BILRESA_URL, bindings, targets
 from .const import DOMAIN, GROUP_DOMAINS, SOURCE_HELPER, SOURCE_OWN
 from .model import (
     SWITCH_AS_X,
@@ -39,18 +40,16 @@ from .model import (
     shown_switch,
 )
 from .parts import ANY_ID
-from .screens import Screen
+from .screens import KIND_TESSERA, Screen
 from .usages import (
     ENERGY,
     ENERGY_URL,
     async_dashboards,
     async_energy,
-    bindings,
+    helper_entries,
     loaded,
-    own_entries,
     plain,
     read_files,
-    targets,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -567,22 +566,22 @@ class Health:
         for screen in self._screens():
             entities = [e for p in screen.places for e in p.entities]
             key = screen.entity_id or screen.id
-            found.append((_use("tessera", key, screen.name, screen.url), entities))
+            found.append((_use(KIND_TESSERA, key, screen.name, screen.url), entities))
         return found
 
     @callback
     def _remotes(self) -> Iterator[tuple[dict[str, Any], Any]]:
         """The remotes that control lights without an automation."""
         for _entry, subentry in bindings(self.hass):
-            use = _use("bilresa", subentry.subentry_id, subentry.title, "/ikea-bilresa")
+            use = _use(BILRESA, subentry.subentry_id, subentry.title, BILRESA_URL)
             yield use, targets(subentry.data)
         for control in self._controls():
-            if control.kind not in ("automation", "script", "bilresa"):
+            if control.kind not in ("automation", "script", BILRESA):
                 yield _use("remote", control.id, control.name, control.edit_url), [*control.does]
 
     @callback
     def _entries(self, groups: list[Group]) -> Iterator[tuple[dict[str, Any], Any]]:
-        """The groups, and the settings of other integrations."""
+        """The groups, and the options of helpers."""
         entities = {}
         for entry in self.hass.config_entries.async_entries():
             if entry.domain == "group":
@@ -590,13 +589,9 @@ class Health:
             elif entry.domain == DOMAIN:
                 for key, subentry in entry.subentries.items():
                     entities[f"{SOURCE_OWN}:{key}"] = subentry.data.get("entities")
-            elif entry.domain not in own_entries():
-                url = f"/config/integrations/integration/{entry.domain}"
-                parts = [entry.data, entry.options, *(s.data for s in entry.subentries.values())]
-                yield (
-                    _use("integration", entry.entry_id, entry.title, url),
-                    [dict(p) for p in parts],
-                )
+        for entry in helper_entries(self.hass):
+            url = f"/config/integrations/integration/{entry.domain}"
+            yield _use("integration", entry.entry_id, entry.title, url), dict(entry.options)
         for group in groups:
             # with the members that the source leaves out because they are gone
             members = entities.get(group.id) or [m.entity_id for m in group.members]

@@ -607,6 +607,24 @@ async def bilresa(_hass: core.HomeAssistant) -> None:
     has(text, r'DOMAIN = "ikea_bilresa"', *(rf'= "{name}"' for name in names.split()))
 
 
+@check("Tessera: the sensor with the layout of a screen (screens.py)")
+async def tessera(_hass: core.HomeAssistant) -> None:
+    """Its name, and the names of what is in it."""
+    app = "MaxGramser/homeassistant_espscreen/HEAD/screen_manager/"
+    has(
+        await source_of(f"{app}app/manager/layouts.py"),
+        r"'sensor\.esp_screens_'",
+        r"layout_snapshot",
+    )
+    snapshot = await source_of(f"{app}app/core/snapshot.py")
+    has(
+        snapshot,
+        *(rf"'{name}':" for name in ["screen", "tiles", "entity", "page", "number", "title"]),
+    )
+    has(snapshot, r"'page_list'")
+    has(await source_of(f"{app}config.yaml"), r"slug: esp_screen_manager")
+
+
 @check("Matter Binding Helper: the attributes of a group (sources/matter_helper.py)")
 async def matter_helper(_hass: core.HomeAssistant) -> None:
     """matter_group_id marks the group, and entity_id has the members."""

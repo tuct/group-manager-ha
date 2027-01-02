@@ -24,13 +24,12 @@ Group Manager can change these places:
 
 - Automations, scripts and scenes that you can edit in Home Assistant.
 - Dashboards that are not in YAML.
-- Bindings of the IKEA BILRESA integration.
 
-It also changes the tiles on Tessera screens. It does not change automations from blueprints, YAML files or the settings of other integrations. If a template selects the entity, it changes only templates where the use of each ID is clear.
+It does not change automations from blueprints, YAML files or the settings of other integrations. For IKEA BILRESA remotes and Tessera screens, it shows what to change, and **Verify** checks the result. Refer to [Change a remote or a screen only one time](controls.md#change-a-remote-or-a-screen-only-one-time). If a template selects the entity, it changes only templates where the use of each ID is clear.
 
 Home Assistant removes comments from `automations.yaml`, `scripts.yaml` and `scenes.yaml` when it saves a change. This is the same as in its editor.
 
-To go back, select **Undo** in the message, or select **Show as switch** on the page of the light. The light stays until nothing uses it.
+To go back, select **Undo** in the message, or select **Show as switch** on the page of the light. The light stays until Group Manager finds no use of it. Before you go back, check the [integrations that Group Manager does not read](integrations.md#helpers-and-other-integrations).
 
 If a switch does not control a lamp, select **Dismiss** on its page.
 

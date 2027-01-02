@@ -22,7 +22,31 @@ Group Manager reads the cards, badges and actions of your dashboards. It does no
 - Cards that only show data, for example graphs.
 - Cards that find their entities with a template or an area.
 
-Tessera screens need the Tessera Screen Manager app on the same Home Assistant. Group Manager reads the screens each time that you open the page. A crossed-out icon shows a screen that is not available.
+Tessera screens need the Tessera Screen Manager app. Tessera makes one sensor for each screen, and Group Manager reads the tiles from this sensor. The page shows a change of the tiles automatically. A crossed-out icon shows a screen that is not available. After a restart of Home Assistant, a screen that is off can be missing until it is on again.
+
+## Change a remote or a screen only one time
+
+Some remotes and screens have their settings in a different app. Examples are IKEA BILRESA remotes, Tessera screens, and remotes in deCONZ, ZHA, Zigbee2MQTT, Philips Hue and Z-Wave. Group Manager shows these settings, but it does not change them.
+
+Select a group there, not single lights. You then make this change only one time. When you replace a light later, you change only the group. The remote and the screen stay as they are.
+
+| Remote or screen | Group to select |
+|---|---|
+| IKEA BILRESA, Tessera | A group in Home Assistant, for example a Group Manager group. |
+| deCONZ, ZHA, Zigbee2MQTT, Philips Hue, Z-Wave | A group of the same system, if the system has groups. To add other lights, make a [hybrid group](hybrid-groups.md) around it. |
+
+A group can have only one light. This is useful for a light that you will possibly replace.
+
+For IKEA BILRESA and Tessera, Group Manager shows what to change, and it can check the result:
+
+1. Find the list **Change these yourself**. It shows in the preview, and after the change.
+2. Read each step. It shows the button or the page, the old light, and what to select.
+3. If you do not have a group for the light, select **Create group** after the change.
+4. Select **Open IKEA BILRESA** or **Open Tessera**. The link opens a new tab.
+5. Make the changes, and save them.
+6. Go back to Group Manager, and select **Verify**.
+
+Each step then shows **Done** or **Not changed yet**. If Group Manager cannot read the remote or the screen, it tells you.
 
 ## Find what a remote does
 

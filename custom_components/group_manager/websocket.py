@@ -9,8 +9,8 @@
 * group_manager/suggestion/dismiss: dismiss a suggested group, or bring it back.
 * group_manager/show_as/preview | start | finish: show switches as lights, and use the
   lights in their place. With the record of an earlier change: the way back.
-* group_manager/show_as/remote: change a binding of a BILRESA remote (show_as.py).
-* group_manager/tiles: save the tiles of a Tessera screen, for one of the two (screens.py).
+* group_manager/by_hand/check: verify what the user changed on BILRESA remotes and Tessera
+  screens (by_hand.py). Group Manager does not change these.
 * group_manager/lights: all lights and switches with their uses, and the dead ones (health.py).
 * group_manager/lights/keep: an unavailable one is still there: do not ask about it.
 * group_manager/lights/change: replace one, swap two or remove dead ones (replacement.py).
@@ -34,6 +34,7 @@ from homeassistant.helpers import (
 )
 
 from . import helpers_flow
+from .by_hand import KINDS as BY_HAND
 from .const import DOMAIN, GROUP_DOMAINS, SOURCE_HELPER, SOURCE_OWN
 from .replacement import ID, PLACES, READABLE, REMOVE, REPLACE, SWAP, Replacements
 from .sources.zha import ReadError, ZhaReader
@@ -65,12 +66,10 @@ def async_register(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_suggestion_dismiss)
     websocket_api.async_register_command(hass, ws_use_group_preview)
     websocket_api.async_register_command(hass, ws_use_group_start)
-    websocket_api.async_register_command(hass, ws_use_group_remote)
-    websocket_api.async_register_command(hass, ws_tiles)
+    websocket_api.async_register_command(hass, ws_check_by_hand)
     websocket_api.async_register_command(hass, ws_show_as_preview)
     websocket_api.async_register_command(hass, ws_show_as_start)
     websocket_api.async_register_command(hass, ws_show_as_finish)
-    websocket_api.async_register_command(hass, ws_show_as_remote)
     websocket_api.async_register_command(hass, ws_scene)
     websocket_api.async_register_command(hass, ws_lights)
     websocket_api.async_register_command(hass, ws_lights_keep)
@@ -107,9 +106,7 @@ def ws_groups(
     connection.send_result(msg["id"])
     send()
     # deCONZ does not tell when its rules change: read them for each panel that opens
-    hass.async_create_background_task(
-        index.async_refresh(connection.user.id), "group_manager_refresh"
-    )
+    hass.async_create_background_task(index.async_refresh(), "group_manager_refresh")
 
 
 _MEMBERS = probatio.All(cv.ensure_list, [cv.entity_id])
@@ -356,23 +353,6 @@ async def ws_use_group_start(
 @websocket_api.require_admin
 @websocket_api.websocket_command(
     {
-        probatio.Required("type"): "group_manager/use_group/remote",
-        probatio.Required("group"): str,
-        probatio.Required("subentry_id"): str,
-        probatio.Optional("back", default=False): bool,
-    }
-)
-@websocket_api.async_response
-async def ws_use_group_remote(
-    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
-) -> None:
-    """Change the binding of a BILRESA remote to what the start gave, or back."""
-    await _use_group(hass, connection, msg, "remote")
-
-
-@websocket_api.require_admin
-@websocket_api.websocket_command(
-    {
         probatio.Required("type"): "group_manager/scene",
         # preview changes nothing. start and revert give what the panel must save
         probatio.Required("step"): probatio.In(("preview", "start", "revert")),
@@ -407,33 +387,25 @@ async def ws_scene(
 @websocket_api.require_admin
 @websocket_api.websocket_command(
     {
-        probatio.Required("type"): "group_manager/tiles",
-        probatio.Exclusive("group", "for"): str,
-        probatio.Exclusive("record", "for"): str,
-        probatio.Exclusive("change", "for"): str,
-        probatio.Required("screen"): cv.entity_id,
-        probatio.Optional("back", default=False): bool,
+        probatio.Required("type"): "group_manager/by_hand/check",
+        probatio.Required("places"): [
+            {
+                probatio.Required("kind"): probatio.In(sorted(BY_HAND)),
+                probatio.Required("key"): str,
+                probatio.Required("steps"): [{str: str}],
+            }
+        ],
     }
 )
-@websocket_api.async_response
-async def ws_tiles(
+@callback
+def ws_check_by_hand(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
-    """Save the tiles of a Tessera screen as a start of use_group or show_as gave them, or back."""
+    """Verify what the user changed on remotes and screens. Changes nothing."""
     if (index := _index(hass)) is None:
         connection.send_error(msg["id"], ERR_NOT_LOADED, "Group Manager is not set up")
         return
-    change = index.show_as if "record" in msg else index.group_usage
-    if "change" in msg:
-        change = index.replacements
-    key = msg.get("change") or msg.get("record") or msg.get("group", "")
-    try:
-        await change.async_tiles(key, msg["screen"], connection.user.id, back=msg["back"])
-    except helpers_flow.HelperError as err:
-        connection.send_error(msg["id"], err.code, str(err))
-        return
-    index.async_schedule()
-    connection.send_result(msg["id"])
+    connection.send_result(msg["id"], index.check_by_hand(msg["places"]))
 
 
 @websocket_api.require_admin
@@ -475,7 +447,7 @@ async def ws_lights_keep(
         probatio.Required("type"): "group_manager/lights/change",
         # preview changes nothing. start and revert give what the panel must save; then finish
         probatio.Required("step"): probatio.In(
-            ("preview", "start", "remote", "revert_preview", "revert", "forget")
+            ("preview", "start", "revert_preview", "revert", "forget")
         ),
         probatio.Optional("kind"): probatio.In((REPLACE, SWAP, REMOVE, READABLE)),
         probatio.Optional("entities", default=list): _MEMBERS,  # the old one and the new one
@@ -484,8 +456,6 @@ async def ws_lights_keep(
         probatio.Optional("parts"): {str: str},  # other entities of the device, and the new ones
         probatio.Optional("skip", default=list): [str],
         probatio.Optional("record", default=""): str,
-        probatio.Optional("subentry_id", default=""): str,
-        probatio.Optional("back", default=False): bool,
     }
 )
 @websocket_api.async_response
@@ -508,8 +478,6 @@ async def ws_lights_change(
 
 async def _lights_change(change: Replacements, msg: dict[str, Any]) -> Any:
     step, kind, entities, record = msg["step"], msg.get("kind"), msg["entities"], msg["record"]
-    if step == "remote":
-        return await change.async_remote(record, msg["subentry_id"], back=msg["back"])
     if step == "revert_preview":
         return await change.async_revert_preview(record)
     if step == "revert":
@@ -547,7 +515,7 @@ async def _use_group(
     if (index := _index(hass)) is None:
         connection.send_error(msg["id"], ERR_NOT_LOADED, "Group Manager is not set up")
         return
-    usage, result = index.group_usage, None
+    usage = index.group_usage
     try:
         if step == "preview":
             result = await usage.async_preview(
@@ -560,7 +528,7 @@ async def _use_group(
                 to=msg.get("to"),
                 add=msg["add"],
             )
-        elif step == "start":
+        else:
             result = await usage.async_start(
                 msg["group"],
                 msg["selected"],
@@ -569,9 +537,6 @@ async def _use_group(
                 to=msg.get("to"),
                 add=msg["add"],
             )
-        else:
-            await usage.async_remote(msg["group"], msg["subentry_id"], back=msg["back"])
-            index.async_schedule()
     except helpers_flow.HelperError as err:
         connection.send_error(msg["id"], err.code, str(err))
         return
@@ -662,32 +627,6 @@ async def ws_show_as_finish(
         return
     index.async_schedule()
     connection.send_result(msg["id"], result)
-
-
-@websocket_api.require_admin
-@websocket_api.websocket_command(
-    {
-        probatio.Required("type"): "group_manager/show_as/remote",
-        probatio.Required("record"): str,
-        probatio.Required("subentry_id"): str,
-        probatio.Optional("back", default=False): bool,
-    }
-)
-@websocket_api.async_response
-async def ws_show_as_remote(
-    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
-) -> None:
-    """Change the binding of a BILRESA remote."""
-    if (index := _index(hass)) is None:
-        connection.send_error(msg["id"], ERR_NOT_LOADED, "Group Manager is not set up")
-        return
-    try:
-        await index.show_as.async_remote(msg["record"], msg["subentry_id"], back=msg["back"])
-    except helpers_flow.HelperError as err:
-        connection.send_error(msg["id"], err.code, str(err))
-        return
-    index.async_schedule()
-    connection.send_result(msg["id"])
 
 
 @callback

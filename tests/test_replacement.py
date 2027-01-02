@@ -33,7 +33,7 @@ from homeassistant.helpers import (
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.setup import async_setup_component
 
-from .conftest import add_entity, setup_group_manager
+from .conftest import add_entity, setup_group_manager, tessera
 
 LAMPS = ("old", "new", "couch")
 PLUGS = ("left", "right")
@@ -247,6 +247,21 @@ async def test_places(home: Home) -> None:
     assert home.members(helper) == ["light.old", "light.new"]
     await change.async_forget(result["record"])
     assert change.snapshot() == []
+
+
+async def test_by_hand(home: Home) -> None:
+    """A screen: the steps, and after Undo only what the user changed to the new lamp."""
+    await _places(home)
+    change = home.index.replacements
+    tessera(home.hass, "Hall", ["light.old"], ["light.old"])
+    result = await change.async_start("light.old", "light.new", "places", [], [])
+    [hall] = [i for i in result["items"] if i["steps"]]
+    assert (hall["kind"], hall["manual"], hall["change"]) == ("tessera", True, False)
+    assert [s["place"] for s in hall["steps"]] == ["Page 1", "Page 2"]
+    # the new lamp on one page, a group on the other one
+    tessera(home.hass, "Hall", ["light.new"], ["light.group_own"])
+    [hall] = [i for i in (await change.async_revert(result["record"]))["items"] if i.get("steps")]
+    assert hall["steps"] == [{"place": "Page 1", "old": "light.new", "new": "light.old"}]
 
 
 async def test_skip(home: Home) -> None:

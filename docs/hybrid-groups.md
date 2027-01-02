@@ -14,17 +14,17 @@ The hybrid group is a normal light in Home Assistant. You can use it on dashboar
 2. Select **Add lights**.
 3. Select the lights.
 4. Select **Show preview**.
-5. Read the preview. It shows each automation, dashboard and remote that changes.
+5. Read the preview. It shows each automation and dashboard that changes, and what you must change yourself.
 6. Optional: change the name of the new group.
 7. Optional: clear the uses that must stay as they are.
-8. Optional: below **Cards of the added lights**, select the cards and tiles that must show the group.
+8. Optional: below **Cards of the added lights**, select the cards that must show the group.
 9. Select **Create group** or **Add to …**.
 
 You can also start with a light or a switch. Select it on the start page, and use the button **Add to group** in the bar. This button is also on the page of the light. Then select the group, and continue with step 5.
 
 A switch stays a switch in the group.
 
-The added lights can have their own cards on dashboards and tiles on Tessera screens. These stay as they are if you do not select them. If a view then has two cards of the same type for the group, only one stays.
+The added lights can have their own cards on dashboards. These stay as they are if you do not select them. If a view then has two cards of the same type for the group, only one stays.
 
 To go back, select **Undo**.
 
@@ -39,8 +39,9 @@ Group Manager recommends this for each native group that Home Assistant uses. Ex
 1. Open the page of the native group.
 2. Select **Create hybrid group**.
 3. Optional: change the name. The entity ID comes from the name.
-4. Read the preview. It shows each automation, dashboard, Tessera screen and IKEA BILRESA remote that changes.
+4. Read the preview. It shows each automation and dashboard that changes.
 5. Select **Create group**.
+6. Do the steps in the list **Change these yourself**, for example for an IKEA BILRESA remote or a Tessera screen. Then select **Verify**.
 
 The native group stays, and still needs only one command. The start page shows the two groups as one card.
 
@@ -48,7 +49,7 @@ These items continue to use the native group:
 
 - Scenes. Group Manager suggests the hybrid group on the page of the scene. Refer to [The scene sets only a part of a hybrid group](scenes.md#the-scene-sets-only-a-part-of-a-hybrid-group).
 - The triggers and conditions of automations.
-- The places below **Change these yourself**, for example automations from blueprints.
+- The places below **Change these yourself**, for example automations from blueprints. IKEA BILRESA remotes and Tessera screens use it until you change them. Refer to [Change a remote or a screen only one time](controls.md#change-a-remote-or-a-screen-only-one-time).
 - Remotes that control the native group directly. They work without a change.
 
 To replace the lights later:

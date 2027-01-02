@@ -33,12 +33,12 @@ from homeassistant.helpers.debounce import Debouncer
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.storage import Store
 
+from .by_hand import async_check
 from .const import DOMAIN, GROUP_DOMAINS, REFRESH_DELAY
 from .controls import Reader
 from .follow import async_followers
 from .group_usage import GroupUsage
 from .health import Health
-from .helpers_flow import ERR_NOT_FOUND, HelperError
 from .integration import INTEGRATIONS, for_page
 from .link import GroupLinks
 from .model import Control, Group
@@ -47,7 +47,7 @@ from .own_groups import OwnGroups
 from .replacement import Replacements
 from .scene_repair import SceneRepair
 from .scenes import SceneInfo, SceneReader, async_scenes
-from .screens import KIND_TESSERA, Screen, ScreenReader, TesseraReader
+from .screens import KIND_TESSERA, Screen, ScreenReader, is_layout
 from .show_as import ShowAs
 from .sources import Source
 from .suggestions import async_on_screens, async_suggestions
@@ -85,13 +85,12 @@ class GroupIndex:
         self.screen_readers = screen_readers
         self.scene_readers = scene_readers
         self.scene_repair = SceneRepair(hass, lambda: self.groups()[0])
-        self.show_as = ShowAs(hass, self._tessera_screens, self._async_save_screen)
+        self.show_as = ShowAs(hass, self._tessera_screens)
         self.group_usage = GroupUsage(
             hass,
             groups=lambda: self.groups()[0],
             controls=lambda: self.controls()[0],
             screens=self._tessera_screens,
-            save_screen=self._async_save_screen,
         )
         self.links = GroupLinks(
             hass, groups=lambda: self.groups()[0], controls=lambda: self.controls()[0]
@@ -109,7 +108,6 @@ class GroupIndex:
             links=self.links,
             groups=lambda: self.groups()[0],
             screens=self._tessera_screens,
-            save_screen=self._async_save_screen,
         )
         self._dismissed: set[str] = set()
         self._store: Store[dict[str, list[str]]] = Store(
@@ -212,23 +210,17 @@ class GroupIndex:
                 found += [s for s in reader.screens(self.hass) if s.kind == KIND_TESSERA]
         return found
 
-    async def _async_save_screen(
-        self, user_id: str, entity_id: str, expected: list[Any], layout: dict[str, Any]
-    ) -> None:
-        for reader in self.screen_readers:
-            if isinstance(reader, TesseraReader):
-                await reader.async_save(self.hass, user_id, entity_id, expected, layout)
-                return
-        raise HelperError(ERR_NOT_FOUND, "The Tessera app does not run")
+    @callback
+    def check_by_hand(self, places: list[dict[str, Any]]) -> list[list[str]]:
+        """If the user made these changes (by_hand.py), for each step of each place."""
+        screens = self._tessera_screens()
+        return [async_check(self.hass, screens, p["kind"], p["key"], p["steps"]) for p in places]
 
-    async def async_refresh(self, user_id: str | None = None) -> None:
-        """Ask what nothing tells about changes; the panels follow if there are any.
-
-        user_id: the administrator who opened the page, if it is for a page.
-        """
+    async def async_refresh(self) -> None:
+        """Ask what nothing tells about changes; the panels follow if there are any."""
         await asyncio.gather(
             *(self._async_refresh_part(part) for part in (*self.sources, *self.readers)),
-            *(self._async_refresh_screens(reader, user_id) for reader in self.screen_readers),
+            *(self._async_refresh_screens(reader) for reader in self.screen_readers),
         )
         before = self.health.problems
         try:
@@ -258,8 +250,8 @@ class GroupIndex:
         if (refresh := getattr(part, "async_refresh", None)) and await refresh(self.hass):
             self.async_schedule()
 
-    async def _async_refresh_screens(self, reader: ScreenReader, user_id: str | None) -> None:
-        if await reader.async_refresh(self.hass, user_id):
+    async def _async_refresh_screens(self, reader: ScreenReader) -> None:
+        if await reader.async_refresh(self.hass):
             self.async_schedule()
 
     async def async_load(self) -> None:
@@ -360,7 +352,7 @@ class GroupIndex:
 
     def _on_layout(self, reader: ScreenReader) -> Callable[[Event], Awaitable[None]]:
         async def refresh(_event: Event) -> None:
-            await self._async_refresh_screens(reader, None)
+            await self._async_refresh_screens(reader)
 
         return refresh
 
@@ -385,7 +377,9 @@ class GroupIndex:
             # one with an id stays, and is unavailable while it loads again
             return STATE_UNAVAILABLE in (old.state, new.state) and old.state != new.state
         if domain not in GROUP_DOMAINS:
-            return False
+            return is_layout(data["entity_id"]) and (
+                old is None or new is None or old.attributes != new.attributes
+            )
         old_members = old.attributes.get("entity_id") if old else None
         new_members = new.attributes.get("entity_id") if new else None
         return old_members != new_members

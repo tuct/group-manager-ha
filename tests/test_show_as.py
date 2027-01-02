@@ -12,14 +12,14 @@ import yaml
 
 from custom_components.group_manager.const import DOMAIN
 from custom_components.group_manager.helpers_flow import HelperError, async_create
-from custom_components.group_manager.screens import Place, Screen
+from custom_components.group_manager.screens import Page, Screen
 from homeassistant.config_entries import ConfigSubentryData
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar, entity_registry as er
+from homeassistant.loader import async_get_integration
 from homeassistant.setup import async_setup_component
 
 from .conftest import add_device, add_entity, setup_group_manager
-from .test_tiles import layout, tile
 
 DESK, SHELF, PUMP = "switch.desk", "switch.shelf", "switch.pump"
 LIGHT = "light.desk"
@@ -283,7 +283,7 @@ async def test_group(hass: HomeAssistant, editor: Editor) -> None:
 
 
 async def test_other_places(hass: HomeAssistant, editor: Editor) -> None:
-    """A BILRESA remote changes; YAML, Tessera, groups and other integrations are for the user."""
+    """Remotes, YAML, Tessera, groups and helpers are for the user."""
     binding = ConfigSubentryData(
         data={"node_id": 1, "target": DESK, "hold_target": PUMP},
         subentry_type="binding",
@@ -292,47 +292,39 @@ async def test_other_places(hass: HomeAssistant, editor: Editor) -> None:
     )
     remote = MockConfigEntry(domain="ikea_bilresa", subentries_data=[binding])
     remote.add_to_hass(hass)
+    await async_get_integration(hass, "template")
     MockConfigEntry(domain="template", title="Hours", options={"source": DESK}).add_to_hass(hass)
+    # only the options of helpers: other settings can have passwords
+    await async_get_integration(hass, "homekit")
+    MockConfigEntry(domain="template", title="Data", data={"source": DESK}).add_to_hass(hass)
+    MockConfigEntry(domain="homekit", title="Bridge", options={"filter": DESK}).add_to_hass(hass)
+    MockConfigEntry(domain="not_loaded", title="Gone", options={"x": DESK}).add_to_hass(hass)
     hass.states.async_set("light.x", "on")
     editor.write("automation", [])  # now these are only in another YAML file
     show_as = await _setup(hass)
-    tile = Screen("tessera:t", "tessera", "Hall", "/t", [Place("Page 1", [DESK])])
+    tile = Screen("tessera:t", "tessera", "Hall", "/t", pages=[Page("Page 1", {DESK})])
     show_as._screens = lambda: [tile]
     result = await show_as.async_start([DESK], [])
     found = {(i["kind"], i["name"]): i["manual"] for i in result["items"]}
-    assert found[("tessera", "Hall")] and found[("integration", "Hours")]
+    assert found[("tessera", "Hall")]
+    assert [name for kind, name in found if kind == "integration"] == ["Hours"]
     assert found[("automation", "Auto evening")] and found[("automation", "Auto blink")]
-    assert not found[("bilresa", "Wheel · CH 1")]
-    [subentry_id] = remote.subentries
-    await show_as.async_remote(result["record"], subentry_id, back=False)
-    assert dict(remote.subentries[subentry_id].data) == {**binding["data"], "target": LIGHT}
-    await show_as.async_remote(result["record"], subentry_id, back=True)
-    assert dict(remote.subentries[subentry_id].data) == binding["data"]
-
-
-async def test_tiles(hass: HomeAssistant, editor: Editor) -> None:
-    """The tiles of a Tessera screen get the light, and the switch again."""
-    show_as = await _setup(hass)
-    screen = Screen("tessera:text.t", "tessera", "Hall", "/t", entity_id="text.t")
-    before = layout([tile(DESK, interaction={"action": {"action": "switch.toggle"}})])
-    after = layout([tile(LIGHT, interaction={"action": {"action": "light.toggle"}})])
-    screen.layout = before
-    show_as._screens = lambda: [screen]
-
-    async def save(user_id: str, entity_id: str, expected: list[Any], new: Any) -> None:
-        assert (user_id, entity_id, expected) == ("admin", "text.t", [screen.layout])
-        screen.layout = new
-
-    show_as._save_screen = save
-    result = await show_as.async_start([DESK], [])
-    [item] = [i for i in result["items"] if i["kind"] == "tessera"]
-    assert (item["change"], item["manual"], item["after"]) == (True, False, after)
-    await show_as.async_tiles(result["record"], "text.t", "admin", back=False)
-    assert screen.layout == after
-    with pytest.raises(HelperError):  # it has the light already
-        await show_as.async_tiles(result["record"], "text.t", "admin", back=False)
-    await show_as.async_tiles(result["record"], "text.t", "admin", back=True)
-    assert screen.layout == before
+    steps = {i["kind"]: i["steps"] for i in result["items"] if i["steps"]}
+    assert steps == {
+        "bilresa": [{"place": "target", "old": DESK, "new": LIGHT}],
+        "tessera": [{"place": "Page 1", "old": DESK, "new": LIGHT}],
+    }
+    [subentry] = remote.subentries.values()
+    assert dict(subentry.data) == binding["data"]
+    # they are left at the end, until the user changed them
+    left = {i["kind"] for i in (await show_as.async_finish(result["record"]))["left"]}
+    assert {"bilresa", "tessera"} <= left
+    hass.config_entries.async_update_subentry(
+        remote, subentry, data={**subentry.data, "target": "light.group"}
+    )
+    tile.pages = []
+    left = {i["kind"] for i in (await show_as.async_finish(result["record"]))["left"]}
+    assert not {"bilresa", "tessera"} & left
 
 
 @pytest.mark.parametrize("mode", ["storage", "yaml"])

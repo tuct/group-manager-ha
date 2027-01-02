@@ -15,14 +15,13 @@ import yaml
 from custom_components.group_manager.cards import use_on_cards
 from custom_components.group_manager.helpers_flow import async_create, async_delete
 from custom_components.group_manager.model import Control
-from custom_components.group_manager.screens import Place, Screen
+from custom_components.group_manager.screens import Page, Screen
 from homeassistant.config_entries import ConfigSubentryData
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 
 from .conftest import add_entity, setup_group_manager
-from .test_tiles import layout, tile
 from .test_use_group import ALL, A, B, act, on
 
 GROUP = "light.group_outdoor"
@@ -206,7 +205,7 @@ async def house(hass: HomeAssistant, hass_ws_client, group_setup: None, tmp_path
     index = (await setup_group_manager(hass)).runtime_data
     index.group_usage._controls = lambda: [Control("z", "zha", "Dimmer", {"light.a": []})]
     index.group_usage._screens = lambda: [
-        Screen("tessera:t", "tessera", "Hall", "/t", [Place("Page 1", ["light.a"])])
+        Screen("tessera:t", "tessera", "Hall", "/t", pages=[Page("Page 1", {"light.a"})])
     ]
     client = await hass_ws_client(hass)
 
@@ -244,45 +243,42 @@ async def house(hass: HomeAssistant, hass_ws_client, group_setup: None, tmp_path
     )
 
 
-async def test_tiles(hass: HomeAssistant, house: Any, hass_admin_user) -> None:
-    """The tiles of a Tessera screen change through the app, and back."""
+async def test_by_hand(hass: HomeAssistant, house: Any) -> None:
+    """Remotes and screens: what to select there, and the check. Nothing writes to them."""
+    items = {i["kind"]: i for i in (await house.send("preview"))["result"]["items"]}
+    wheel, hall = items["bilresa"], items["tessera"]
+    assert wheel["steps"] == [{"place": "target", "old": "light.a", "new": GROUP}]
+    assert hall["steps"] == [{"place": "Page 1", "old": "light.a", "new": GROUP}]
+    for item in (wheel, hall):
+        assert (item["choices"], item["left"], item["change"]) == ([], ["by_hand"], False)
+
     index = hass.config_entries.async_entries("group_manager")[0].runtime_data
-    screen = Screen("tessera:text.t", "tessera", "Hall", "/t", entity_id="text.t")
-    screen.layout = before = layout([tile("light.a"), tile("light.b", 1), tile("light.x", 2)])
-    index.group_usage._screens = lambda: [screen]
-    saved = []
+    screen = Screen("tessera:t", "tessera", "Hall", "/t", entity_id="tessera:t")
+    screen.pages = [Page("Page 1", {"light.a"})]
+    index._tessera_screens = lambda: [screen]
 
-    async def save(user_id: str, entity_id: str, expected: list[Any], new: Any) -> None:
-        assert (user_id, entity_id) == (hass_admin_user.id, "text.t")
-        assert screen.layout in expected
-        saved.append(new)
-        screen.layout = new
+    async def check() -> Any:
+        places = [{k: i[k] for k in ("kind", "key", "steps")} for i in (wheel, hall)]
+        await house.client.send_json_auto_id(
+            {"type": "group_manager/by_hand/check", "places": places}
+        )
+        return (await house.client.receive_json())["result"]
 
-    index.group_usage._save_screen = save
-    [item] = [i for i in (await house.send("preview"))["result"]["items"] if i["name"] == "Hall"]
-    assert [(c["view"], c["lights"], c["extra"], c["selected"]) for c in item["choices"]] == [
-        ("Page 1", ["light.a"], ["light.b"], False),
-        ("Page 1", ["light.b"], ["light.a"], False),
-    ]
-    assert (item["key"], item["left"], item["change"]) == ("text.t", [], False)
-    selected = [c["id"] for c in item["choices"]]
-    items = (await house.send("start", selected=selected))["result"]["items"]
-    [item] = [i for i in items if i["kind"] == "tessera"]
-    assert [c["removed"] for c in item["choices"]] == [False, True]
-    group = f"helper:{house.entry_id}"
-
-    async def tiles(**data: Any) -> dict[str, Any]:
-        message = {"type": "group_manager/tiles", "group": group, "screen": "text.t"} | data
-        await house.client.send_json_auto_id(message)
-        return await house.client.receive_json()
-
-    assert (await tiles())["success"]
-    assert saved == [item["after"]] == [layout([tile(GROUP), tile("light.x", 2)])]
-    [back] = (await house.send("preview"))["result"]["back"]
-    assert (back["kind"], back["ready"], back["after"]) == ("tessera", True, before)
-    assert (await tiles(back=True))["success"]
-    assert screen.layout == before
-    assert (await tiles(screen="text.other"))["error"]["code"] == "not_found"
+    assert await check() == [["open"], ["open"]]
+    [subentry] = house.remote.subentries.values()
+    assert dict(subentry.data)["target"] == "light.a"
+    hass.config_entries.async_update_subentry(
+        house.remote, subentry, data={**subentry.data, "target": GROUP}
+    )
+    # another group is good too
+    screen.pages = [Page("Page 1", {"light.group_other"}), Page("Page 2", {"light.a"})]
+    assert await check() == [["done"], ["done"]]
+    # the binding is deleted; the app does not run
+    hass.config_entries.async_remove_subentry(house.remote, subentry.subentry_id)
+    index._tessera_screens = list
+    assert await check() == [["done"], ["unknown"]]
+    await hass.config_entries.async_remove(house.remote.entry_id)
+    assert await check() == [["unknown"], ["unknown"]]
 
 
 async def test_choices(hass: HomeAssistant, house: Any) -> None:
@@ -296,10 +292,10 @@ async def test_choices(hass: HomeAssistant, house: Any) -> None:
         "State": ([], ["template"]),
         "Template": ([False], []),
         "Home": ([False, False], []),
-        "Wheel · CH 1": ([False], []),
+        "Wheel · CH 1": ([], ["by_hand"]),
         "In YAML": ([], ["yaml"]),
         "Dimmer": ([], ["device"]),
-        "Hall": ([], ["tessera"]),
+        "Hall": ([], ["by_hand"]),
     }
     assert items["On"]["after"]["actions"] == [
         {**ALL, "target": {"entity_id": GROUP}, "data": {"brightness_pct": 45}}
@@ -319,26 +315,17 @@ async def test_choices(hass: HomeAssistant, house: Any) -> None:
     items = {i["name"]: i for i in result["items"]}
     assert items["Home"]["after"] == board(TILE)
     assert [c["removed"] for c in items["Home"]["choices"]] == [False, True]
-    assert items["Wheel · CH 1"]["after"] == {"target": GROUP, "hold_target": "light.z"}
     # people can read the registry id of a device step
     assert result["names"] == {house.registry_id: "light.b"}
 
 
 async def test_there_and_back(hass: HomeAssistant, house: Any, hass_storage) -> None:
     """Use the group in some places, then in more, then go back in each."""
-    wheel = next(iter(house.remote.subentries))
-    first = ["automation:one#some", f"bilresa:{wheel}#target"]
+    first = ["automation:one#some"]
     items = (await house.send("start", selected=first))["result"]["items"]
     changed = [i for i in items if i["change"]]
-    assert [i["kind"] for i in changed] == ["automation", "bilresa"]
+    assert [i["kind"] for i in changed] == ["automation"]
     house.save(changed[0])
-    assert (await house.send("remote", subentry_id=wheel))["success"]
-    assert dict(house.remote.subentries[wheel].data) == {
-        "node_id": 1,
-        "channel": 1,
-        "target": GROUP,
-        "hold_target": "light.z",
-    }
     # card by card: the way back is to the state before the first selection
     for _ in range(2):
         items = (await house.send("start", selected=["dashboard:home#views/0/cards/1"]))["result"]
@@ -355,14 +342,11 @@ async def test_there_and_back(hass: HomeAssistant, house: Any, hass_storage) -> 
     back = {b["kind"]: b for b in (await house.send("preview"))["result"]["back"]}
     assert {k: b["ready"] for k, b in back.items()} == {
         "automation": True,
-        "bilresa": True,
         "dashboard": True,
     }
     house.save(back["automation"])
     house.save(back["dashboard"])
-    assert (await house.send("remote", subentry_id=wheel, back=True))["success"]
     assert house.dashboard.content == board(TILE_A, TILE_B)
-    assert house.remote.subentries[wheel].data["target"] == "light.a"
     result = (await house.send("preview"))["result"]
     assert result["back"] == []
     one = next(i for i in result["items"] if i["key"] == "one")
@@ -385,15 +369,7 @@ async def test_not_ready_to_go_back(hass: HomeAssistant, house: Any) -> None:
 
 
 async def test_errors(hass: HomeAssistant, house: Any) -> None:
-    """A group or a binding that is gone, and one that changed."""
-    assert (await house.send("remote", subentry_id="x"))["error"]["code"] == "not_found"
-    wheel = next(iter(house.remote.subentries))
-    await house.send("start", selected=[f"bilresa:{wheel}#target"])
-    subentry = house.remote.subentries[wheel]
-    hass.config_entries.async_update_subentry(
-        house.remote, subentry, data={**subentry.data, "target": "light.z"}
-    )
-    assert (await house.send("remote", subentry_id=wheel))["error"]["code"] == "invalid"
+    """A group that is gone."""
     await async_delete(hass, house.entry_id)
     await hass.async_block_till_done()
     assert (await house.send("preview"))["error"]["code"] == "not_found"
@@ -401,31 +377,31 @@ async def test_errors(hass: HomeAssistant, house: Any) -> None:
 
 async def test_a_member_in_place_of_the_group(hass: HomeAssistant, house: Any) -> None:
     """Before the user deletes the group: each use of it gets one of its members."""
-    wheel = next(iter(house.remote.subentries))
     selected = [
         "automation:tpl#template",
-        f"bilresa:{wheel}#target",
         "dashboard:home#views/0/cards/0",
     ]
     items = (await house.send("start", part="light.a", selected=selected))["result"]["items"]
     for item in items:
-        if item["change"] and item["kind"] != "bilresa":
+        if item["change"]:
             house.save(item)
-    assert (await house.send("remote", subentry_id=wheel))["success"]
-    assert house.remote.subentries[wheel].data["target"] == GROUP
+    [subentry] = house.remote.subentries.values()
+    hass.config_entries.async_update_subentry(
+        house.remote, subentry, data={**subentry.data, "target": GROUP}
+    )
 
     result = (await house.send("preview", to="light.a"))["result"]
     changed = {i["name"]: i for i in result["items"] if i["change"]}
-    assert changed.keys() == {"Template", "Home", "Wheel · CH 1"}
+    assert changed.keys() == {"Template", "Home"}
+    [wheel] = [i for i in result["items"] if i["kind"] == "bilresa"]
+    assert wheel["steps"] == [{"place": "target", "old": GROUP, "new": "light.a"}]
     assert all(c["selected"] for i in changed.values() for c in i["choices"])
     assert (result["back"], result["off"]) == ([], [])
     everything = [c["id"] for i in changed.values() for c in i["choices"]]
     items = (await house.send("start", to="light.a", selected=everything))["result"]["items"]
     for item in items:
-        if item["change"] and item["kind"] != "bilresa":
+        if item["change"]:
             house.save(item)
-    assert (await house.send("remote", subentry_id=wheel))["success"]
-    assert house.remote.subentries[wheel].data["target"] == "light.a"
     assert house.dashboard.content == board(TILE_A, TILE_B)
     result = (await house.send("preview", to="light.a"))["result"]
     assert not any(i["change"] for i in result["items"])
@@ -442,10 +418,10 @@ async def test_group_around_a_member(hass: HomeAssistant, house: Any) -> None:
         "State": ([], ["template"]),
         "Template": ([True], []),
         "Home": ([True], []),
-        "Wheel · CH 1": ([True], []),
+        "Wheel · CH 1": ([], ["by_hand"]),
         "In YAML": ([], ["yaml"]),
         "Dimmer": ([], ["device"]),
-        "Hall": ([], ["tessera"]),
+        "Hall": ([], ["by_hand"]),
     }
     assert items["Odd"]["after"]["actions"][0]["target"] == {"entity_id": "light.group_all_of_it"}
     assert items["Template"]["after"]["actions"] == [
@@ -467,23 +443,18 @@ async def test_group_around_a_member(hass: HomeAssistant, house: Any) -> None:
 
 
 async def test_cards_of_the_lights_that_a_group_gets(hass: HomeAssistant, house: Any) -> None:
-    """Only their cards and tiles, not selected; with a part, together with its uses."""
+    """Only their cards, not selected; with a part, together with its uses."""
     add_entity(hass, "demo", "light.plug")
-    index = hass.config_entries.async_entries("group_manager")[0].runtime_data
-    screen = Screen("tessera:text.t", "tessera", "Hall", "/t", entity_id="text.t")
-    screen.layout = layout([tile("light.plug"), tile("light.b", 1)])
-    index.group_usage._screens = lambda: [screen]
     house.dashboard.content = board(TILE_A, PLUG)
 
     result = (await house.send("preview", add=["light.plug"]))["result"]
     assert [(i["name"], i["left"], i["change"]) for i in result["items"]] == [
         ("Home", [], False),
-        ("Hall", [], False),
     ]
     choices = [c for i in result["items"] for c in i["choices"]]
     assert [(c["lights"], c["extra"], c["added"], c["selected"]) for c in choices] == [
         (["light.plug"], ["light.a", "light.b"], True, False)
-    ] * 2
+    ]
     selected = [choices[0]["id"]]
     result = (await house.send("start", add=["light.plug"], selected=selected))["result"]
     [item] = [i for i in result["items"] if i["change"]]
@@ -499,4 +470,5 @@ async def test_cards_of_the_lights_that_a_group_gets(hass: HomeAssistant, house:
     assert [(c["added"], c["selected"]) for c in home["choices"]] == [(False, True), (True, False)]
     assert home["after"] == board({"type": "tile", "entity": "light.group_all"}, PLUG)
     [hall] = [i for i in items if i["name"] == "Hall"]
-    assert [(c["added"], c["selected"]) for c in hall["choices"]] == [(True, False)]
+    # the tiles of the added light are not a step: people often keep them
+    assert hall["steps"] == [{"place": "Page 1", "old": "light.a", "new": "light.group_all"}]

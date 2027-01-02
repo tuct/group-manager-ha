@@ -31,6 +31,8 @@ A smart home starts simple: one remote and one light. Then it grows.
 
 The solution is a group between the controls and the lights. When you replace a light, you change only the group.
 
+Some remotes and touch screens have their settings in a different app. Select a group there one time, and you do not change them again.
+
 Group Manager shows you where a group is missing. It makes the group, also with lights of different types, and uses it in your automations and dashboards.
 
 For more about this problem, refer to the blog post: [How Home Assistant lights turn into spaghetti, one lamp at a time](https://tuct.github.io/blog/mixed-light-groups/).
@@ -104,7 +106,9 @@ Group Manager shows a preview before each change in Home Assistant. Nothing chan
 ## More functions
 
 - **Make groups faster.** Group Manager shows how many commands a group needs, and which groups can need fewer. Refer to [The kinds of groups](https://github.com/tuct/group-manager-ha/blob/main/docs/groups.md#the-kinds-of-groups).
-- **Replace a light or switch** in all places after you get a new one. Group Manager also finds the ones that are gone, and can swap or remove them. Refer to [Lights and switches](https://github.com/tuct/group-manager-ha/blob/main/docs/lights-and-switches.md).
+- **Replace a light or switch** in groups, automations, scenes and dashboards after you get a new one. The sensors of a plug change with it. Group Manager also finds the ones that are gone, and can swap or remove them. Refer to [Lights and switches](https://github.com/tuct/group-manager-ha/blob/main/docs/lights-and-switches.md).
+- **Use readable IDs.** Group Manager can change internal IDs in automations to entity IDs, for example `light.shelf`. Refer to [Readable IDs](https://github.com/tuct/group-manager-ha/blob/main/docs/lights-and-switches.md#readable-ids).
+- **Change remotes and screens only one time.** For IKEA BILRESA and Tessera, Group Manager shows what to change, and checks the result. Refer to [Change a remote or a screen only one time](https://github.com/tuct/group-manager-ha/blob/main/docs/controls.md#change-a-remote-or-a-screen-only-one-time).
 - **Set areas** for many items at the same time. Refer to [Set areas](https://github.com/tuct/group-manager-ha/blob/main/docs/areas.md).
 - **Show a switch as a light**, and use the light in all places. Refer to [Show a switch as a light](https://github.com/tuct/group-manager-ha/blob/main/docs/show-as-light.md).
 

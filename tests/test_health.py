@@ -9,6 +9,7 @@ from typing import Any
 from unittest.mock import patch
 
 import pytest
+from pytest_homeassistant_custom_component.common import MockConfigEntry
 import yaml
 
 from custom_components.group_manager.const import DOMAIN
@@ -16,6 +17,7 @@ from custom_components.group_manager.health import Lamp, named_in, proposals, sa
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.loader import async_get_integration
 from homeassistant.util import dt as dt_util
 
 from .conftest import add_device, add_entity, setup_group_manager
@@ -234,3 +236,17 @@ async def test_same_hardware(hass: HomeAssistant, index: Any) -> None:
     er.async_get(hass).async_remove("light.lamp_old")
     await hass.async_block_till_done()
     assert same_device(health.lamp("light.lamp_old"), new)
+
+
+async def test_only_options_of_helpers(hass: HomeAssistant, index: Any) -> None:
+    """Group Manager does not read the settings of other integrations: they can have passwords."""
+    for domain in ("threshold", "homekit"):
+        await async_get_integration(hass, domain)
+        MockConfigEntry(
+            domain=domain,
+            title=domain,
+            data={"entity_id": "light.b"},
+            options={"entity_id": "light.a"},
+        ).add_to_hass(hass)
+    found = [(use["name"], config) for use, config in index.health._entries([])]
+    assert found == [("threshold", {"entity_id": "light.a"})]
