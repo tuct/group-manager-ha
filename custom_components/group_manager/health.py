@@ -23,6 +23,7 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import ATTR_RESTORED, STATE_UNAVAILABLE, EntityStateAttribute
 from homeassistant.core import Event, EventStateChangedData, HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.helpers.json import json_dumps
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
@@ -37,8 +38,20 @@ from .model import (
     member_protocol,
     shown_switch,
 )
+from .parts import ANY_ID
 from .screens import Screen
-from .usages import async_dashboards, bindings, loaded, own_entries, read_files, targets
+from .usages import (
+    ENERGY,
+    ENERGY_URL,
+    async_dashboards,
+    async_energy,
+    bindings,
+    loaded,
+    own_entries,
+    plain,
+    read_files,
+    targets,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -220,6 +233,8 @@ class Health:
         self.problems: int | None = None  # None: not known yet
         # entities that an automation, script, dashboard or group names only by an internal id
         self.internal: dict[str, list[dict[str, Any]]] = {}
+        # what uses each entity, also sensors and other parts of a device
+        self.uses: dict[str, list[dict[str, Any]]] = {}
 
     async def async_load(self) -> None:
         """Read what it remembers."""
@@ -286,6 +301,11 @@ class Health:
         kept = set(self._data["keep"]) - set(entity_ids)
         self._data["keep"] = sorted(kept | (set(entity_ids) if keep else set()))
         await self._store.async_save(self._data)
+
+    @callback
+    def kept(self, entity_id: str) -> bool:
+        """The user does not want a question about it."""
+        return entity_id in self._data["keep"]
 
     async def _async_history(self) -> None:
         """The first time, the history knows more than this module."""
@@ -479,6 +499,10 @@ class Health:
 
     # ---- uses ----
 
+    async def async_read_uses(self) -> None:
+        """Only what uses what."""
+        await self._async_uses(self._groups(), {})
+
     async def _async_uses(
         self, groups: list[Group], names: dict[str, str]
     ) -> dict[str, list[dict[str, Any]]]:
@@ -487,6 +511,7 @@ class Health:
         by_id = {e.id: e.entity_id for e in registry.deleted_entities.values()}
         by_id |= {e.id: e.entity_id for e in registry.entities.values()}
         uses: dict[str, list[dict[str, Any]]] = {}
+        parts: dict[str, list[dict[str, Any]]] = {}
         self.internal = {}
         for use, config in [
             *await self._async_configs(names),
@@ -497,6 +522,9 @@ class Health:
             entity_ids = set(found.entities)
             internal = {by_id[i] for i in found.registry_ids if i in by_id}
             entity_ids |= internal
+            for entity_id in {*ANY_ID.findall(json_dumps(plain(config))), *internal}:
+                if entity_id.split(".", 1)[0] not in GROUP_DOMAINS:
+                    parts.setdefault(entity_id, []).append(use)
             for entity_id in internal if use["kind"] in _READABLE else ():
                 if entity_id in registry.entities:
                     self.internal.setdefault(entity_id, []).append(use)
@@ -506,6 +534,7 @@ class Health:
             for entity_id in entity_ids:
                 if entity_id.split(".", 1)[0] in GROUP_DOMAINS and not self._is_action(entity_id):
                     uses.setdefault(entity_id, []).append(use)
+        self.uses = parts | uses
         return uses
 
     @callback
@@ -534,6 +563,7 @@ class Health:
                     found.append((_use(domain, key or name, name), config))
         for path, name, _editable, config in await async_dashboards(self.hass):
             found.append((_use("dashboard", path, name, f"/{path or 'lovelace'}"), config))
+        found.append((_use(ENERGY, ENERGY, "Energy", ENERGY_URL), await async_energy(self.hass)))
         for screen in self._screens():
             entities = [e for p in screen.places for e in p.entities]
             key = screen.entity_id or screen.id

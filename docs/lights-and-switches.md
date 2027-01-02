@@ -33,10 +33,11 @@ Group Manager asks this question after 7 days. Some devices are only unplugged, 
 2. Select the light or switch that is in its place now. Possible matches are first, with the reason.
 3. Select how to replace it. Refer to the table below.
 4. Select what the new one takes over from the old one: the area, the name, and the labels, icon and aliases.
-5. Read the list **What changes**. Select **Show changes** to see the lines before and after the change.
-6. Optional: with **Change each place**, clear the check box of each place that must stay as it is.
-7. Select **Replace**.
-8. Do the steps in the list **Change these yourself**. For example, only deCONZ can change the members of a deCONZ group.
+5. If the page shows **Other entities of the device**, select what replaces each one. Refer to [Sensors and other entities](#sensors-and-other-entities).
+6. Read the list **What changes**. Select **Show changes** to see the lines before and after the change.
+7. Optional: with **Change each place**, clear the check box of each place that must stay as it is.
+8. Select **Replace**.
+9. Do the steps in the list **Change these yourself**. For example, only deCONZ can change the members of a deCONZ group.
 
 | How | What happens | When to use it |
 |---|---|---|
@@ -48,6 +49,20 @@ Group Manager compares the hardware addresses of the two devices. If they are th
 You can give the old ID only if the old light or switch is gone or not available. A light and a switch cannot have the same ID.
 
 If the old one is a light and the new one is a switch, show the switch as a light first. The page has a button for this. Refer to [Show a switch as a light](show-as-light.md).
+
+### Sensors and other entities
+
+A plug often has more entities than its switch, for example a power sensor and an energy sensor. If a dashboard, an automation or a different place uses them, the page shows them below **Other entities of the device**.
+
+Group Manager proposes the entity of the new device that has the same function. It is not necessary that the two devices are the same model. You can select a different entity, or **Leave it as it is**. The preview and **Undo** include these entities.
+
+If you use **Give it the old ID**, these entities also get their old IDs.
+
+Group Manager does not change the energy dashboard. It shows the energy dashboard below **Change these yourself**.
+
+If you replaced a light or switch before, the list can show **Replaced, but not complete**. Something then still uses a sensor of the old device. Select **Replace** to correct it, or **Ignore**.
+
+Group Manager does this only for devices with a light or a switch that you replace. It does not look for other sensors that are gone.
 
 ## Swap two lights or switches
 

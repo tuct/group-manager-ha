@@ -156,8 +156,9 @@ const PLACES = {
   tessera: "Tessera",
   group: "Group",
   integration: "Integration",
+  energy: "Dashboard",
 };
-const PLACE_ICONS = { automation: "robot", script: "script", scene: "scene", dashboard: "dashboard", bilresa: "remote", group: "group", tessera: "tessera" };
+const PLACE_ICONS = { energy: "dashboard", automation: "robot", script: "script", scene: "scene", dashboard: "dashboard", bilresa: "remote", group: "group", tessera: "tessera" };
 // the page Lights and switches: what it shows, and the pages that change something (replacement.py)
 const LAMP_VIEWS = { problem: "Needs attention", unavailable: "Unavailable", all: "All" };
 const LAMP_PAGES = ["replace-light", "swap-lights", "remove-lights", "readable"];
@@ -2604,6 +2605,7 @@ class GroupManagerPanel extends HTMLElement {
     if (why.length) return why;
     if (item.kind === "group") return [back ? "Remove the light from this group." : "The switch stays in this group and continues to work there."];
     if (item.kind === "integration") return ["Change its settings."];
+    if (item.kind === "energy") return ["Select the new entity in the energy settings."];
     return ["It is in a YAML file. Change it there."];
   }
 
@@ -2719,7 +2721,7 @@ class GroupManagerPanel extends HTMLElement {
   _usedText(uses) {
     const count = new Map();
     for (const u of uses) count.set(u.kind === "bilresa" ? "remote" : u.kind, (count.get(u.kind === "bilresa" ? "remote" : u.kind) || 0) + 1);
-    return count.size ? `Used in ${listed([...count].map(([kind, n]) => plural(n, kind === "tessera" ? "Tessera screen" : kind)))}` : "No use found";
+    return count.size ? `Used in ${listed([...count].map(([kind, n]) => plural(n, { tessera: "Tessera screen", energy: "energy dashboard" }[kind] || kind)))}` : "No use found";
   }
 
   _lampRow(x) {
@@ -2769,12 +2771,13 @@ class GroupManagerPanel extends HTMLElement {
     const n = s.picked.size;
     const internal = s.data.internal ? alertBox("info", `${plural(s.data.internal, "place")} ${s.data.internal === 1 ? "uses" : "use"} internal IDs`, "An internal ID belongs to one device. When you replace the device, the place stops working. Group Manager can write the entity ID instead, for example light.shelf.", `<div class="alert-actions"><button class="btn plain" ${this._open("readable", "")}>Show changes</button></div>`) : "";
     const undo = s.data.undo.slice(0, 5);
+    const rest = s.shows === "problem" && !q ? this._restHtml(s.data.rest) : "";
     return `${title}<p class="muted">Find the ones that are gone, and put others in their place.</p>
       ${s.error ? alertBox("error", "Could not read the lights and switches again", s.error) : ""}${internal}
       <div class="chips" role="group" aria-label="Show">${chips}</div>
       <input type="search" data-lamps="search" value="${esc(s.search)}" placeholder="Search by name, ID, or area" aria-label="Search">
       <label class="check"><input type="checkbox" data-action="lamp-settings" ${s.settings ? "checked" : ""}><span>Also show settings of devices<span class="line sub">For example the display or the child lock of an air purifier.</span></span></label>
-      ${parts.join("") || `<p>${empty}</p>`}
+      ${rest}${parts.join("") || (rest ? "" : `<p>${empty}</p>`)}
       ${undo.length ? `<section><h3>Last changes</h3>${undo.map((u) => `<div class="area-row"><span class="m-name">${esc(this._undoName(u))}</span><button class="btn plain" data-action="lamp-undo" data-id="${esc(u.record)}" aria-label="${esc(`Undo: ${this._undoName(u)}`)}">Undo</button></div>`).join("")}</section>` : ""}
       ${n ? `<div class="bar on area-bar"><div><strong>${n} selected</strong></div><button class="btn plain" data-action="lamp-keep" data-id="" data-keep="yes">Still here</button><button class="btn accent" ${this._open("remove-lights", [...s.picked].join(","))}>Remove</button></div>` : ""}`;
   }
@@ -2803,7 +2806,7 @@ class GroupManagerPanel extends HTMLElement {
     if (c.kind === "swap-lights") return { kind: "swap", entities };
     if (c.kind === "remove-lights") return { kind: "remove", entities };
     if (c.kind === "readable") return { kind: "readable" };
-    return { kind: "replace", entities, ...(c.how && { how: c.how }), ...(c.take && { take: [...c.take] }) };
+    return { kind: "replace", entities, ...(c.how && { how: c.how }), ...(c.take && { take: [...c.take] }), ...(c.parts && { parts: c.parts }) };
   }
 
   // id: the entities, "|" between the old one and the new one, or the ones to remove
@@ -2949,7 +2952,27 @@ class GroupManagerPanel extends HTMLElement {
       const [name, sub] = text[t.what](t);
       return `<label class="check"><input type="checkbox" data-action="lamp-take" data-id="${t.what}" ${c.take.has(t.what) ? "checked" : ""} ${off ? "disabled" : ""}><span>${name}<span class="line sub">${esc(sub)}</span></span></label>`;
     });
-    return `${both}${ways}${takes.length ? `<div><h3>Take over from the old one</h3>${takes.join("")}</div>` : ""}`;
+    return `${both}${ways}${this._partsHtml(c, off)}${takes.length ? `<div><h3>Take over from the old one</h3>${takes.join("")}</div>` : ""}`;
+  }
+
+  // The sensors and other entities of the old device, which something uses.
+  _partsHtml(c, off) {
+    const parts = c.review.parts || [];
+    if (!parts.length) return "";
+    const option = (p, value, text) => `<option value="${esc(value)}" ${p.to === value ? "selected" : ""}>${esc(text)}</option>`;
+    const rows = parts.map((p) => {
+      const sub = `<span class="line sub">${esc(p.entity_id)}</span><span class="line sub">${esc(this._usedText(p.uses))}</span>`;
+      if (!p.options.length) return `<div class="lamp-part"><span class="name">${esc(p.name)}</span>${sub}<p class="muted">The new device has nothing for this.</p></div>`;
+      return `<label class="field lamp-part">${esc(p.name)}${sub}<select data-action="lamp-part" data-id="${esc(p.entity_id)}" ${off ? "disabled" : ""}>${p.options.map((o) => option(p, o.entity_id, `${o.name} (${o.entity_id})`)).join("")}${option(p, "", "Leave it as it is")}</select></label>`;
+    });
+    return `<div><h3>Other entities of the device (${parts.length})</h3><p class="muted">${c.how === "id" ? "Something uses them. Select which ones get the old IDs." : "Something uses them. Select what replaces them."}</p>${rows.join("")}</div>`;
+  }
+
+  // Devices whose light or switch is replaced already, but not their sensors.
+  _restHtml(rest) {
+    if (!rest?.length) return "";
+    const rows = rest.map((x) => `<div class="lamp"><div class="area-row"><span class="m-name"><span class="name">${esc(x.name)}</span>${x.parts.map((p) => `<span class="line sub">${esc(p)}</span>`).join("")}</span><div class="lamp-buttons"><button class="btn plain" data-action="lamp-rest-keep" data-id="${esc(x.parts.join(","))}" aria-label="${esc(`Ignore: ${x.name}`)}">Ignore</button><button class="btn plain" ${this._open("replace-light", `${x.old}|${x.new}`)} aria-label="${esc(`Replace the entities of ${x.name}`)}">Replace</button></div></div></div>`);
+    return `<section><h3>Replaced, but not complete (${rest.length})</h3><p class="muted">Something still uses sensors or other entities of the old device.</p>${rows.join("")}</section>`;
   }
 
   _swapParts(c, done) {
@@ -4771,6 +4794,11 @@ class GroupManagerPanel extends HTMLElement {
       this._renderLive();
       return;
     }
+    if (t.dataset?.action === "lamp-part") {
+      if (e.type !== "change") return;
+      this._change.parts = { ...this._change.parts, [t.dataset.id]: t.value };
+      return this._askLamp(this._change);
+    }
     if (["area-to", "area-bulk", "area-each"].includes(t.dataset?.action)) {
       if (e.type !== "change") return;
       if (t.dataset.action === "area-bulk") this._areas.bulk = t.value;
@@ -4907,6 +4935,9 @@ class GroupManagerPanel extends HTMLElement {
       case "lamp-take":
         this._change.take[target.checked ? "add" : "delete"](id);
         await this._askLamp(this._change);
+        break;
+      case "lamp-rest-keep":
+        await this._keepLamps(id.split(","), true);
         break;
       case "lamp-skip":
         this._change.skip[target.checked ? "delete" : "add"](id);
@@ -5828,6 +5859,9 @@ a.member { color: inherit; text-decoration: none; }
 .toggle:disabled { opacity: 0.4; cursor: default; }
 .field, .field-title { font-weight: ${MEDIUM}; }
 .field input { display: block; margin-top: ${sp(2)}; font-weight: 400; }
+.lamp-part { display: block; margin-top: ${sp(3)}; }
+.lamp-part .sub { display: block; font-weight: 400; }
+.lamp-part select { width: 100%; }
 .field-title .muted { font-weight: 400; }
 .field-error { font-size: ${fs("s")}; color: color-mix(in srgb, var(--error-color, #db4437) 80%, var(--primary-text-color)); }
 .field-error:empty, .error-slot:empty { display: none; }

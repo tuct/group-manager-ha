@@ -43,6 +43,8 @@ _FILES = {
 }
 _SCENE_PLATFORM = "homeassistant_scene"
 _LOVELACE = "lovelace"
+ENERGY = "energy"
+ENERGY_URL = "/config/energy"
 BILRESA_TARGETS = (
     "target",
     "click_target",
@@ -63,7 +65,8 @@ def own_entries() -> frozenset[str]:
 class Usage:
     """One automation, script, scene, dashboard, remote or other place."""
 
-    kind: str  # automation, script, scene, dashboard, bilresa, tessera, group or integration
+    # automation, script, scene, dashboard, bilresa, tessera, energy, group or integration
+    kind: str
     key: str  # its id in the editor, the path of a dashboard, or the id of a config entry
     name: str
     url: str | None = None
@@ -129,6 +132,7 @@ async def async_usages(
         *_groups(hass, entities, without),
         *_integrations(hass, entities, without),
         *_tessera(entities, screens),
+        *await _async_energy(hass, entities),
     ]
     order = ("automation", "script", "scene", "dashboard", "bilresa", "tessera")
     found.sort(
@@ -369,6 +373,22 @@ def _integrations(
         if any(_names(part, entities) for part in parts):
             url = f"/config/integrations/integration/{entry.domain}"
             yield Usage("integration", entry.entry_id, entry.title, url, manual=True)
+
+
+async def async_energy(hass: HomeAssistant) -> Mapping[str, Any]:
+    """The settings of the energy dashboard."""
+    if ENERGY not in hass.config.components:
+        return {}
+    from homeassistant.components.energy.data import async_get_manager  # noqa: PLC0415
+
+    return (await async_get_manager(hass)).data or {}
+
+
+async def _async_energy(hass: HomeAssistant, entities: Entities) -> list[Usage]:
+    """The user must change it: the values of a new entity start at a different number."""
+    if not _names(await async_energy(hass), entities):
+        return []
+    return [Usage(ENERGY, ENERGY, "Energy", ENERGY_URL, manual=True)]
 
 
 def _names(value: Any, entities: Entities) -> bool:

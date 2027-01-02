@@ -250,6 +250,8 @@ class GroupIndex:
             "undo": self.replacements.snapshot(),
             # places that name an entity by an id that nobody can read
             "internal": len(internal),
+            # other entities of devices that are replaced, which something still uses
+            "rest": self.replacements.rest(),
         }
 
     async def _async_refresh_part(self, part: Source | Reader) -> None:

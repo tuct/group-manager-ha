@@ -7,6 +7,7 @@ and async_revert is the way back.
 * replace, how "places": each place gets the id of the new one.
 * replace, how "id": the new one gets the old id. Then only the places change that name the
   new one by its present id, or a piece of hardware and not an entity id.
+  The other entities of the device change with it, if something uses them (parts.py).
 * swap: two devices get each other's entity ids, names and areas.
 * readable: entity ids in the place of internal ids, which belong to one piece of hardware.
 * remove: dead ones go out of groups and scenes, and out of Home Assistant if nothing
@@ -22,7 +23,7 @@ import asyncio
 from collections.abc import Callable, Collection, Iterable, Mapping
 import contextlib
 from copy import deepcopy
-from dataclasses import asdict
+from dataclasses import asdict, replace as with_
 import logging
 from typing import Any
 from uuid import uuid4
@@ -38,9 +39,11 @@ from .helpers_flow import ERR_FLOW, ERR_INVALID, ERR_NOT_FOUND, HelperError
 from .link import GroupLinks
 from .model import Group, device_entities, device_name, entity_name
 from .own_groups import OwnGroups
+from .parts import Part, device_of, find
 from .replace import Entities, replace
 from .screens import KIND_TESSERA, Screen
 from .show_as import SaveScreen
+from .tiles import replace_on_tiles
 from .usages import (
     Usage,
     async_usages,
@@ -123,9 +126,18 @@ class Replacements:
     # ---- replace ----
 
     async def async_preview(
-        self, old: str, new: str, how: str | None = None, take: list[str] | None = None
+        self,
+        old: str,
+        new: str,
+        how: str | None = None,
+        take: list[str] | None = None,
+        *,
+        parts: Mapping[str, str] | None = None,
     ) -> dict[str, Any]:
-        """What the replacement does. It changes nothing."""
+        """What the replacement does. It changes nothing.
+
+        parts: for each other entity of the old device the one in its place, or nothing.
+        """
         self._check(old, new)
         a, b = self._health.lamp(old), self._health.lamp(new)
         same = same_device(a, b)
@@ -134,7 +146,9 @@ class Replacements:
         if how == ID and why_not:
             raise HelperError(ERR_INVALID, why_not)
         takes = self._takes(old, new)
-        groups, items = await self._async_changes(old, new, how)
+        shown = await self._async_parts(old, new, how, parts)
+        pairs = {old: new} | {p.entity_id: p.to for p in shown if p.to}
+        groups, items = await self._async_changes(pairs, how)
         return {
             "old": self._about(old),
             "new": self._about(new),
@@ -143,6 +157,7 @@ class Replacements:
             "no_id": why_not,
             "old_moves": self._free_id(old) if how == ID and self._entry(old) else None,
             "takes": [{"what": k, **v} for k, v in takes.items()],
+            "parts": [asdict(p) for p in shown],
             "groups": groups,
             "native": self._native(old),
             "items": [asdict(i) for i in items],
@@ -151,49 +166,135 @@ class Replacements:
         }
 
     async def async_start(
-        self, old: str, new: str, how: str, take: Collection[str], skip: Collection[str]
+        self,
+        old: str,
+        new: str,
+        how: str,
+        take: Collection[str],
+        skip: Collection[str],
+        *,
+        parts: Mapping[str, str] | None = None,
     ) -> dict[str, Any]:
         """Replace. skip: the places and groups that stay. Returns what the panel must save."""
         async with self._lock:
             self._check(old, new)
             if how == ID and (why := self._why_no_id(old, new)):
                 raise HelperError(ERR_INVALID, why)
-            groups, items = await self._async_changes(old, new, how)
+            shown = await self._async_parts(old, new, how, parts)
+            pairs = {old: new} | {p.entity_id: p.to for p in shown if p.to}
+            groups, items = await self._async_changes(pairs, how)
             # with the old id, a place that stays as it is would lose its light
             skip = set(skip) if how == PLACES else set()
             groups = [g for g in groups if g["id"] not in skip]
             items = [i for i in items if i.id not in skip]
-            wanted = self._new_ids({old: self._free_id(old), new: old}) if how == ID else {}
-            record = self._record(
-                REPLACE, entity_name(self.hass, new), groups, items, [old, new], wanted
-            )
-            record |= {"old": old, "new": new, "how": how}
+            ids = {a: self._free_id(a) for a in pairs} | {b: a for a, b in pairs.items()}
+            wanted = self._new_ids(ids) if how == ID else {}
+            record = self._record(REPLACE, entity_name(self.hass, new), groups, items, ids, wanted)
+            record |= {"old": old, "new": new, "how": how, "pairs": pairs}
+            # these stay on purpose
+            record["left"] = [p.entity_id for p in shown if not p.to]
             takes = {k: v for k, v in self._takes(old, new).items() if k in take}
             await self._async_save()
             await self._async_apply(record, "after")
             self._take(old if how == ID else new, takes)
             if how == PLACES:
-                await self._links.async_rename({old: new})
+                await self._links.async_rename(pairs)
             return self._result(record, items)
 
+    async def _async_parts(
+        self, old: str, new: str, how: str, wanted: Mapping[str, str] | None
+    ) -> list[Part]:
+        """The other entities of the old device that something uses, and what replaces them."""
+        await self._health.async_read_uses()
+        found, taken = self._find_parts(old, new), set()
+        for part in found:
+            to = (wanted or {}).get(part.entity_id, part.to)
+            part.to = to if any(o["entity_id"] == to for o in part.options) else ""
+            if how == ID and (
+                part.to in taken
+                or self._health.state_of(part.entity_id) == OK
+                or (self._entry(part.entity_id) is None and self.hass.states.get(part.entity_id))
+            ):
+                part.to = ""  # two cannot have one id
+            taken.add(part.to)
+        return found
+
+    @callback
+    def _find_parts(self, old: str, new: str) -> list[Part]:
+        registry = er.async_get(self.hass)
+        uses = self._health.uses
+        mains = {
+            e.entity_id
+            for e in (*registry.entities.values(), *registry.deleted_entities.values())
+            if e.entity_id.split(".", 1)[0] in GROUP_DOMAINS
+        }
+        mains |= {e for e in uses if e.split(".", 1)[0] in GROUP_DOMAINS}
+        mains |= {s.entity_id for s in self.hass.states.async_all(GROUP_DOMAINS)}
+        mains |= {r["old"] for r in self._records.values() if "old" in r}
+        return find(self.hass, old, new, uses, mains)
+
+    @callback
+    def rest(self) -> list[dict[str, Any]]:
+        """Replaced lights and switches, if something still uses other entities of the old one."""
+        found = {}
+        for record in self._records.values():
+            if record.get("how") != PLACES or record.get("undone"):
+                continue
+            old, new = record["old"], record["new"]
+            left = record.get("left", ())
+            parts = [
+                p
+                for p in self._find_parts(old, new)
+                if p.entity_id not in left
+                and not self._health.kept(p.entity_id)
+                and self._health.state_of(p.entity_id) != OK
+            ]
+            found[old] = {
+                "old": old,
+                "new": new,
+                "name": entity_name(self.hass, new),
+                "parts": [p.entity_id for p in parts],
+            }
+        return [x for x in found.values() if x["parts"]]
+
     async def _async_changes(
-        self, old: str, new: str, how: str
+        self, pairs: Mapping[str, str], how: str
     ) -> tuple[list[dict[str, Any]], list[Usage]]:
         """The groups and the other places."""
-        if how == PLACES:
-            groups = self._members({old: new})
-            entities = make_entities(self.hass, {old: new})
-            return groups, await self._async_usages(entities, groups)
-        entities = make_entities(self.hass, {new: old})
-        readable = make_entities(self.hass, {old: old})
-        entities = Entities(
-            entities.ids,
-            {**readable.registry_ids, **entities.registry_ids},
-            {**readable.devices, **entities.devices},
-            entities.indirect,
-        )
-        groups = self._members({new: old})
-        return groups, await self._async_usages(entities, groups)
+        ids = dict(pairs) if how == PLACES else {b: a for a, b in pairs.items()}
+        groups = self._members(ids)
+        kinds: dict[tuple[str, str], dict[str, str]] = {}
+        for a, b in ids.items():
+            kind = a.split(".", 1)[0], b.split(".", 1)[0]
+            kinds.setdefault(kind, {})[a] = b
+        every = []
+        for some in kinds.values():
+            entities = make_entities(self.hass, some)
+            if how == ID:
+                readable = make_entities(self.hass, {b: b for b in some.values()})
+                entities = with_(
+                    entities,
+                    registry_ids={**readable.registry_ids, **entities.registry_ids},
+                    devices={**readable.devices, **entities.devices},
+                )
+            hardware = {
+                b: device
+                for a, b in some.items()
+                if (device := device_of(self.hass, b if how == PLACES else a))
+            }
+            every.append(with_(entities, hardware=hardware))
+        return groups, await self._async_all_usages(every, groups)
+
+    async def _async_all_usages(
+        self, every: Iterable[Entities], groups: Collection[Mapping[str, Any]]
+    ) -> list[Usage]:
+        """The places for entities of more than one domain, each place one time."""
+        found: dict[str, Usage] = {}
+        for entities in every:
+            for usage in await self._async_usages(entities, groups):
+                first = found.get(usage.id)
+                found[usage.id] = _both(first, usage, entities) if first else usage
+        return list(found.values())
 
     @callback
     def _check(self, old: str, new: str) -> None:
@@ -345,28 +446,15 @@ class Replacements:
 
     async def _async_readable(self, both: list[str]) -> tuple[list[dict[str, Any]], list[Usage]]:
         """The ids stay in each place. Only steps that name the hardware get the id."""
-        found: dict[str, Usage] = {}
+        every = []
         groups: dict[str, dict[str, Any]] = {}
         for domain in dict.fromkeys(e.split(".", 1)[0] for e in both):
             same = {e: e for e in both if e.startswith(f"{domain}.")}
             named = make_entities(self.hass, same)
-            entities = Entities({}, named.registry_ids, named.devices, named.indirect)
-            changed = self._members(same)
-            for usage in await self._async_usages(entities, changed):
-                if (first := found.get(usage.id)) and first.change and usage.change:
-                    # one automation with steps of two domains
-                    found[usage.id] = self._both(first, usage, entities)
-                else:
-                    found[usage.id] = usage
-            groups |= {g["id"]: g for g in changed}
-        return list(groups.values()), list(found.values())
-
-    @staticmethod
-    def _both(first: Usage, second: Usage, entities: Entities) -> Usage:
-        second.before = first.before
-        second.after = plain(replace(first.after, entities).config)
-        second.notes = sorted({*first.notes, *second.notes})
-        return second
+            every.append(with_(named, ids={}))
+            groups |= {g["id"]: g for g in self._members(same)}
+        changed = list(groups.values())
+        return changed, await self._async_all_usages(every, changed)
 
     @callback
     def _pairs(self, one: str, two: str) -> tuple[list[tuple[str, str]], list[str]]:
@@ -535,7 +623,8 @@ class Replacements:
                         device["id"], name_by_user=device["name"], area_id=device["area"]
                     )
             if record.get("how") == PLACES:
-                await self._links.async_rename({record["new"]: record["old"]})
+                pairs = record.get("pairs") or {record["old"]: record["new"]}
+                await self._links.async_rename({b: a for a, b in pairs.items()})
             record["undone"] = True
             return {"record": key, "items": self._back(record)}
 
@@ -807,6 +896,21 @@ class Replacements:
             )
             with contextlib.suppress(ValueError):  # refused for an entity with no own name
                 registry.async_update_entity(entry.entity_id, area_id=look["area"])
+
+
+def _both(first: Usage, second: Usage, entities: Entities) -> Usage:
+    """One place with entities of two domains, for example a plug and its power sensor."""
+    if first.change and second.change and second.kind == KIND_TESSERA:
+        second.after = plain(replace_on_tiles(first.after, entities.ids).layout)
+    elif first.change and second.change:
+        second.after = plain(replace(first.after, entities).config)
+    elif first.change:
+        second.change, second.after = True, first.after
+    if first.change:
+        second.before = first.before
+    second.manual = second.manual or first.manual
+    second.notes = sorted({*first.notes, *second.notes})
+    return second
 
 
 def _without(scene: Mapping[str, Any], gone: Collection[str]) -> dict[str, Any] | None:

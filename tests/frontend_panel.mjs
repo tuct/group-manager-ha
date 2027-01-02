@@ -2962,3 +2962,34 @@ test("readable IDs: each place can stay", async () => {
   await tap(p, "run-lamp");
   assert.deepEqual(sent.find((m) => m.step === "start").skip, ["scene:One"]);
 });
+
+const PART = { entity_id: "sensor.gone_power", name: "Power", uses: [{ kind: "dashboard", key: "", name: "Home", url: "/h" }, { kind: "energy", key: "energy", name: "Energy", url: "/config/energy" }], options: [{ entity_id: "sensor.a_power", name: "Power" }, { entity_id: "sensor.a_energy", name: "Energy" }], to: "sensor.a_power" };
+
+test("replace: the other entities of the device, each with a choice", async () => {
+  const energy = lampItem("Energy", { id: "energy:energy", kind: "energy", manual: true, change: false, before: null, after: null });
+  const preview = (m) => ({ ...REPLACING, items: [energy], parts: [{ ...PART, to: m.parts?.[PART.entity_id] ?? PART.to }, { ...PART, entity_id: "sensor.gone_x", name: "X", options: [], to: "" }] });
+  const { p, sent } = lampPage({ preview, start: { record: "r", items: [] } });
+  p._visit("replace-light", "light.gone|light.a");
+  p._pageHtml();
+  await calm();
+  const html = p._pageHtml();
+  assert.match(html, /Other entities of the device \(2\)[\s\S]*Used in 1 dashboard and 1 energy dashboard[\s\S]*value="sensor\.a_power" selected[\s\S]*Leave it as it is/);
+  assert.match(html, /The new device has nothing for this/);
+  assert.match(html, /Change these yourself[\s\S]*Select the new entity in the energy settings/);
+  await p._onInput({ type: "change", target: { dataset: { action: "lamp-part", id: PART.entity_id }, value: "" } });
+  assert.deepEqual(sent.at(-1).parts, { [PART.entity_id]: "" });
+  assert.match(p._pageHtml(), /value="" selected/);
+  await tap(p, "run-lamp");
+  assert.deepEqual(sent.find((m) => m.step === "start").parts, { [PART.entity_id]: "" });
+});
+
+test("lights and switches: a replaced device whose sensor is still used", async () => {
+  const { p, sent } = lampPage();
+  p._visit("lights", "");
+  await calm();
+  assert.doesNotMatch(p._pageHtml(), /not complete/);
+  p._lamps.data.rest = [{ old: "light.gone", new: "light.a", name: "Plug", parts: ["sensor.x", "sensor.y"] }];
+  assert.match(p._pageHtml(), /Replaced, but not complete \(1\)[\s\S]*Plug[\s\S]*sensor\.x[\s\S]*data-id="light\.gone\|light\.a"/);
+  await tap(p, "lamp-rest-keep", { data: { id: "sensor.x,sensor.y" } });
+  assert.deepEqual(sent.at(-1).entities, ["sensor.x", "sensor.y"]);
+});

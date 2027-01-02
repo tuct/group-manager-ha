@@ -75,6 +75,8 @@ class Entities:
     devices: Mapping[str, str] = field(default_factory=dict)
     # the entities of a domain that an area, floor, label or device target reaches
     indirect: Callable[[Mapping[str, Any]], set[str]] = lambda _target: set()
+    # the device of a new entity that is no light or switch: its device steps stay device steps
+    hardware: Mapping[str, str] = field(default_factory=dict)
 
     @property
     def old_domain(self) -> str:
@@ -307,7 +309,9 @@ class _Worker:
         if new is None:
             return self._plain(part)
         if self.entities.old_domain not in GROUP_DOMAINS:
-            return self._plain(part)  # for example the power sensor of a plug
+            # for example the power sensor of a plug
+            device = self.entities.hardware.get(new)
+            return self._plain(part) | ({"device_id": device} if device else {})
         kind = part.get("type")
         step = {k: v for k, v in part.items() if k not in _DEVICE_KEYS}
         for key in ("trigger", "platform"):

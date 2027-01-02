@@ -481,6 +481,7 @@ async def ws_lights_keep(
         probatio.Optional("entities", default=list): _MEMBERS,  # the old one and the new one
         probatio.Optional("how"): probatio.In((PLACES, ID)),
         probatio.Optional("take"): [str],
+        probatio.Optional("parts"): {str: str},  # other entities of the device, and the new ones
         probatio.Optional("skip", default=list): [str],
         probatio.Optional("record", default=""): str,
         probatio.Optional("subentry_id", default=""): str,
@@ -528,9 +529,15 @@ async def _lights_change(change: Replacements, msg: dict[str, Any]) -> Any:
         act = change.async_swap_preview if step == "preview" else change.async_swap
         return await act(*entities)
     if step == "preview":
-        return await change.async_preview(*entities, msg.get("how"), msg.get("take"))
+        return await change.async_preview(
+            *entities, msg.get("how"), msg.get("take"), parts=msg.get("parts")
+        )
     return await change.async_start(
-        *entities, msg.get("how") or PLACES, msg.get("take") or [], msg["skip"]
+        *entities,
+        msg.get("how") or PLACES,
+        msg.get("take") or [],
+        msg["skip"],
+        parts=msg.get("parts"),
     )
 
 

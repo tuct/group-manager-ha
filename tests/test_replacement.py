@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 
@@ -516,3 +517,136 @@ async def test_websocket(home: Home, hass_ws_client: Any) -> None:
         entities = {"swap": ["light.new", "light.couch"], "remove": ["light.old"]}.get(kind, [])
         answer = await ask("lights/change", step="preview", kind=kind, entities=entities)
         assert answer["success"], answer
+
+
+def _watch(home: Home, *more: Any) -> dict[str, Any]:
+    """An automation that names the power sensor of the left plug in each way."""
+    entry = er.async_get(home.hass).async_get("sensor.left_power")
+    step = {"trigger": "device", "domain": "sensor", "type": "power", "above": 5}
+    automation = {
+        "id": "a",
+        "alias": "A",
+        "triggers": [
+            {"trigger": "numeric_state", "entity_id": "sensor.left_power", "above": 5},
+            {**step, "device_id": entry.device_id, "entity_id": entry.id},
+        ],
+        "conditions": ["{{ states('sensor.left_power') | float > 3 }}"],
+        "actions": [act("switch.turn_on", "switch.left"), *more],
+    }
+    home.write("automation", [automation])
+    return automation
+
+
+async def _unplug(home: Home) -> None:
+    """The left plug is deleted, with its sensor."""
+    registry = er.async_get(home.hass)
+    for entity_id in ("switch.left", "sensor.left_power"):
+        registry.async_remove(entity_id)
+    await home.hass.async_block_till_done()
+
+
+@pytest.mark.parametrize("gone", [False, True])
+async def test_parts(home: Home, gone: bool) -> None:
+    """The power sensor of the new plug takes the place of the old one, and back."""
+    before = _watch(home)
+    registry = er.async_get(home.hass)
+    if gone:
+        await _unplug(home)
+    change = home.index.replacements
+    preview = await change.async_preview("switch.left", "switch.right", "places")
+    (part,) = preview["parts"]
+    assert (part["entity_id"], part["name"], part["to"]) == (
+        "sensor.left_power",
+        "Power",
+        "sensor.right_power",
+    )
+    assert [u["key"] for u in part["uses"]] == ["a"]
+    result = await change.async_start("switch.left", "switch.right", "places", [], [])
+    home.save(result)
+    after = home.read("automation")
+    assert after["triggers"][0]["entity_id"] == "sensor.right_power"
+    device = registry.async_get("sensor.right_power").device_id
+    assert after["triggers"][1] == before["triggers"][1] | {
+        "entity_id": "sensor.right_power",
+        "device_id": device,
+    }
+    assert after["conditions"] == ["{{ states('sensor.right_power') | float > 3 }}"]
+    assert after["actions"] == [act("switch.turn_on", "switch.right")]
+    assert (await home.index.async_lights())["rest"] == []
+    home.save(await change.async_revert(result["record"]))
+    assert home.read("automation") == before
+
+
+async def test_parts_old_id(home: Home) -> None:
+    """The sensor gets its old id too."""
+    hass, registry = home.hass, er.async_get(home.hass)
+    _watch(home)
+    await _unplug(home)
+    change = home.index.replacements
+    result = await change.async_start("switch.left", "switch.right", "id", [], [])
+    await hass.async_block_till_done()
+    home.save(result)
+    sensor = registry.async_get("sensor.left_power")
+    assert sensor.unique_id == "right-power"
+    trigger = home.read("automation")["triggers"][1]
+    assert (trigger["device_id"], trigger["entity_id"]) == (sensor.device_id, "sensor.left_power")
+    assert await home.turn_on("switch.left") == ["right"]
+    await change.async_revert(result["record"])
+    await hass.async_block_till_done()
+    assert registry.async_get("sensor.right_power").unique_id == "right-power"
+    assert registry.async_get("sensor.left_power") is None
+
+
+async def test_parts_later(home: Home) -> None:
+    """Only the plug is replaced: the list tells what is left, and the same page does it."""
+    _watch(home)
+    await _unplug(home)
+    change = home.index.replacements
+    # as a version without the other entities did it
+    with patch("custom_components.group_manager.replacement.find", return_value=[]):
+        home.save(await change.async_start("switch.left", "switch.right", "places", [], []))
+    (rest,) = (await home.index.async_lights())["rest"]
+    assert rest == {
+        "old": "switch.left",
+        "new": "switch.right",
+        "name": "Right",
+        "parts": ["sensor.left_power"],
+    }
+    await home.index.health.async_keep(["sensor.left_power"], True)
+    assert (await home.index.async_lights())["rest"] == []
+    await home.index.health.async_keep(["sensor.left_power"], False)
+    home.save(await change.async_start("switch.left", "switch.right", "places", [], []))
+    assert (await home.index.async_lights())["rest"] == []
+    assert home.read("automation")["triggers"][0]["entity_id"] == "sensor.right_power"
+
+
+async def test_parts_stay(home: Home) -> None:
+    """The user leaves one out; something that is no option counts as left out."""
+    before = _watch(home)
+    await _unplug(home)
+    change = home.index.replacements
+    for wanted in ("", "sensor.nothing"):
+        parts = {"sensor.left_power": wanted}
+        preview = await change.async_preview("switch.left", "switch.right", "places", parts=parts)
+        assert preview["parts"][0]["to"] == ""
+    home.save(
+        await change.async_start("switch.left", "switch.right", "places", [], [], parts=parts)
+    )
+    after = home.read("automation")
+    assert after["triggers"] == before["triggers"]
+    assert after["actions"] == [act("switch.turn_on", "switch.right")]
+    assert (await home.index.async_lights())["rest"] == []
+
+
+async def test_energy(home: Home) -> None:
+    """The energy dashboard is for the user to change."""
+    await _unplug(home)
+    settings = {"device_consumption": [{"stat_consumption": "sensor.left_power"}]}
+    home.hass.config.components.add("energy")
+    manager = SimpleNamespace(data=settings)
+    with patch("homeassistant.components.energy.data.async_get_manager", return_value=manager):
+        preview = await home.index.replacements.async_preview("switch.left", "switch.right")
+    assert [p["to"] for p in preview["parts"]] == ["sensor.right_power"]
+    assert [(i["kind"], i["manual"], i["change"]) for i in preview["items"]] == [
+        ("energy", True, False)
+    ]
