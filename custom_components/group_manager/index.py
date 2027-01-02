@@ -26,7 +26,7 @@ import logging
 from typing import Any
 
 from homeassistant.config_entries import SIGNAL_CONFIG_ENTRY_CHANGED, ConfigEntry, ConfigEntryChange
-from homeassistant.const import EVENT_STATE_CHANGED
+from homeassistant.const import EVENT_STATE_CHANGED, STATE_UNAVAILABLE
 from homeassistant.core import CALLBACK_TYPE, Event, EventStateChangedData, HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.helpers.debounce import Debouncer
@@ -55,9 +55,8 @@ _LOGGER = logging.getLogger(__name__)
 # config entries whose changes change groups, or what controls them
 # (and the ones of the integrations)
 _WATCHED_ENTRY_DOMAINS = frozenset({DOMAIN, "group", "matter", "switch_as_x"})
-# what the suggestions come from; a script has no event for a reload, but its state
-# goes and comes back
-# the same for a scene
+# what the suggestions come from; a reload of scripts has no event, and the one of
+# scenes can come before the new scenes, but the state goes, or is unavailable for a moment
 _SUGGESTION_DOMAINS = frozenset({"automation", "script", "scene"})
 _EVENT_AUTOMATION_RELOADED = "automation_reloaded"
 _STORAGE_VERSION = 1
@@ -333,7 +332,10 @@ class GroupIndex:
         old, new = data["old_state"], data["new_state"]
         if domain in _SUGGESTION_DOMAINS:
             on_off = data["entity_id"].startswith("automation.")
-            return old is None or new is None or (on_off and old.state != new.state)
+            if old is None or new is None or (on_off and old.state != new.state):
+                return True
+            # one with an id stays, and is unavailable while it loads again
+            return STATE_UNAVAILABLE in (old.state, new.state) and old.state != new.state
         if domain not in GROUP_DOMAINS:
             return False
         old_members = old.attributes.get("entity_id") if old else None

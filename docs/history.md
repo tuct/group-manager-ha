@@ -7,6 +7,7 @@
 - **Hybrid group recommended** also shows on a scene that sets only the native part of a hybrid group. Group Manager can put the hybrid group in the scene.
 - A group in a scene can become single lamps, each with its own setting.
 - A new group automatically gets the area of its members. You can select a different area in the form.
+- Corrected: the page now updates automatically after a change to a scene or a script.
 
 ## 0.1.0
 

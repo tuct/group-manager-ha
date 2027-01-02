@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace as NS
 from typing import Any
 from unittest.mock import patch
 
 import pytest
-from pytest_homeassistant_custom_component.common import async_mock_service
+from pytest_homeassistant_custom_component.common import (
+    async_fire_time_changed,
+    async_mock_service,
+)
 import yaml
 
 from custom_components.group_manager.diagnostics import async_get_config_entry_diagnostics
@@ -23,6 +27,7 @@ from custom_components.group_manager.sources.hue import HueScenes
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
+from homeassistant.util import dt as dt_util
 
 from .conftest import add_device, add_entity, setup_group_manager
 
@@ -351,6 +356,35 @@ def test_lamps_that_are_set_two_times() -> None:
     assert bright({"light.all": [a, b, c]}) == {"c": 1, "pair": 2, "a": 3}
     assert bright({"light.all": [a, b, c], "light.pair": [a, b]}) == {"c": 1, "b": 2, "a": 3}
     assert bright({"light.pair": [a, b]}) == {"all": 1, "b": 2, "a": 3}
+
+
+async def test_open_page_gets_a_saved_scene(home: Home) -> None:
+    """Scenes and scripts with an id are only unavailable for a moment when they load again."""
+    hass = home.hass
+    script = {"off": {"sequence": [{"action": "light.turn_off", "entity_id": "light.sofa"}]}}
+    assert await async_setup_component(hass, "script", {"script": script})
+    entry = await setup_group_manager(hass)
+    index = entry.runtime_data
+    seen: list[dict[str, Any]] = []
+    index.async_add_listener(lambda: seen.append(index.snapshot()))
+
+    async def settle() -> None:
+        await hass.async_block_till_done()
+        async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=5))
+        await hass.async_block_till_done()
+
+    await settle()
+    seen.clear()
+    await home.write(MOVIE | {"entities": {"light.sofa": "on"}})
+    await settle()
+    assert [x["entity_id"] for x in seen[-1]["scenes"][0]["lights"]] == ["light.sofa"]
+
+    seen.clear()
+    script = {"off": {"sequence": [{"action": "light.turn_off", "entity_id": "light.shelf"}]}}
+    with patch("homeassistant.config.async_hass_config_yaml", return_value={"script": script}):
+        await hass.services.async_call("script", "reload", blocking=True)
+    await settle()
+    assert list(seen[-1]["controls"][0]["does"]) == ["light.shelf"]
 
 
 async def test_another_group(home: Home) -> None:
