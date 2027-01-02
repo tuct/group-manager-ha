@@ -12,10 +12,14 @@ All remotes, groups, scenes, lights and switches in Home Assistant on one page.
 **Status: 0.1.1, an early version.** It shows what is connected, makes and changes groups, and helps you to replace lights.
 It runs on one real Home Assistant installation, with deCONZ, Matter, IKEA BILRESA and Tessera. The tests of ZHA, Zigbee2MQTT, Philips Hue and Z-Wave use simulated data only.
 
-[![HACS custom repository](https://img.shields.io/badge/HACS-custom-41BDF5)](#installation)
+<!-- ha-marketplace:exclude-start -->
+
+[![Marketplace: custom repository](https://img.shields.io/badge/Marketplace-custom%20repository-41BDF5)](#installation)
 [![Home Assistant 2026.10 or newer](https://img.shields.io/badge/Home%20Assistant-%E2%89%A5%202026.10-18BCF2?logo=homeassistant&logoColor=white)](#requirements)
 [![Nightly check with the newest Home Assistant and its beta](https://img.shields.io/github/actions/workflow/status/tuct/group-manager-ha/compat.yml?event=schedule&label=nightly%20check)](https://tuct.github.io/group-manager-ha/docs/compatibility/)
 [![License](https://img.shields.io/github/license/tuct/group-manager-ha?color=6B7A83)](./LICENSE)
+
+<!-- ha-marketplace:exclude-end -->
 
 </div>
 
@@ -155,14 +159,38 @@ Each night, a check runs with the newest Home Assistant and its beta. Refer to [
 - For Zigbee2MQTT groups: the MQTT integration.
 - For Matter groups: the [Matter Binding Helper](https://github.com/cedricziel/ha-matter-binding-helper).
 
+<!-- ha-marketplace:exclude-start -->
+
 ## Installation
+
+[![Open your Home Assistant instance and open a repository in the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=tuct&repository=group-manager-ha&category=integration)
+
+The button opens Group Manager in the Marketplace of your Home Assistant. On Home Assistant 2026.10, it opens HACS.
+
+To install Group Manager without the button, use the steps for your version.
+
+**Home Assistant 2026.11 or newer**
+
+1. Go to *Settings > Marketplace*.
+2. Select **Add from link**.
+3. In **GitHub link**, enter `https://github.com/tuct/group-manager-ha`.
+4. Select **Add**.
+5. Install **Group Manager**.
+6. Restart Home Assistant.
+
+**Home Assistant 2026.10 with HACS**
 
 1. In HACS, open the menu and select **Custom repositories**.
 2. Add `https://github.com/tuct/group-manager-ha` with the type **Integration**.
 3. Search for **Group Manager** and install it.
 4. Restart Home Assistant.
-5. Go to *Settings > Devices & services > Add integration*.
-6. Select **Group Manager**.
+
+<!-- ha-marketplace:exclude-end -->
+
+## Set up Group Manager
+
+1. Go to *Settings > Devices & services > Add integration*.
+2. Select **Group Manager**.
 
 The page **Groups** appears in the sidebar. Only administrators see it.
 
