@@ -55,6 +55,8 @@ You can give the old ID only if the old light or switch is gone or not available
 
 If the old one is a light and the new one is a switch, show the switch as a light first. The page has a button for this. Refer to [Show a switch as a light](show-as-light.md).
 
+<img src="../images/loop-again.webp" width="720" alt="An animation with example data. A group shows that one member is not found. The page Lights and switches shows a plug that is gone, and the same plug with a new ID. The user gives it the old ID. The group, the scene, the automation and the dashboard then find the plug again">
+
 ### Sensors and other entities
 
 A plug often has more entities than its switch, for example a power sensor and an energy sensor. If a dashboard, an automation or a different place uses them, the page shows them below **Other entities of the device**.

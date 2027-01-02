@@ -2980,6 +2980,20 @@ test("replace: select, preview, leave a place, save, and undo", async () => {
   assert.equal(toasts.at(-1)[0], "Change undone");
 });
 
+test("replace: the old ID for the new one tells that everything works again", async () => {
+  const review = { ...REPLACING, same: true, how: "id", takes: [], take: [], native: [], groups: [], items: [] };
+  const { p, toasts } = lampPage({ preview: review, start: { record: "r", items: [] } });
+  p._visit("replace-light", "light.gone|light.a");
+  p._pageHtml();
+  await calm();
+  const html = p._pageHtml();
+  assert.match(html, /a gets the ID light\.gone\. Everything that uses this ID works again\.[\s\S]*Only the ID will change\. You can undo this later\./);
+  assert.doesNotMatch(html, /No place/);
+  await tap(p, "run-lamp");
+  assert.match(p._pageHtml(), /a now has the ID light\.gone[\s\S]*Everything that uses this ID works again\./);
+  assert.match(toasts.at(-1)[0], /a now has the ID light\.gone/);
+});
+
 test("replace: a place that changed in between stays, and can be tried again", async () => {
   const { p, saved } = lampPage({ preview: REPLACING, start: { record: "r", items: REPLACING.items } }, { other: true });
   p._visit("replace-light", "light.gone|light.a");

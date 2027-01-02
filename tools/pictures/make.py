@@ -287,6 +287,22 @@ def suggested(r: Recorder) -> None:
     r.click(card(r.page, "Patio lights"), 3600)
 
 
+@loop("loop-again", "?story=again")
+def again(r: Recorder) -> None:
+    group = card(r.page, "Living room")
+    r.show(group)
+    r.add(1800)
+    r.button("Lights and switches (1)", 2200)
+    r.click(r.page.get_by_text("Use this", exact=True), 3600)
+    r.button("Replace", 300)
+    r.scroll(0)
+    r.add(2600)
+    r.button("Close", 1600)
+    while r.page.get_by_role("button", name="Back", exact=True).count():
+        r.button("Back", 800)
+    r.click(group, 3600)
+
+
 # ---- an animation with its own page ----
 
 
