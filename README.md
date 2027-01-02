@@ -37,9 +37,9 @@ For more about this problem, refer to the blog post: [How Home Assistant lights 
 
 ## All your lights on one page
 
-Each area has its own block. Remotes and automations are on the left, groups are in the middle, and lights and switches are on the right.
+Each area has its own block. Remotes and automations are on the left, groups and scenes are in the middle, and lights and switches are on the right.
 
-<img src="https://raw.githubusercontent.com/tuct/group-manager-ha/main/images/start-page.png" width="830" alt="The start page with example data. The kitchen and the living room each have a block. Lines connect the remotes and automations to the groups, and the groups to Zigbee and Matter lights and a Tasmota plug. Red lines go through a suggested group for a window lamp that has no group">
+<img src="https://raw.githubusercontent.com/tuct/group-manager-ha/main/images/start-page.png" width="830" alt="The start page with example data. The kitchen and the living room each have a block. Lines connect the remotes and automations to the groups and scenes, and these to Zigbee and Matter lights and a Tasmota plug. One scene has the mark Needs repair. Red lines go through a suggested group for a window lamp that has no group">
 
 ## See what controls every light
 
@@ -80,6 +80,7 @@ Group Manager shows a preview before each change in Home Assistant. Nothing chan
 ## More functions
 
 - **Make groups faster.** Group Manager shows how many commands a group needs, and which groups can need fewer. Refer to [The kinds of groups](https://github.com/tuct/group-manager-ha/blob/main/docs/groups.md#the-kinds-of-groups).
+- **See and repair scenes.** Group Manager shows how a scene sets each light and what activates it. It repairs scenes with lights that do not exist any more. Refer to [Scenes](https://github.com/tuct/group-manager-ha/blob/main/docs/scenes.md).
 - **Set areas** for many items at the same time. Refer to [Set areas](https://github.com/tuct/group-manager-ha/blob/main/docs/areas.md).
 - **Show a switch as a light**, and use the light in all places. Refer to [Show a switch as a light](https://github.com/tuct/group-manager-ha/blob/main/docs/show-as-light.md).
 
@@ -87,7 +88,7 @@ Group Manager shows a preview before each change in Home Assistant. Nothing chan
 
 - **Groups**: Group helpers, YAML groups, deCONZ, ZHA, Zigbee2MQTT, Philips Hue, and the Matter Binding Helper.
 - **Controls**: automations, scripts, IKEA BILRESA, deCONZ, ZHA, Zigbee2MQTT, Philips Hue and Z-Wave.
-- **Uses**: dashboards and Tessera screens.
+- **Uses**: dashboards, Tessera screens and scenes.
 
 [Integrations](https://github.com/tuct/group-manager-ha/blob/main/docs/integrations.md) shows the details and the limits.
 

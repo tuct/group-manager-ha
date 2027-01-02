@@ -1,5 +1,12 @@
 # Version history
 
+## Next version
+
+- **Scenes**: the start page shows the scenes below the groups, with lines from what activates them and to their lights. The page of a scene shows the setting of each light. Refer to [Scenes](scenes.md).
+- **Repair scene**: Group Manager finds scenes with lights that do not exist any more, or with an old white tone, and repairs them.
+- A group in a scene can become single lamps, each with its own setting.
+- A new group automatically gets the area of its members. You can select a different area in the form.
+
 ## 0.1.0
 
 The first version.
@@ -7,7 +14,6 @@ The first version.
 - The **Groups** page in the sidebar, for administrators.
 - Sources: Group helpers (light, switch), YAML groups, deCONZ, ZHA, Zigbee2MQTT, the rooms and zones of Philips Hue, and the Matter groups of the Matter Binding Helper.
 - Each group shows its source, its members with their protocol, its kind and its number of commands. The kinds are **Native**, **Hybrid** and **Software**.
-- A new group automatically gets the area of its members. You can select a different area in the form.
 - **Can be faster**: Group Manager finds groups that can need fewer commands. If a native group already contains some of the members, one button puts it in their place. **Undo** puts the members back.
 - **Suggested**: Group Manager finds lights or switches that automations and scripts switch together, and suggests a group. It does not change the automations.
 - A change also updates the tiles on Tessera screens, and Group Manager suggests groups from these tiles.

@@ -6,7 +6,7 @@ import { test } from "node:test";
 let Panel;
 globalThis.HTMLElement = class {};
 globalThis.customElements = { get: () => null, define: (_name, value) => { Panel = value; } };
-const { groupId, learn, leftHidden, linePaths, nearOrder } = await import("../custom_components/group_manager/frontend/group-manager-panel.js");
+const { groupId, learn, leftHidden, linePaths, nearOrder, settingWords } = await import("../custom_components/group_manager/frontend/group-manager-panel.js");
 
 // what the backend sends; test_integrations.py checks that this file is the same
 learn(JSON.parse(readFileSync(new URL("integrations.json", import.meta.url), "utf8")));
@@ -603,7 +603,7 @@ test("a selected item: what leads to it and what comes from it, the rest is only
 test("a phone: areas with all types; a selected item shows what is connected, and how", () => {
   const p = connected();
   p._narrow = true;
-  assert.match(p._colsHtml(p._map()), /<h2>Kitchen<[\s\S]*<h3 class="section">Groups<[\s\S]*<h2>No area<[\s\S]*Remotes and automations/);
+  assert.match(p._colsHtml(p._map()), /<h2>Kitchen<[\s\S]*<h3 class="section">Groups and scenes<[\s\S]*<h2>No area<[\s\S]*Remotes and automations/);
   p._sel = "r1";
   const html = p._colsHtml(p._map());
   assert.doesNotMatch(html, /switch\.p1|Remotes and automations/);
@@ -2504,4 +2504,195 @@ test("Philips Hue rooms are native groups, and the hint names the Hue app", () =
   // another bridge is another network, and the switches of a bridge cannot be in a group
   assert.equal(p._facts(["light.h1", "light.other"], "light").advice, null);
   assert.equal(p._canGroup("hue", "switch"), false);
+});
+
+// ---- scenes ----
+
+const sets = (entity_id, extra = {}) => ({ entity_id, name: entity_id.split(".")[1], state: "on", brightness: 30, kelvin: null, rgb: null, effect: null, old_tone: false, problem: "", ...extra });
+const scene = (key, lights, extra = {}) => ({ id: `scene.${key}`, name: key, source: "homeassistant", area_id: null, lights, others: [], known: true, group: null, key, edit_url: `/config/scene/edit/${key}`, undo: false, ...extra });
+const MOVIE = scene("movie", [sets("light.a"), sets("light.desk", { state: "off", brightness: null }), sets("light.house", { rgb: [0, 0, 255] })]);
+const OLD_SCENE = scene("old", [sets("light.gone", { problem: "missing", name: "Lamp" }), sets("light.b", { old_tone: true, kelvin: 2700, rgb: [255, 180, 110] })]);
+const on = (friendly_name) => ["on", { friendly_name }];
+function withScenes(scenes = [MOVIE, OLD_SCENE], extra = {}) {
+  const house = helper("House", ["light.b", "light.c"]);
+  const p = panel([house], { "light.a": on("a"), "light.b": on("b"), "light.c": on("c"), "light.desk": on("desk"), "light.house": on("House"), "scene.movie": on("movie"), "scene.old": on("old") });
+  Object.assign(p._data, { scenes, screens: [], ...extra });
+  return p;
+}
+const activates = (id, part, press = "press") => ({ [id]: [{ part, press, does: ["scene"] }] });
+const SCENE_WHEEL = { id: "r9", kind: "bilresa", name: "Wheel", entity_id: null, does: {}, scenes: activates("scene.movie", "Channel 1", "double"), triggers: [], buttons: ["Channel 1"], certain: true, warning: null, edit_url: null, read_at: null, device_id: "r9" };
+const SCENE_DUSK = { id: "automation.dusk", kind: "automation", name: "Dusk", entity_id: "automation.dusk", does: {}, scenes: activates("scene.movie", "", ""), triggers: [], buttons: [], certain: true, warning: null, edit_url: "/x", read_at: null, device_id: null };
+
+test("the setting of a light in a scene, in words", () => {
+  const words = (x) => settingWords({ state: "on", brightness: null, kelvin: null, rgb: null, effect: null, ...x });
+  assert.equal(words({ state: "off", brightness: 30 }), "Off");
+  assert.equal(words({}), "On");
+  assert.equal(words({ state: "" }), "");
+  assert.equal(words({ brightness: 80, kelvin: 2700, rgb: [255, 170, 90] }), "80%, warm white");
+  assert.equal(words({ kelvin: 4000 }), "Neutral white");
+  assert.equal(words({ brightness: 5, rgb: [0, 0, 255] }), "5%, blue");
+  assert.equal(words({ rgb: [255, 0, 10] }), "Red");
+  assert.equal(words({ rgb: [170, 170, 255] }), "Light blue");
+  assert.equal(words({ rgb: [0, 0, 0] }), "White");
+  assert.equal(words({ rgb: [255, 255, 255], effect: "Candle" }), "White, effect Candle");
+});
+
+test("a scene is with the groups: lines from what activates it, and to its lights", () => {
+  const p = withScenes([MOVIE, OLD_SCENE, scene("fan", [], { others: [sets("fan.x")] })], { controls: [SCENE_WHEEL, SCENE_DUSK], screens: [{ id: "dashboard:x", kind: "dashboard", name: "Home", url: "/x", entity_id: null, places: [{ name: "Main", url: "/x/0", entities: ["scene.movie"] }] }] });
+  const map = p._map();
+  assert.deepEqual(names(map.groups), ["House", "movie", "old"]); // not the one with only a fan
+  const to = (a) => map.edges.filter((e) => e.a === a).map((e) => e.b).sort();
+  assert.deepEqual(to("scene.movie"), ["helper:House", "light.a", "light.desk"]);
+  assert.deepEqual(to("scene.old"), ["light.b"]);
+  for (const key of ["r9", "automation.dusk", "dashboard:x/0|No area"]) assert.deepEqual(to(key), ["scene.movie"], key);
+  // a scene is no direct control, and no reason for a group
+  assert.ok(p._shownEdges(map).every((e) => !e.direct));
+  assert.equal(p._directs().size + p._automated().size, 0);
+  assert.ok(!map.lights.some((n) => n.direct || n.automated));
+  const html = p._colsHtml(map);
+  assert.match(html, /data-key="scene\.old"[\s\S]*?Needs repair/);
+  assert.equal(html.match(/Needs repair/g).length, 1);
+  assert.doesNotMatch(html, /No use found/);
+  p._sel = "scene.movie";
+  assert.match(p._barHtml(map), /Home Assistant scene[\s\S]*Connected to 2 controls, 1 view, 1 group, and 4 lights[\s\S]*data-kind="scene"/);
+});
+
+test("a suggested group takes no line of a scene; a phone shows the group of a scene", () => {
+  const p = withScenes(undefined, { suggestions: [suggestion("Both", ["light.a", "light.desk"], ["automation.x"])] });
+  const s = p._data.suggestions[0];
+  assert.ok(!p._takes({ ...s, by: ["Wheel"] }, { a: "scene.movie", b: "light.a" }));
+  assert.ok(p._takes({ ...s, by: ["Wheel"] }, { a: "r9", b: "light.a" }));
+  p._narrow = true;
+  p._sel = "scene.movie";
+  const html = p._colsHtml(p._map());
+  assert.match(html, /data-key="helper:House"[\s\S]*30%, blue/);
+  assert.doesNotMatch(html, /Through [abc]</);
+  assert.doesNotMatch(html, /data-key="scene\.movie"/);
+});
+
+test("a scene with the native part of a group has lines to its lamps, not to the whole group", () => {
+  const whole = helper("Whole", ["light.counter", "light.desk"]);
+  const p = panel([COUNTER, whole], { "light.a": on("a"), "light.b": on("b"), "light.c": on("c"), "light.desk": on("desk") });
+  Object.assign(p._data, { scenes: [scene("movie", [sets("light.counter"), sets("light.desk", { state: "off" })])], links: { [whole.id]: { enabled: true, leaders: ["light.counter"] } } });
+  const map = p._map();
+  assert.deepEqual([...map.groups.find((n) => n.scene).sets], [["light.a", "30%"], ["light.b", "30%"], ["light.c", "30%"], ["light.desk", "Off"]]);
+  assert.deepEqual(map.edges.filter((e) => e.a === "scene.movie").map((e) => e.b), ["light.a", "light.b", "light.c", "light.desk"]);
+});
+
+test("the user can hide the scenes; the lights only in a scene are then with the others", () => {
+  const p = withScenes();
+  const shown = (col) => p._shown(p._map(), col).map((n) => n.key);
+  assert.ok(shown("group").includes("scene.movie") && shown("light").includes("light.a"));
+  p._hiddenLeft = ["scene"];
+  assert.deepEqual(shown("group"), ["helper:House"]);
+  assert.ok(!shown("light").includes("light.a"));
+  assert.deepEqual(leftHidden(["scene"]), ["scene"]);
+});
+
+test("a scene without an area is where all its lights are", () => {
+  const p = withScenes([scene("movie", [sets("light.desk")])]);
+  const at = () => p._map().groups.find((n) => n.scene).section;
+  assert.equal(at(), "Office");
+  p._data.scenes[0].area_id = "kitchen";
+  assert.equal(at(), "Kitchen");
+  p._data.scenes = [scene("movie", [sets("light.desk"), sets("light.a")])];
+  assert.equal(at(), "No area");
+});
+
+test("the page of a scene: each light, what activates it, and what is broken", () => {
+  const p = withScenes(undefined, { controls: [SCENE_WHEEL, SCENE_DUSK] });
+  const html = p._sceneHtml("scene.movie");
+  assert.match(html, /30%, blue/);
+  assert.match(html, /All lamps of House get this setting/);
+  assert.match(html, /data-id="scene\.movie\|light\.house">Set each lamp of house separately/);
+  assert.match(html, /Activated by[\s\S]*Channel 1 · Double press: activate scene[\s\S]*Wheel[\s\S]*Dusk/);
+  assert.match(html, /href="\/config\/scene\/edit\/movie"[^>]*>Edit in Home Assistant/);
+  assert.doesNotMatch(html, /needs repair/);
+  const old = p._sceneHtml("scene.old");
+  assert.match(old, /This scene needs repair[\s\S]*Lamp does not exist any more\. The white tone of b is saved in an old form/);
+  assert.match(old, /data-kind="repair-scene"/);
+  p._data.scenes = [scene("old", OLD_SCENE.lights, { key: null, edit_url: null })];
+  const yaml = p._sceneHtml("scene.old");
+  assert.match(yaml, /Change it where it was made/);
+  assert.doesNotMatch(yaml, /repair-scene/);
+  p._data.scenes = [scene("movie", [sets("light.a", { state: "", brightness: null })], { source: "deconz", known: false, key: null, edit_url: null, group: "light.house" })];
+  assert.match(p._sceneHtml("scene.movie"), /The settings are in deCONZ \(Phoscon\)[\s\S]*Belongs to[\s\S]*Change this scene in deCONZ/);
+});
+
+test("the remote, the automation, the light and the group show the scene", () => {
+  const p = withScenes(undefined, { controls: [SCENE_WHEEL, SCENE_DUSK] });
+  const node = (key) => p._controlNodes().find((n) => n.key === key);
+  assert.match(p._remoteHtml(node("r9")), /<h3>Channel 1<\/h3><button[^>]*data-kind="scene" data-id="scene\.movie"[\s\S]*activate scene[\s\S]*Reaches 4 lights/);
+  assert.match(p._automationHtml(node("automation.dusk")), /data-kind="scene" data-id="scene\.movie"/);
+  assert.match(p._lightHtml("light.a"), /In scenes[\s\S]*movie[\s\S]*30%/);
+  assert.match(p._lightHtml("light.c"), /In scenes[\s\S]*Through the group House[\s\S]*30%, blue/);
+  assert.match(p._detailHtml("helper:House"), /In scenes[\s\S]*movie/);
+});
+
+const BROKEN = { id: "old", name: "old", entities: { "light.gone": { state: "on" } } };
+const REPAIRED = { id: "old", name: "old", entities: { "light.a": { state: "on" } } };
+function repairing(now = BROKEN) {
+  const p = moving(withScenes());
+  const sent = [];
+  const toasts = [];
+  let saved = now;
+  const problem = { entity_id: "light.gone", name: "Lamp", problem: "missing", light: true, proposal: "light.a" };
+  const made = (choices) => ({ id: "scene:old", kind: "scene", key: "old", name: "old", url: "/x", change: "light.gone" in choices, before: BROKEN, after: choices["light.gone"] ? REPAIRED : { ...BROKEN, entities: {} } });
+  p._hass.connection = {
+    sendMessagePromise: async (m) => {
+      sent.push([m.step, m.choices]);
+      if (m.step === "revert") return { ...made({ "light.gone": "light.a" }), before: REPAIRED, after: BROKEN };
+      if (m.step === "start") return made(m.choices);
+      return structuredClone({ item: made(m.choices), problems: [problem], groups: [], tones: [], lost: m.choices["light.gone"] ? { "light.a": ["color"] } : {}, empty: false });
+    },
+  };
+  p._hass.callApi = async (method, path, body) => {
+    sent.push([method, path]);
+    if (method === "POST") saved = body;
+    return structuredClone(saved);
+  };
+  p._toast = (message, undo) => toasts.push([message, undo]);
+  return { p, sent, toasts, saved: () => saved };
+}
+
+test("repair: the light with the same name is proposed, saved through the editor, and undone", async () => {
+  const { p, sent, toasts, saved } = repairing();
+  p._visit("repair-scene", "scene.old");
+  p._pageHtml();
+  await settled();
+  let html = p._pageHtml();
+  assert.match(html, /<option value="light\.a" selected>/);
+  assert.match(html, /A light with the same name exists\. Check that it is the correct one/);
+  assert.match(html, /Lamp is replaced with a\.[\s\S]*1 scene will change/);
+  assert.match(html, /The scene leaves out the color, because this light does not support it/);
+  await p._runRepair(p._change);
+  assert.deepEqual(saved(), REPAIRED);
+  assert.deepEqual(p._page, { kind: "scene", id: "scene.old" });
+  assert.equal(toasts[0][0], "old changed");
+  await toasts[0][1]();
+  assert.deepEqual(saved(), BROKEN);
+  assert.equal(toasts[1][0], "Change undone");
+  assert.ok(sent.some(([step]) => step === "start"));
+});
+
+test("repair: a scene cannot be empty, and nothing changes without a choice", async () => {
+  const { p, sent } = repairing();
+  p._visit("repair-scene", "scene.old");
+  p._pageHtml();
+  await settled();
+  await p._pickRepair((c) => (c.choices["light.gone"] = ""));
+  assert.match(p._pageHtml(), /A scene without an entity is not possible[\s\S]*run-repair" disabled/);
+  await p._pickRepair((c) => (c.choices["light.gone"] = "keep"));
+  assert.deepEqual(sent.at(-1), ["preview", {}]);
+  assert.match(p._pageHtml(), /Nothing is selected[\s\S]*run-repair" disabled/);
+});
+
+test("repair: a scene that somebody changed in between is not saved", async () => {
+  const { p, saved } = repairing({ ...BROKEN, name: "new name" });
+  p._visit("repair-scene", "scene.old");
+  p._pageHtml();
+  await settled();
+  await p._runRepair(p._change);
+  assert.equal(saved().name, "new name");
+  assert.match(p._pageHtml(), /The scene did not change[\s\S]*It changed a moment ago/);
 });

@@ -5,7 +5,7 @@
 The start page has one block for each area. The blocks are below each other. Areas with many connections between them are adjacent. Areas without a connection to another area are after them, and items without an area are in the last block. Each block has three lists:
 
 - **Remotes and automations**: the remotes, automations and scripts that control lights and switches. **Dashboards and screens** can be below them.
-- **Groups**: each group, with its kind, the number of its lights and the number of its controls.
+- **Groups and scenes**: each group, with its kind, the number of its lights and the number of its controls. Scenes are below the groups. Refer to [Scenes](scenes.md).
 - **Lights and switches**: each light and switch. The page of the item shows its groups and its controls.
 
 Icons at the left show how an item is connected, for example with Zigbee, or with Matter over Thread. For lights and switches, they are adjacent to the icon of the item. Remotes and groups show them in place of an icon. Matter over Thread has the Thread icon. Matter over Wi-Fi or Ethernet has the Matter icon. Point to an icon to see its name.
@@ -27,17 +27,19 @@ The mark **Direct** with a robot icon shows a light or switch that an automation
 
 Some automations select their lights with a template. Group Manager can put the group in a template that only selects a light. The preview shows this change, and you can clear it. Group Manager does not change a template that also reads states or compares lights. Put the entity ID of the group in these templates yourself. They are below **Change these yourself**.
 
+The mark **Needs repair** shows a scene with a problem, for example a light that does not exist any more. Refer to [Repair a scene](scenes.md#repair-a-scene).
+
 The mark **Can be a light** shows a switch that you can show as a light.
 
 A dashboard icon or a screen icon on a card shows that the item is on a dashboard or on a Tessera touch screen. Point to the icon to see the names. The page of the item also shows them.
 
-The blocks show only the lights and switches that are in a group or have a control. If dashboards or screens show, their available lights and switches show too. To see the others, select **Show … others** at the end of an area. They show in these lists: **Lights**, **Switches**, **From remotes** and **Unavailable**. **From remotes** has the switches and lights that are a part of a remote. The search field also finds the others.
+The blocks show only the lights and switches that are in a group or a scene, or have a control. If dashboards or screens show, their available lights and switches show too. To see the others, select **Show … others** at the end of an area. They show in these lists: **Lights**, **Switches**, **From remotes** and **Unavailable**. **From remotes** has the switches and lights that are a part of a remote. The search field also finds the others.
 
 A small window and a phone show the blocks without lines.
 
 ## Show or hide types
 
-The buttons adjacent to **Show** have these types: **Remotes**, **Automations**, **Dashboards** and **Screens**. **Automations** also includes scripts and the rules of deCONZ. From the start, the page shows remotes and automations.
+The buttons adjacent to **Show** have these types: **Remotes**, **Automations**, **Dashboards**, **Screens** and **Scenes**. **Automations** also includes scripts and the rules of deCONZ. From the start, the page shows remotes, automations and scenes.
 
 1. Select a type to show it.
 2. Select the type again to hide it.

@@ -8,8 +8,9 @@
 2. Select **Open details**.
 3. Read **Controlled by**. It shows the automations, scripts and remotes that control the light itself.
 4. Read **Together with …**. It shows the automations, scripts and remotes that control a group with this light in it.
-5. Read **Also on**. It shows the dashboards and Tessera screens with this light, or with a group of this light.
-6. Select a control to see its page.
+5. Read **In scenes**. It shows the scenes that set this light, and the setting. Refer to [Scenes](scenes.md).
+6. Read **Also on**. It shows the dashboards and Tessera screens with this light, or with a group of this light.
+7. Select a control to see its page.
 
 To change the control, use the button on its page. For a remote in deCONZ, use Phoscon.
 
@@ -27,7 +28,7 @@ Tessera screens need the Tessera Screen Manager app on the same Home Assistant. 
 
 1. Select the remote on the start page.
 2. Select **Open details**.
-3. Read the list below each button. It shows the lights, groups and automations of the button.
+3. Read the list below each button. It shows the lights, groups, scenes and automations of the button.
 
 **No use found** means that Group Manager did not find an action for this button. An automation can still use the button in a way that Group Manager cannot read.
 
