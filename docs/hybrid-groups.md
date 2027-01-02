@@ -52,6 +52,15 @@ These items continue to use the native group:
 - The places below **Change these yourself**, for example automations from blueprints. IKEA BILRESA remotes and Tessera screens use it until you change them. Refer to [Change a remote or a screen only one time](controls.md#change-a-remote-or-a-screen-only-one-time).
 - Remotes that control the native group directly. They work without a change.
 
+If one of these items uses the native group through Home Assistant, the card of the hybrid group has the mark **Native group still used**. An example is a Tessera screen.
+
+1. Open the page of the hybrid group.
+2. Select **Show what to change**.
+3. Select the automations, scripts and dashboards that must use the hybrid group, and select **Use group**.
+4. Do the steps in the list **Change these yourself**, and select **Verify**.
+
+If the native group is correct there, select **Dismiss**.
+
 To replace the lights later:
 
 1. Add the new lights to Home Assistant.

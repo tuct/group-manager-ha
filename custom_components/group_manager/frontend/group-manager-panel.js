@@ -928,7 +928,7 @@ class GroupManagerPanel extends HTMLElement {
         const facts = this._factsOf(g);
         const part = this._partOf(g);
         return {
-          col: "group", key: g.id, name: g.name, what: "Group", icon: "group", section: this._areaName(g.area_id || this._areaOf(g.entity_id)) || NO_AREA, kind: facts.kind, faster: !!facts.advice, canBeOwn: this._canBeOwn(g) && !this._ownDismissed(g), wrap: this._wrapFor(g).length > 0 && !this._wrapDismissed(g),
+          col: "group", key: g.id, name: g.name, what: "Group", icon: "group", section: this._areaName(g.area_id || this._areaOf(g.entity_id)) || NO_AREA, kind: facts.kind, faster: !!facts.advice, canBeOwn: this._canBeOwn(g) && !this._ownDismissed(g), wrap: this._wrapFor(g).length > 0 && !this._wrapDismissed(g), stray: this._strayFor(g).length > 0 && !this._strayDismissed(g),
           connections: [...new Set(facts.leaves.filter((id) => !this._isMissing(id)).map((id) => this._connection(id)))].sort(), leaves: facts.leaves, missing: facts.leaves.filter((id) => this._isMissing(id)).length, members: g.members.map((m) => m.entity_id), byDevice: this._isNative(g),
           count: 0, words: [SOURCES[g.source]?.label || g.source, part?.name].filter(Boolean).join(" "), part, screens: [...new Map([...this._screensOf(g.entity_id), ...(part ? this._screensOf(part.entity_id) : [])].map((x) => [x.screen.id, x])).values()],
         };
@@ -1730,7 +1730,7 @@ class GroupManagerPanel extends HTMLElement {
       }
       const some = !how && path?.only?.get(n.key);
       if (some) line += sub(`Only ${some.name}`);
-      const hints = how ? "" : n.scene ? (n.repair ? `<span class="tip warn">${icon(ICONS.warning)}<span>Needs repair</span></span>` : "") + (n.partly ? tip(icon(ICONS.info), "Hybrid group recommended") : "") + (n.noArea ? tip(icon(ICONS.area), "No area set") : "") : (n.missing ? tip(icon(ICONS.info), `${plural(n.missing, "member")} not found`) : "") + (n.part ? tip(this._connectionHtml(this._connection(n.part.entity_id)), `With ${n.part.name}`) : "") + (n.faster ? tip(icon(ICONS.info), "Can be faster") : "") + (n.wrap ? tip(icon(ICONS.info), "Hybrid group recommended") : "") + (n.canBeOwn ? tip(icon(ICONS.info), "Can be a Group Manager group") : "") + (n.col === "group" && !n.count ? tip(crossedOut(ICONS.remote), "No remote or automation", true) : "");
+      const hints = how ? "" : n.scene ? (n.repair ? `<span class="tip warn">${icon(ICONS.warning)}<span>Needs repair</span></span>` : "") + (n.partly ? tip(icon(ICONS.info), "Hybrid group recommended") : "") + (n.noArea ? tip(icon(ICONS.area), "No area set") : "") : (n.missing ? tip(icon(ICONS.info), `${plural(n.missing, "member")} not found`) : "") + (n.part ? tip(this._connectionHtml(this._connection(n.part.entity_id)), `With ${n.part.name}`) : "") + (n.faster ? tip(icon(ICONS.info), "Can be faster") : "") + (n.wrap ? tip(icon(ICONS.info), "Hybrid group recommended") : "") + (n.stray ? tip(icon(ICONS.info), "Native group still used") : "") + (n.canBeOwn ? tip(icon(ICONS.info), "Can be a Group Manager group") : "") + (n.col === "group" && !n.count ? tip(crossedOut(ICONS.remote), "No remote or automation", true) : "");
       body = `<span class="text">${name}${line}${hints}</span><span class="side">${this._screensHtml(n.screens)}</span>`;
     }
     const shape = `<span class="what${n.gone ? " gone" : ""}" role="img" aria-label="${esc(what)}" title="${esc(what)}">${n.gone ? crossedOut(ICONS[n.icon]) : n.plug ? plugLight() : icon(ICONS[n.icon])}</span>`;
@@ -3536,7 +3536,37 @@ class GroupManagerPanel extends HTMLElement {
   // What uses the entity of this native group through Home Assistant. A remote in the same
   // network does not count: it does not know the entity. Empty for the native part of a group.
   _wrapFor(g) {
-    if (!this._isNative(g) || !this._canUse(g) || this._wholeOf(g.entity_id)) return [];
+    return !this._isNative(g) || !this._canUse(g) || this._wholeOf(g.entity_id) ? [] : this._usedThroughHa(g);
+  }
+
+  // The same for the native part of a hybrid group: what still uses the native group by itself.
+  _strayFor(g) {
+    const part = this._partOf(g);
+    return part && this._canUse(g) ? this._usedThroughHa(part) : [];
+  }
+
+  _strayDismissed(g) {
+    return (this._data?.dismissed || []).includes(`part:${g.entity_id}`);
+  }
+
+  // on the page of a hybrid group
+  _strayHtml(g) {
+    const uses = this._strayFor(g);
+    if (!uses.length || this._strayDismissed(g)) return "";
+    const more = uses.length - 3;
+    const one = uses.length === 1;
+    const part = this._partOf(g);
+    const name = part.name === g.name ? part.entity_id : part.name;
+    return alertBox(
+      "info",
+      "Something still uses the native group",
+      `${listed(more > 1 ? [...uses.slice(0, 3), `${more} others`] : uses)} ${one ? "uses" : "use"} ${name} and not this hybrid group. Use the hybrid group there. Then you change ${one ? "it" : "them"} only one time: the entity ID stays the same if you replace the lights later.`,
+      `<div class="alert-actions"><button class="btn outlined" ${this._open("use-group", g.id)}>Show what to change</button><button class="btn plain" data-action="dismiss-part" data-id="${esc(g.entity_id)}">Dismiss</button></div>`,
+    );
+  }
+
+  // the names of what uses the entity of a group through Home Assistant
+  _usedThroughHa(g) {
     this._index();
     const controls = (this._controls.get(g.entity_id) || []).filter((c) => this._controlsNow(c) && !CONTROLS[c.kind]?.byDevice);
     return [...new Set([...controls.map((c) => c.name), ...this._screensOf(g.entity_id).map((x) => x.screen.name)])];
@@ -4208,7 +4238,7 @@ class GroupManagerPanel extends HTMLElement {
       ${whole ? alertBox("info", `This is the native part of ${whole.name}`, whole.members.length > 1 ? `Use ${whole.name} to control all its lights. When something controls only ${g.name}, the other lights follow.` : `Use ${whole.name} in automations and on dashboards. Its entity ID stays the same if you replace the lights later.`, `<button class="btn plain" ${this._open("group", whole.id)}>Show ${esc(whole.name)}</button>`) : ""}
       <div class="two"><div>
       <div class="kind-box ${facts.kind}"><strong>${esc(facts.label)}</strong><div>${esc(facts.text)}</div></div>
-      ${gone.length && g.editable ? alertBox("warning", `${plural(gone.length, "member")} not found`, `${listed(gone)} ${gone.length === 1 ? "does" : "do"} not exist any more. If you added the device again, it has a new entity ID. Edit the group, and select the new light or switch.`, `<button class="btn plain" data-action="edit" data-id="${esc(g.id)}">Edit group</button>`) : ""}${this._linkHtml(g)}${this._wrapHtml(g)}${this._typeHtml(g)}${this._useGroupBox(g)}${a ? alertBox("info", a.title, a.text, swap) : ""}
+      ${gone.length && g.editable ? alertBox("warning", `${plural(gone.length, "member")} not found`, `${listed(gone)} ${gone.length === 1 ? "does" : "do"} not exist any more. If you added the device again, it has a new entity ID. Edit the group, and select the new light or switch.`, `<button class="btn plain" data-action="edit" data-id="${esc(g.id)}">Edit group</button>`) : ""}${this._linkHtml(g)}${this._wrapHtml(g)}${this._strayHtml(g)}${this._typeHtml(g)}${this._useGroupBox(g)}${a ? alertBox("info", a.title, a.text, swap) : ""}
       ${(g.warnings || []).map((w) => alertBox("warning", "", WARNINGS[w] || w)).join("")}
       ${this._membersHtml(g)}</div>
       <div class="stack">${g.entity_id ? this._controlsHtml(g.entity_id, "group", { ...controls, direct: this._controlsOfGroup(g) }) + this._inScenesHtml(g.entity_id, [part, ...controls.through.map((t) => t.group)].filter(Boolean)) + this._alsoOnHtml(g.entity_id, [part, ...controls.through.map((t) => t.group)].filter(Boolean)) : ""}</div></div>
@@ -5060,6 +5090,9 @@ class GroupManagerPanel extends HTMLElement {
         break;
       case "dismiss-wrap":
         await this._dismiss({ id: `hybrid:${id}` }, true);
+        break;
+      case "dismiss-part":
+        await this._dismiss({ id: `part:${id}` }, true);
         break;
       case "run-own":
         await this._runOwn(group);

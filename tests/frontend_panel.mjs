@@ -2061,6 +2061,22 @@ test("a hybrid group with only a native group in it: one entity ID for all, also
   assert.match(p._pageHtml(), /Counter is ready[\s\S]*data-action="undo-add"/);
 });
 
+test("a screen still uses the native part of a hybrid group: the page of the hybrid group tells it", () => {
+  const whole = { ...COUNTER, id: "own:whole", source: "own", name: "Counter", entity_id: "light.group_counter", editable: true, mechanism: "per_member", members: [{ entity_id: "light.counter", name: "Counter", protocol: "zigbee" }] };
+  const p = panel([COUNTER, whole], { "light.a": ON, "light.counter": ON, "light.group_counter": ON });
+  const mark = () => /Native group still used/.test(p._cardHtml(p._map().all.get(whole.id), null, null));
+  // the remote is in the same network, and the other screen uses the hybrid group
+  p._data = { ...p._data, controls: [{ ...control("Dimmer", ["light.counter"]), kind: "deconz" }], screens: [tessera("Hall", ["light.group_counter"])] };
+  assert.equal(mark(), false);
+  assert.doesNotMatch(p._detailHtml(whole.id), /still uses/);
+  p._data = { ...p._data, screens: [tessera("Hall", ["light.counter"])] };
+  assert.equal(mark(), true);
+  assert.match(p._detailHtml(whole.id), /Something still uses the native group<[\s\S]*Hall uses light\.counter and not this hybrid group[\s\S]*change it only one time[\s\S]*data-kind="use-group" data-id="own:whole">Show what to change<[\s\S]*data-action="dismiss-part"/);
+  p._data = { ...p._data, dismissed: ["part:light.group_counter"] };
+  assert.equal(mark(), false);
+  assert.doesNotMatch(p._detailHtml(whole.id), /still uses/);
+});
+
 test("a native group that Home Assistant uses: a hybrid group is recommended", () => {
   const p = panel([COUNTER], { "light.a": ON, "light.counter": ON });
   const mark = () => /Hybrid group recommended/.test(p._cardHtml(p._map().all.get(COUNTER.id), null, null));
