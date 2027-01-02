@@ -576,7 +576,12 @@ async def scenes(hass: core.HomeAssistant) -> None:
     light = scene.lights[0]
     same((scene.key, light.brightness, light.kelvin), ("1", 100, 3000), "the scene")
     has(inspect.getsource(reproduce_state), r"COLOR_TEMP_KELVIN", r"COLOR_MODE")
-    has(inspect.getsource(editor), r"SCENE_CONFIG_PATH", r"SERVICE_RELOAD")
+    found = inspect.getsource(editor)
+    if "async_get_config_editor" in found:  # since 2027.1 the scene integration has the editor
+        from homeassistant.components.scene import config as editor
+
+        found = inspect.getsource(editor)
+    has(found, r"SCENE_CONFIG_PATH", r"(SERVICE_|SceneService\.)RELOAD")
 
 
 @check("Zigbee2MQTT: names and topics in its newest source (sources/z2m.py)")
