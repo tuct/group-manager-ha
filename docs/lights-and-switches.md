@@ -92,7 +92,15 @@ If the integration does not provide the entity any more, Group Manager also dele
 
 The automation editor of Home Assistant can write internal IDs, for example `84323453af23c1d2e3f4a5b6c7d8e9f0`. An internal ID belongs to one device. When you replace the device, the automation stops working.
 
-If Group Manager finds internal IDs of entities, the page shows a message. Select **Show changes** to see the places, and then **Use readable IDs**. The automations work as before, but they contain entity IDs, for example `light.shelf`.
+If Group Manager finds internal IDs of entities or devices, the page shows a message. Select **Show changes** to see the places, and then **Use readable IDs**. The automations work as before, but they contain entity IDs, for example `light.shelf`.
+
+A template can select a device, for example for each button of a remote. Group Manager then writes `device_id('light.shelf')` in the template. Home Assistant finds the same device with it.
+
+These internal IDs stay:
+
+- IDs of devices that do not exist any more.
+- IDs of devices with more than one light or switch.
+- IDs of devices in triggers, for example the button of a remote.
 
 Each time Group Manager replaces something, it writes the entity ID.
 

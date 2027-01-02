@@ -13,7 +13,7 @@ second part (Health) reads Home Assistant. Nothing here changes the home.
 from __future__ import annotations
 
 from collections.abc import Callable, Collection, Iterable, Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace as with_
 from datetime import datetime, timedelta
 import logging
 import re
@@ -34,12 +34,14 @@ from .model import (
     Control,
     Group,
     area_of,
+    device_entities,
     device_name,
     entity_name,
     member_protocol,
     shown_switch,
 )
 from .parts import ANY_ID
+from .replace import replace
 from .screens import KIND_TESSERA, Screen
 from .usages import (
     ENERGY,
@@ -48,6 +50,7 @@ from .usages import (
     async_energy,
     helper_entries,
     loaded,
+    make_entities,
     plain,
     read_files,
 )
@@ -521,6 +524,10 @@ class Health:
             entity_ids = set(found.entities)
             internal = {by_id[i] for i in found.registry_ids if i in by_id}
             entity_ids |= internal
+            # a template can name a device too
+            devices = found.devices | (found.registry_ids - by_id.keys())
+            if use["kind"] in _READABLE:
+                internal |= self._named_by_device(config, devices)
             for entity_id in {*ANY_ID.findall(json_dumps(plain(config))), *internal}:
                 if entity_id.split(".", 1)[0] not in GROUP_DOMAINS:
                     parts.setdefault(entity_id, []).append(use)
@@ -528,13 +535,26 @@ class Health:
                 if entity_id in registry.entities:
                     self.internal.setdefault(entity_id, []).append(use)
             entity_ids |= {e for e in found.maybe if self.state_of(e) != GONE}
-            for device in found.devices:
+            for device in devices:
                 entity_ids |= {e.entity_id for e in er.async_entries_for_device(registry, device)}
             for entity_id in entity_ids:
                 if entity_id.split(".", 1)[0] in GROUP_DOMAINS and not self._is_action(entity_id):
                     uses.setdefault(entity_id, []).append(use)
         self.uses = parts | uses
         return uses
+
+    @callback
+    def _named_by_device(self, config: Any, devices: Collection[str]) -> set[str]:
+        """The lights and switches that can take the place of the id of their device here."""
+        found = set()
+        for device in devices:
+            for domain in GROUP_DOMAINS:
+                if len(own := device_entities(self.hass, device, (domain,))) != 1:
+                    continue
+                entities = with_(make_entities(self.hass, {own[0]: own[0]}), ids={})
+                if entities.devices and replace(config, entities).changed:
+                    found.add(own[0])
+        return found
 
     @callback
     def _is_action(self, entity_id: str) -> bool:

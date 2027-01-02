@@ -51,6 +51,11 @@ _READS = re.compile(
     r"\b(?:states|is_state\w*|state_\w+|expand|has_value|closest|distance|is_device_attr"
     r"|config_entry\w*|(?:device|area|floor|label|integration)_\w+)\b"
 )
+# the device of a light, as replace.py writes it
+_DEVICE_OF = re.compile(
+    rf"\bdevice_id\(\s*((['\"])(?:{'|'.join(GROUP_DOMAINS)})\.[a-z0-9_]+\2)\s*\)"
+)
+_PRINTED = re.compile(r"\{\{-?\s*(['\"])([a-z_]+\.[a-z0-9_]+)\1\s*-?\}\}")
 # an id that the template compares, or gives to a function
 _BEFORE = re.compile(r"(?:==|!=|\bin|\()[\s\[(]*['\"]?$")
 _AFTER = re.compile(r"^['\"]?[\s\])]*(?:==|!=|:|\bin\b|\bis\b|\bnot\b)")
@@ -373,6 +378,10 @@ class _Templates(_Worker):
 
     def _text(self, text: str, key: str, domain: str) -> str | None:
         """The template with the group, or None if it is not certain what an id is for."""
+        lights: set[str] = set()
+        if key == "device_id" and _DEVICE_OF.search(text):
+            lights = {m[1].strip("'\"") for m in _DEVICE_OF.finditer(text)}
+            text = _PRINTED.sub(r"\2", _DEVICE_OF.sub(r"\1", text))
         if key not in ("entity_id", "device_id") or _READS.search(text):
             return None
         new: dict[str, str] = {}
@@ -381,7 +390,10 @@ class _Templates(_Worker):
             if _BEFORE.search(text[: match.start()]) or _AFTER.search(text[match.end() :]):
                 return None
             entity = self.resolver.entity(match[0])
-            if key == "device_id":
+            if match[0] in lights:
+                if not match[0].startswith(f"{domain}.") or not self._last:
+                    return None
+            elif key == "device_id":
                 # each device must be one light. No device is not an error, but no entity is
                 # one: only if no other action comes after it
                 own = [e for e in self.resolver.device(match[0]) if e.startswith(f"{domain}.")]

@@ -166,6 +166,9 @@ def make_entities(hass: HomeAssistant, ids: Mapping[str, str]) -> Entities:
             }
             continue
         registry_ids[entry.id] = new
+        # an action for a device does not reach what is hidden, or only a setting
+        if entry.hidden_by or entry.entity_category:
+            continue
         if entry.device_id and device_entities(hass, entry.device_id, (entry.domain,)) == [old]:
             devices[entry.device_id] = old
 

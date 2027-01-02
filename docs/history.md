@@ -7,7 +7,7 @@
 - **Hybrid group recommended** also shows on a scene that sets only the native part of a hybrid group. Group Manager can put the hybrid group in the scene.
 - A group in a scene can become single lamps, each with its own setting.
 - **Lights and switches**: a page that finds lights and switches that are gone or not available for a longer time. It can replace, swap and remove them, with a preview and **Undo**. The sensors of a replaced plug change with it. Refer to [Lights and switches](lights-and-switches.md).
-- **Readable IDs**: when Group Manager changes an automation, it writes `light.shelf` and not an internal ID. It can also change the internal IDs that are there now.
+- **Readable IDs**: when Group Manager changes an automation, it writes `light.shelf` and not an internal ID. It can also change the internal IDs that are there now, also IDs of devices and IDs in templates.
 - A new group automatically gets the area of its members. You can select a different area in the form.
 - Corrected: the page now updates automatically after a change to a scene or a script.
 - **Native group still used**: a mark on a hybrid group if a screen, a dashboard, an automation or a remote still uses its native group through Home Assistant.

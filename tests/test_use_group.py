@@ -220,6 +220,26 @@ def by_device(text: str) -> dict[str, Any]:
             id="device",
         ),
         pytest.param(
+            [by_device(pick("{{ device_id('light.a') }}", "{{ device_id('light.z') }}"))],
+            [{"action": "light.toggle", "target": {"entity_id": pick(GROUP, "light.z")}}],
+            id="device of a light",
+        ),
+        pytest.param(
+            [by_device("{{ device_id('light.a') if x else device_id('light.z') }}")],
+            [
+                {
+                    "action": "light.toggle",
+                    "target": {"entity_id": f"{{{{ '{GROUP}' if x else 'light.z' }}}}"},
+                }
+            ],
+            id="device of a light in an expression",
+        ),
+        pytest.param(
+            [by_device(pick("{{ device_id('light.a') }}", "x")), NOTIFY],
+            None,
+            id="an action after a device of a light",
+        ),
+        pytest.param(
             [{"if": [], "then": [NOTIFY, by_device(pick(LAMP, SPOT))]}],
             [
                 {

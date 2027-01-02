@@ -17,6 +17,7 @@ from custom_components.group_manager.health import Lamp, named_in, proposals, sa
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.helpers.template import Template
 from homeassistant.loader import async_get_integration
 from homeassistant.util import dt as dt_util
 
@@ -236,6 +237,37 @@ async def test_same_hardware(hass: HomeAssistant, index: Any) -> None:
     er.async_get(hass).async_remove("light.lamp_old")
     await hass.async_block_till_done()
     assert same_device(health.lamp("light.lamp_old"), new)
+
+
+async def test_ids_of_devices(hass: HomeAssistant, index: Any, tmp_path: Path) -> None:
+    """A device id counts as an internal id where the entity id can take its place."""
+    registry = er.async_get(hass)
+    shelf, sofa = (registry.async_get(f"light.{n}").device_id for n in ("shelf", "sofa"))
+    text = f"{{% if x %}}{shelf}{{% endif %}} {{% if y %}}{'0' * 32}{{% endif %}}"
+    automations = [
+        {"id": "t", "actions": [{"action": "light.toggle", "target": {"device_id": text}}]},
+        {"id": "d", "actions": [{"action": "light.toggle", "target": {"device_id": sofa}}]},
+        # no action for the light: the device stays
+        {"id": "b", "triggers": [{"trigger": "device", "device_id": sofa, "type": "press"}]},
+    ]
+    path = tmp_path / "automations.yaml"
+    path.write_text(yaml.safe_dump(automations), encoding="utf-8")
+    result = await index.async_lights()
+    found = {e: [u["key"] for u in uses] for e, uses in index.health.internal.items()}
+    assert found == {"light.shelf": ["t"], "light.sofa": ["d"]} and result["internal"] == 2
+    uses = {r["entity_id"]: [u["key"] for u in r["uses"]] for r in result["lights"]}
+    assert "t" in uses["light.shelf"]
+    items = {i["key"]: i for i in (await index.replacements.async_readable_preview())["items"]}
+    assert items.keys() == {"t", "d"}
+    new = items["t"]["after"]["actions"][0]["target"]["device_id"]
+    assert new == text.replace(shelf, "{{ device_id('light.shelf') }}")
+    # Home Assistant gives the same device for the two
+    for x in (True, False):
+        was, now = (
+            Template(t, hass).async_render({"x": x, "y": False}, parse_result=False)
+            for t in (text, new)
+        )
+        assert was == now == (shelf if x else "")
 
 
 async def test_only_options_of_helpers(hass: HomeAssistant, index: Any) -> None:

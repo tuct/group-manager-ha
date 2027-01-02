@@ -8,7 +8,9 @@ certain stays as it is, and a note says why. Certain is:
 * on, off and toggle actions. If only some targets are replaced, the action
   becomes homeassistant.turn_on, which takes lights and switches;
 * a device step of the entity: it becomes the same step without the device;
-* the id in a template. A note asks the user to check it.
+* the id in a template. A note asks the user to check it;
+* the device id in a template that selects the device of an action, if the device has
+  only this entity: it becomes device_id('light.shelf'), which gives the same id.
 
 The new configuration always has the entity id, and never the registry id or the device
 id: these belong to one piece of hardware, so they are wrong after the next replacement.
@@ -60,6 +62,9 @@ INDIRECT_TARGETS = ("area_id", "floor_id", "label_id", "device_id")
 # actions that take any entity
 _NEUTRAL_DOMAINS = frozenset({"homeassistant", "scene"})
 _TEMPLATE_MARKS = ("{{", "{%", "[[[")
+# the parts of a Jinja template that are no text
+_JINJA = re.compile(r"(\{\{.*?\}\}|\{%.*?%\}|\{#.*?#\})", re.DOTALL)
+_RAW = re.compile(r"\{%-?\s*raw\b")
 
 
 @dataclass(frozen=True, slots=True)
@@ -114,11 +119,14 @@ def replace(config: Any, entities: Entities) -> Replaced:
     if isinstance(config, dict) and "use_blueprint" in config:
         notes = {NOTE_BLUEPRINT} if worker.names(config) else set()
         return Replaced(config, False, notes)
-    if worker.names(config) and worker.dynamic(config):
+    named = worker.device_templates(config)
+    if worker.notes:
+        return Replaced(config, False, worker.notes)
+    if entities.ids and worker.names(named) and worker.dynamic(named):
         # the id can be in a variable, and go from there to an action for the old domain
         worker.notes.add(NOTE_DYNAMIC)
         return Replaced(config, False, worker.notes)
-    new = worker.value(config)
+    new = worker.value(named)
     return Replaced(new, new != config, worker.notes)
 
 
@@ -159,6 +167,61 @@ class _Worker:
                 return True
         return any(self.dynamic(v) for v in value.values())
 
+    # ---- devices in templates ----
+
+    def device_templates(self, value: Any) -> Any:
+        """The templates that select a device of an action, with device_id('light.shelf').
+
+        The result of the template is the same. Notes it if the new entity has no device.
+        """
+        if isinstance(value, (list, tuple)):
+            return [self.device_templates(v) for v in value]
+        if not isinstance(value, dict) or not self.entities.devices:
+            return value
+        new = {k: self.device_templates(v) for k, v in value.items()}
+        if (name := _action(value)) is None or "." not in name:
+            return new
+        if self.entities.ids and name.split(".", 1)[0] not in (
+            self.entities.old_domain,
+            "homeassistant",
+        ):
+            return new
+        for key in ("target", *_DATA_KEYS, None):
+            place = new.get(key) if key else new
+            if isinstance(place, dict) and "device_id" in place:
+                devices = place["device_id"]
+                many = isinstance(devices, list)
+                changed = [self._by_entity(d) for d in (devices if many else [devices])]
+                place["device_id"] = changed if many else changed[0]
+        return new
+
+    def _by_entity(self, text: Any) -> Any:
+        if not _is_template(text) or _RAW.search(text):
+            return text
+        devices = "|".join(map(re.escape, self.entities.devices))
+        plain = re.compile(rf"(?<!\w)({devices})(?!\w)")
+        quoted = re.compile(rf"(['\"])({devices})\1")
+
+        def call(device: str) -> str:
+            entity = self.entities.devices[device]
+            if self.entities.ids and not self._has_device(self.entities.ids.get(entity, entity)):
+                self.notes.add(NOTE_DYNAMIC)
+            return f"device_id('{entity}')"
+
+        parts = _JINJA.split(text)
+        for index, part in enumerate(parts):
+            if index % 2 == 0:
+                parts[index] = plain.sub(lambda m: f"{{{{ {call(m[1])} }}}}", part)
+            elif not part.startswith("{#"):
+                parts[index] = quoted.sub(lambda m: call(m[2]), part)
+        return "".join(parts)
+
+    def _has_device(self, entity_id: str) -> bool:
+        """An action for the old domain can go to the device of this entity."""
+        return entity_id in self.entities.hardware and (
+            self.entities.old_domain == self.entities.new_domain
+        )
+
     # ---- the new configuration ----
 
     def value(self, value: Any) -> Any:
@@ -175,6 +238,11 @@ class _Worker:
         if self._id.search(text) is None:
             return text
         if _is_template(text):
+            asked = re.findall(r"\bdevice_id\(\s*['\"]([^'\"]+)['\"]", text)
+            new_ids = [self.entities.ids[e] for e in asked if e in self.entities.ids]
+            if not all(map(self._has_device, new_ids)):
+                self.notes.add(NOTE_DYNAMIC)
+                return text
             self.notes.add(NOTE_TEMPLATE)
         elif any(not re.fullmatch(r"[a-z_]+\.\w+", part.strip()) for part in text.split(",")):
             self.notes.add(NOTE_TEXT)
