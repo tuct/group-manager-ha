@@ -238,9 +238,11 @@ class Replacements:
         """Replaced lights and switches, if something still uses other entities of the old one."""
         found = {}
         for record in self._records.values():
-            if record.get("how") != PLACES or record.get("undone"):
+            if record.get("how") != PLACES:
                 continue
             old, new = record["old"], record["new"]
+            if old in self._health.uses:
+                continue  # the list has it as one that is gone
             left = record.get("left", ())
             parts = [
                 p
@@ -625,7 +627,6 @@ class Replacements:
             if record.get("how") == PLACES:
                 pairs = record.get("pairs") or {record["old"]: record["new"]}
                 await self._links.async_rename({b: a for a, b in pairs.items()})
-            record["undone"] = True
             return {"record": key, "items": self._back(record)}
 
     async def async_forget(self, key: str) -> None:

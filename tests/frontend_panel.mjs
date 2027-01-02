@@ -2712,6 +2712,16 @@ test("the page of a scene: each light, what activates it, and what is broken", (
   assert.match(p._sceneHtml("scene.movie"), /The settings are in deCONZ \(Phoscon\)[\s\S]*Belongs to[\s\S]*Change this scene in deCONZ/);
 });
 
+test("a scene of another system shows its source", () => {
+  const p = withScenes();
+  const card = () => p._cardHtml(p._map().all.get("scene.movie"), null, null);
+  assert.doesNotMatch(card(), /kind from/);
+  assert.match(p._lightHtml("light.a"), /In scenes[\s\S]*>Scene</);
+  p._data.scenes.find((s) => s.id === "scene.movie").source = "deconz";
+  assert.match(card(), /kind from">deCONZ</);
+  assert.match(p._lightHtml("light.a"), /In scenes[\s\S]*>deCONZ scene</);
+});
+
 test("the remote, the automation, the light and the group show the scene", () => {
   const p = withScenes(undefined, { controls: [SCENE_WHEEL, SCENE_DUSK] });
   const node = (key) => p._controlNodes().find((n) => n.key === key);

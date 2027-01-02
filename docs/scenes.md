@@ -4,6 +4,8 @@
 
 A scene sets many lights at the same time, each with its own brightness and color. Group Manager shows what each scene does and what activates it. It also finds scenes that do not work correctly, and repairs them.
 
+A scene can also come from a different system, for example deCONZ or Philips Hue. Its card then shows this source. You can change such a scene only in that system.
+
 ## Group or scene?
 
 | | Group | Scene |

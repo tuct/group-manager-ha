@@ -906,6 +906,11 @@ class GroupManagerPanel extends HTMLElement {
     return { sets, only };
   }
 
+  // "deCONZ scene"; only "Scene" for the ones of Home Assistant
+  _sceneWhat(s) {
+    return s && s.source !== "homeassistant" ? `${this._sceneSource(s)} scene` : "Scene";
+  }
+
   _sceneSource(s) {
     return s.source === "homeassistant" ? "Home Assistant" : SOURCES[s.source]?.label || this._integration(s.source);
   }
@@ -1711,7 +1716,8 @@ class GroupManagerPanel extends HTMLElement {
       small = ` light${hints || lines ? "" : " one"}`;
     } else {
       let line = lines;
-      if (!how && n.scene) line = sub(this._counted(n.leaves) + (n.count ? ` · ${plural(n.count, "control")}` : ""));
+      // a scene of another system says so, because only that system can change it
+      if (!how && n.scene) line = sub(this._counted(n.leaves) + (n.count ? ` · ${plural(n.count, "control")}` : ""), n.scene.source === "homeassistant" ? "" : `<span class="kind from">${esc(this._sceneSource(n.scene))}</span>`);
       else if (!how && n.col === "group") line = sub(this._counted(n.leaves) + (n.count ? ` · ${plural(n.count, "control")}` : ""), n.kind ? `<span class="kind ${n.kind}">${KINDS[n.kind].label}</span>` : "");
       else if (!how) {
         // the lines and the page of the item show what it controls
@@ -1986,7 +1992,7 @@ class GroupManagerPanel extends HTMLElement {
 
   // the scenes that a button or an automation activates
   _activates(scenes) {
-    return scenes.map(({ id, parts }) => this._useRow(this._presses(parts), "Scene", this._name(id), this._sceneOf(id) ? this._open("scene", id) : `data-action="more-info" data-entity="${esc(id)}"`)).join("");
+    return scenes.map(({ id, parts }) => this._useRow(this._presses(parts), this._sceneWhat(this._sceneOf(id)), this._name(id), this._sceneOf(id) ? this._open("scene", id) : `data-action="more-info" data-entity="${esc(id)}"`)).join("");
   }
 
   // the targets, and the lights of the scenes
@@ -2069,7 +2075,7 @@ class GroupManagerPanel extends HTMLElement {
     if (!rows.length) return "";
     rows.sort((a, b) => a.scene.name.localeCompare(b.scene.name));
     return `<div><h3>In scenes</h3>${rows
-      .map(({ scene, light, through }) => `<button class="member" ${this._open("scene", scene.id)}><span class="m-name">${this._which("Scene", scene.name)}${through ? `<span class="line sub">Through the group ${esc(through)}</span>` : ""}</span>${this._settingHtml(light)}${icon(ICONS.next)}</button>`)
+      .map(({ scene, light, through }) => `<button class="member" ${this._open("scene", scene.id)}><span class="m-name">${this._which(this._sceneWhat(scene), scene.name)}${through ? `<span class="line sub">Through the group ${esc(through)}</span>` : ""}</span>${this._settingHtml(light)}${icon(ICONS.next)}</button>`)
       .join("")}</div>`;
   }
 
@@ -5799,6 +5805,7 @@ input[aria-invalid="true"] { border-color: var(--error-color, #db4437); }
 .name { font-weight: ${MEDIUM}; overflow-wrap: anywhere; }
 .item .name { display: block; }
 .kind { padding: 2px ${sp(2)}; border-radius: ${br("pill")}; font-weight: ${MEDIUM}; color: var(--primary-text-color); white-space: nowrap; }
+.kind.from { border: 1px solid var(--divider-color, #e0e0e0); font-weight: 400; }
 .kind-box { padding: ${sp(3)} ${sp(4)}; border-radius: ${br("lg")}; }
 .native { background: var(--gm-soft); }
 .hybrid { box-shadow: inset 0 0 0 1px var(--primary-color); }

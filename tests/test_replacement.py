@@ -605,6 +605,8 @@ async def test_parts_later(home: Home) -> None:
     # as a version without the other entities did it
     with patch("custom_components.group_manager.replacement.find", return_value=[]):
         home.save(await change.async_start("switch.left", "switch.right", "places", [], []))
+    # an undo that could not change a place back: the new plug is still in all places
+    await change.async_revert(change.snapshot()[0]["record"])
     (rest,) = (await home.index.async_lights())["rest"]
     assert rest == {
         "old": "switch.left",

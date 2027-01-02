@@ -2,7 +2,7 @@
 
 ## Next version
 
-- **Scenes**: the start page shows the scenes below the groups, with lines from what activates them and to their lights. The page of a scene shows the setting of each light. Refer to [Scenes](scenes.md).
+- **Scenes**: the start page shows the scenes below the groups, with lines from what activates them and to their lights. The page of a scene shows the setting of each light. The card shows the source of a scene, for example deCONZ. Refer to [Scenes](scenes.md).
 - **Repair scene**: Group Manager repairs scenes with lights that do not exist any more, old white tones, or lamps that are set two times.
 - **Hybrid group recommended** also shows on a scene that sets only the native part of a hybrid group. Group Manager can put the hybrid group in the scene.
 - A group in a scene can become single lamps, each with its own setting.
