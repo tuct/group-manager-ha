@@ -212,6 +212,11 @@ The page **Groups** appears in the sidebar. Only administrators see it.
 - [Development](https://github.com/tuct/group-manager-ha/blob/main/docs/development.md)
 - [Version history](https://github.com/tuct/group-manager-ha/blob/main/docs/history.md)
 
+## Questions and feedback
+
+- Ask questions and give feedback in the [Home Assistant Community](https://community.home-assistant.io/t/group-manager-see-what-controls-your-lights-and-replace-one-without-breaking-things/1042117).
+- To report a problem, [open an issue](https://github.com/tuct/group-manager-ha/issues).
+
 ## License
 
 MIT. Refer to [LICENSE](./LICENSE).
