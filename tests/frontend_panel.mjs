@@ -1728,6 +1728,7 @@ test("areas: many at once; only sure suggestions are selected, and what fails st
   assert.deepEqual(l.setSuggested.map((x) => x.name).sort(), ["Wheel", p._name("light.a"), p._name("light.b")].sort());
   assert.deepEqual(l.free.map((x) => x.key).sort(), ["device:light.floor", "device:light.sofa", "entity:automation.evening"]);
   assert.deepEqual(l.others.map((x) => x.key), ["device:switch.p1"]);
+  assert.match(p._areasSlot(), /data-kind="lights"[\s\S]*>Lights and switches<[\s\S]*>Set areas \(6\)</); // without the ones that nothing uses
   assert.match(p._areasHtml(), /Set areas of 3 items/);
   p._areas.to.set("device:light.b", "office");
   p.broken = "light.a";

@@ -1329,13 +1329,13 @@ class GroupManagerPanel extends HTMLElement {
         <div class="content">
           <div class="notice-slot"></div>
           <main class="start">
-            <input class="search" type="search" placeholder="Search remotes, groups, scenes, lights, switches" data-filter="search" aria-label="Search remotes, automations, groups, lights, switches, and areas">
+            <div class="find-row"><input class="search" type="search" placeholder="Search remotes, groups, scenes, lights, switches" data-filter="search" aria-label="Search remotes, automations, groups, lights, switches, and areas"><div class="areas-slot"></div></div>
             <div class="left-slot"></div>
             <div class="top"><div class="bar-slot" role="status"></div>
-            <div class="view-row"><div class="legend muted" hidden><span><svg class="line"><path class="e lit" d="M0 4H32"></path></svg>Home Assistant sends the commands</span><span><svg class="line"><path class="e dev lit" d="M0 4H32"></path></svg>The devices do it, also without Home Assistant</span><span class="for-direct"><svg class="line"><path class="e direct lit" d="M0 4H32"></path></svg>Direct, without a group</span><span class="for-link"><svg class="line"><path class="e link lit" d="M0 4H32"></path></svg>Follows, through Group Manager</span></div><div class="view-slot"></div></div></div>
-            <div class="areas-slot"></div>
+            <div class="view-row"><div class="view-slot"></div></div></div>
             <div class="errors-slot"></div>
             <div class="board"><svg class="lines" aria-hidden="true"></svg><div class="cols"></div></div>
+            <div class="legend muted" hidden><span><svg class="line"><path class="e lit" d="M0 4H32"></path></svg>Home Assistant sends the commands</span><span><svg class="line"><path class="e dev lit" d="M0 4H32"></path></svg>The devices do it, also without Home Assistant</span><span class="for-direct"><svg class="line"><path class="e direct lit" d="M0 4H32"></path></svg>Direct, without a group</span><span class="for-link"><svg class="line"><path class="e link lit" d="M0 4H32"></path></svg>Follows, through Group Manager</span></div>
           </main>
           <main class="page" hidden><div class="detail"></div><div class="editor"></div></main>
           <div class="footer muted"></div>
@@ -1385,7 +1385,7 @@ class GroupManagerPanel extends HTMLElement {
     this._put(".errors-slot", notLoaded || this._errorsHtml());
     this._put(".left-slot", notLoaded || focused ? "" : this._leftHtml());
     this._put(".view-slot", notLoaded || !this._sel || this._narrow ? "" : this._viewHtml());
-    this._put(".areas-slot", notLoaded || this._sel ? "" : this._areasSlot());
+    this._put(".areas-slot", notLoaded || focused ? "" : this._areasSlot());
     const changed = this._put(".cols", notLoaded ? "" : this._colsHtml(map));
     this._links = map ? this._shownEdges(map) : [];
     const key = JSON.stringify([this._links, !!this._narrow]);
@@ -4560,7 +4560,7 @@ class GroupManagerPanel extends HTMLElement {
 
   _areasSlot() {
     const missing = this._areaItems().filter((x) => !x.area && x.used).length;
-    return `<div class="h-row"><span class="muted">${missing ? `${plural(missing, "item")} ${missing === 1 ? "has" : "have"} no area.` : ""}</span><span class="h-buttons"><button class="btn outlined" ${this._open("lights", "")}>Lights and switches${this._data.problems ? ` (${this._data.problems})` : ""}</button><button class="btn outlined" ${this._open("areas", "")}>Set areas</button></span></div>`;
+    return `<div class="h-buttons"><button class="btn outlined" ${this._open("lights", "")}>Lights and switches${this._data.problems ? ` (${this._data.problems})` : ""}</button><button class="btn outlined" ${this._open("areas", "")}>Set areas${missing ? ` (${missing})` : ""}</button></div>`;
   }
 
   _areasHtml() {
@@ -5805,7 +5805,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .bar.on { background: var(--gm-soft); }
 .bar > div { flex: 1 1 240px; min-width: 0; }
 .view-row { display: flex; flex-wrap: wrap; align-items: center; gap: ${sp(1)} ${sp(4)}; }
-.view-row:not(:has(.legend:not([hidden]), .view-slot > *)) { display: none; }
+.view-row:not(:has(.view-slot > *)) { display: none; }
 .view-slot { display: flex; align-items: center; gap: ${sp(2)}; margin-inline-start: auto; }
 .view-slot:empty { display: none; }
 .chips { display: flex; flex-wrap: wrap; align-items: center; gap: ${sp(2)}; margin: ${sp(3)} 0; }
@@ -5815,8 +5815,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .view-slot .seg button { flex: none; min-height: 32px; white-space: nowrap; }
 .bar strong { font-size: ${fs("l")}; font-weight: ${MEDIUM}; overflow-wrap: anywhere; }
 .top { position: sticky; top: var(--header-height, 56px); z-index: 2; display: flex; flex-direction: column; gap: ${sp(2)}; padding-bottom: ${sp(1)}; background: var(--primary-background-color); }
-.top:not(:has(.bar, .legend:not([hidden]))) { display: none; }
-.legend { display: flex; flex-wrap: wrap; gap: ${sp(1)} ${sp(6)}; padding: 0 ${sp(1)}; font-size: ${fs("s")}; }
+.top:not(:has(.bar)) { display: none; }
+.legend { position: sticky; bottom: 0; z-index: 1; display: flex; flex-wrap: wrap; gap: ${sp(1)} ${sp(6)}; padding: ${sp(2)} ${sp(1)}; background: var(--primary-background-color); font-size: ${fs("s")}; }
 .legend span { display: inline-flex; align-items: center; gap: ${sp(2)}; }
 .legend [hidden] { display: none; }
 .legend .line { width: 32px; height: 8px; }
@@ -5924,7 +5924,10 @@ h3.section, h4.section { margin: ${sp(4)} ${sp(1)} ${sp(2)}; font-size: ${fs("m"
   .form { grid-template-columns: minmax(0, 1fr); grid-template-areas: "name" "members" "options"; grid-template-rows: none; }
   .form .picker { max-height: 320px; }
 }
-.search { display: block; }
+.find-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: ${sp(3)}; }
+.find-row:not(:has(.search:not([hidden]))) { display: none; }
+.find-row .search { display: block; flex: 1 1 280px; max-width: 480px; height: 40px; font-size: ${fs("m")}; }
+.narrow .find-row .search { max-width: none; }
 input[type="search"], input[type="text"], select {
   width: 100%; height: ${sp(11)}; padding: 0 ${sp(3)}; font-size: ${fs("l")};
   background: var(--gm-card); border: 1px solid var(--gm-edge); border-radius: ${br("md")}; }

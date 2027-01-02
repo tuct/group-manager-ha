@@ -12,6 +12,8 @@
 - Corrected: the page now updates automatically after a change to a scene or a script.
 - IKEA BILRESA remotes show with the name of the device. If you removed a remote, the list of uses tells you.
 - On the start page, the scenes have their own title below the groups.
+- On the start page, **Lights and switches** and **Set areas** are at the top right, adjacent to the search field. **Set areas** shows the number of used items without an area.
+- On the start page, the legend of the lines stays at the bottom of the window.
 - Each list of places tells you if an automation is off.
 - **Native group still used**: a mark on a hybrid group if a screen, a dashboard, an automation or a remote still uses its native group through Home Assistant.
 - **Verify**: Group Manager does not change IKEA BILRESA remotes and Tessera screens any more. It shows each step with a link, and **Verify** checks the result. Select a group there, and you change them only one time. Refer to [Change a remote or a screen only one time](controls.md#change-a-remote-or-a-screen-only-one-time).
