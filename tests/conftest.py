@@ -95,3 +95,26 @@ async def setup_group_manager(hass: HomeAssistant, **options: Any) -> MockConfig
 def by_name(snapshot: dict[str, Any]) -> dict[str, dict[str, Any]]:
     """The snapshot's groups by name."""
     return {g["name"]: g for g in snapshot["groups"]}
+
+
+def tessera(
+    hass: HomeAssistant, name: str, *pages: list[Any], titles: dict[int, str] | None = None
+):
+    """The sensor of a Tessera screen. A page has entity ids, or whole tiles."""
+    tiles = [
+        {"entity": tile, "name": "", "page": number, "tap": "auto"}
+        if isinstance(tile, str)
+        else {"page": number, **tile}
+        for number, page in enumerate(pages, 1)
+        for tile in page
+    ]
+    page_list = [
+        {"number": n, "id": f"{n:016x}", "title": (titles or {}).get(n, "")}
+        for n in range(1, len(pages) + 1)
+    ]
+    sensor = f"sensor.esp_screens_{name.lower()}"
+    attributes = {"friendly_name": f"{name} tiles", "screen": name, "node": name.lower()}
+    hass.states.async_set(
+        sensor, str(len(tiles)), {**attributes, "tiles": tiles, "page_list": page_list}
+    )
+    return sensor

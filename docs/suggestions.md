@@ -41,7 +41,7 @@ Group Manager ignores these actions:
 
 ## Suggestions from screens
 
-Group Manager looks at the tiles of each page of a Tessera screen. If a section of the page has a title, Group Manager looks at the section. It suggests a group for the lights of one area.
+Group Manager looks at the tiles of each page of a Tessera screen. It suggests a group for the lights of one area.
 
 There is no suggestion in these conditions:
 
@@ -54,7 +54,7 @@ A group can have some of these lights already. If it has two or more, and they a
 - **Add to** and the name of the group: adds the other lights to this group. For a native group, this makes a hybrid group.
 - **Create new group**: makes a separate group with only the lights of the suggestion.
 
-With the group, you can replace one tile and keep the others, or replace all of them.
+After you create the group, change the tiles in Tessera. You can replace one tile and keep the others, or replace all of them. Refer to [Change a remote or a screen only one time](controls.md#change-a-remote-or-a-screen-only-one-time).
 
 ## Select where a group is used
 
@@ -69,14 +69,14 @@ You can select these places:
 
 - Automations and scripts. Group Manager selects the ones that already control all lights of the group.
 - Cards on dashboards that are not in YAML. If a view then has two such cards for the group, only one stays. Group Manager does not select cards from the start.
-- Bindings of the IKEA BILRESA integration.
-- Tiles on Tessera screens. If you select more than one tile on a page, the first one gets the group. The others go away, and their places stay empty.
 
 If a place controls only some of the lights, it then controls all lights of the group. The preview names the other lights.
 
-Change the places below **Change these yourself** yourself. Examples are blueprints, YAML files, and remotes in deCONZ, Zigbee2MQTT and ZHA. Automations are also there if their actions are different or have another action between them.
+Change the places below **Change these yourself** yourself. Examples are blueprints, YAML files, Tessera screens, and IKEA BILRESA remotes. Automations are also there if their actions are different or have another action between them.
 
-Tessera must run for a change of its tiles. Tessera checks each change and sends it to the screen. If you change the screen in Tessera at the same time, Group Manager stops and tells you. Tessera has no official interface for this. An update of Tessera can stop this function, and then Group Manager shows the reason.
+Some remotes control a light or a native group directly, for example from Zigbee to Zigbee. They are below **Works without a change**. Keep this connection, because it also works without Home Assistant.
+
+For IKEA BILRESA and Tessera, the list shows each step and a link. After you make the changes, select **Verify**. You do this only one time, because the group stays when you replace a light. Refer to [Change a remote or a screen only one time](controls.md#change-a-remote-or-a-screen-only-one-time).
 
 Scenes, triggers and conditions stay as they are, because they are about one light.
 

@@ -195,6 +195,51 @@ def test_device_as_target() -> None:
     assert r.notes == {"action"}
 
 
+ONE, TWO, GONE = "1" * 32, "2" * 32, "3" * 32
+
+
+def by_device(template: str, action: str = "light.toggle") -> dict[str, Any]:
+    """An action for the device that a template selects."""
+    return {"action": action, "target": {"device_id": template}}
+
+
+def test_device_in_a_template() -> None:
+    """The template selects the same device, but with the entity id of its light."""
+    pin = Entities({}, {"reg": "light.one"}, {ONE: "light.one", TWO: "light.two"})
+    text = f"{{% if x=='a' %}}{ONE}{{% endif %}} {{% if x=='b' %}}{GONE}{{% endif %}}\n"
+    other = act("light.toggle", "{% if x=='b' %}light.group{% endif %}")
+    result = replace([by_device(text), other], pin)
+    assert result.config == [by_device(text.replace(ONE, "{{ device_id('light.one') }}")), other]
+    assert result.changed and not result.notes
+    text = f"{{{{ '{ONE}' if x else \"{TWO}\" }}}}{{# {ONE} #}}"
+    new = f"{{{{ device_id('light.one') if x else device_id('light.two') }}}}{{# {ONE} #}}"
+    assert replace(by_device(text), pin).config == by_device(new)
+    assert not replace(by_device(new), pin).changed
+    for same in (
+        {"variables": {"x": f"{{{{ '{ONE}' }}}}"}},  # it is not clear what this is for
+        by_device(f"{{{{ 'a,{ONE}' }}}}"),
+        by_device(f"{{% raw %}}{ONE}{{% endraw %}}"),
+        by_device(f"{{{{ x }}}}{GONE}"),
+    ):
+        assert not replace(same, pin).changed
+
+
+def test_replace_device_in_a_template() -> None:
+    """Only if the new light has a device: a group has none."""
+    step = by_device(f"{{% if x %}}{ONE}{{% endif %}}")
+    readable = by_device("{% if x %}{{ device_id('light.one') }}{% endif %}")
+    there = Entities(
+        {"light.one": "light.two"}, {}, {ONE: "light.one"}, hardware={"light.two": TWO}
+    )
+    for old in (step, readable):
+        new = by_device("{% if x %}{{ device_id('light.two') }}{% endif %}")
+        assert replace(old, there).config == new
+        group = replace(old, Entities({"light.one": "light.group"}, {}, {ONE: "light.one"}))
+        assert (group.changed, group.notes, group.config) == (False, {"dynamic"}, old)
+    plug = Entities({"switch.one": "switch.two"}, {}, {ONE: "switch.one"})
+    assert not replace(step, plug).changed and not replace(step, plug).notes
+
+
 def test_readable_changes_nothing_else() -> None:
     """Steps that have the entity id already stay as they are."""
     config = [act("light.turn_on", "light.old"), {"alias": "light.old", "x": "{{ 'light.old' }}"}]

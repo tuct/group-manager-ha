@@ -1,0 +1,120 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Groups and scenes</title>
+<!-- The animation images/groups-and-scenes.webp. draw(t) shows the time t in seconds; make.py records it.
+     Open the page with ?play to look at it. -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700">
+<style>body{margin:0;background:#17465a;font-family:Roboto,sans-serif}svg{display:block}</style></head>
+<body><svg id="stage" width="1320" height="826" viewBox="0 0 1320 826"></svg><script type="module">
+const source = await (await fetch("../../custom_components/group_manager/frontend/group-manager-panel.js")).text();
+const ICONS = new Function(`return ${source.match(/const ICONS = (\{[\s\S]*?\n\});/)[1]}`)();
+
+const GROUP = "#4fc3f7", SCENE = "#c9a9ff", MUTED = "#9db4bd", TEXT = "#f2f6f7";
+const WARM = [255, 190, 110], BLUE = [80, 125, 255];
+
+// ---- the story: times in seconds ----
+const LENGTH = 25;
+const TEXTS = [
+  [0, "A group tells which lights belong together.", "Press once: the group turns on all its lights."],
+  [3.4, "A group tells which lights belong together.", "Hold: all lights of the group get dimmer, together."],
+  [6.4, "A scene tells how each light looks.", "Press twice: each light gets its saved setting."],
+  [11.2, "Use them together.", "After the scene, the group still controls its lights."],
+  [15.2, "Replace a lamp: change only the group.", "The scene contains the group, so the scene stays as it is."],
+  [19.6, "Replace a lamp: change only the group.", "Press twice: the new lamp gets the same look."],
+];
+const PRESSES = [[1, "Press once", "group"], [4, "Hold", "group"], [7.4, "Press twice", "scene"], [12, "Hold", "group"], [20.4, "Press twice", "scene"]];
+const SWAP = 16; // the new lamp comes
+const OFF = [0, WARM, "Off"];
+const LAMP = (percent, color = WARM) => [percent / 100, color, `${percent}%, ${color === WARM ? "warm white" : "blue"}`];
+// what each light shows, from when
+const COUCH = [[0, OFF], [2.1, LAMP(100)], [5.1, LAMP(50)], [8.9, LAMP(30)], [13.1, LAMP(70)], [21.9, LAMP(30)]];
+const SHELF = [[0, LAMP(60)], [8.5, LAMP(20, BLUE)]];
+const STAR = [[0, [1, WARM, "On"]], [8.5, OFF]];
+const LIGHTS = [
+  { name: "Couch left", net: "zigbee", steps: COUCH },
+  { name: "Couch right", net: "zigbee", steps: COUCH },
+  { name: "Corner lamp", net: "zigbee", steps: COUCH, swap: { name: "New corner lamp", net: "matter" } },
+  { name: "Shelf lamp", net: "matter", steps: SHELF },
+  { name: "Star plug", net: "tasmota", steps: STAR, icon: "plug" },
+];
+
+// ---- drawing ----
+const clamp = (x) => Math.max(0, Math.min(1, x));
+const ease = (x) => { const c = clamp(x); return c * c * (3 - 2 * c); };
+const mix = (a, b, x) => a + (b - a) * x;
+const icon = (name, x, y, size, fill, extra = "") => `<path transform="translate(${x - size / 2} ${y - size / 2}) scale(${size / 24})" d="${ICONS[name]}" fill="${fill}" ${extra}/>`;
+const text = (x, y, size, fill, value, extra = "") => `<text x="${x}" y="${y}" font-size="${size}" fill="${fill}" ${extra}>${value}</text>`;
+const BOLD = 'font-weight="500"';
+const rowY = (i) => 128 + i * 106 + (i > 2 ? 22 : 0);
+const at = (steps, t) => {
+  const k = steps.findLastIndex(([from]) => t >= from);
+  const [from, to] = steps[k], before = steps[Math.max(0, k - 1)][1], x = ease((t - from) / 0.5);
+  return { level: mix(before[0], to[0], x), color: before[1].map((c, i) => mix(c, to[1][i], x)), label: to[2] };
+};
+
+const REMOTE = { x: 210, y: 360 }, CARD = { x: 430, w: 320 }, G = { y: 120, h: 130 }, S = { y: 376, h: 232 }, ROW = { x: 890, w: 370 };
+const curve = (x1, y1, x2, y2) => `M${x1} ${y1}C${(x1 + x2) / 2} ${y1} ${(x1 + x2) / 2} ${y2} ${x2} ${y2}`;
+const right = CARD.x + CARD.w, groupY = G.y + G.h / 2, sceneY = S.y + S.h / 2, middle = CARD.x + CARD.w / 2;
+const WIRES = {
+  toGroup: [curve(REMOTE.x, REMOTE.y - 20, CARD.x, groupY)],
+  toScene: [curve(REMOTE.x, REMOTE.y + 20, CARD.x, sceneY)],
+  group: [0, 1, 2].map((i) => curve(right, groupY, ROW.x, rowY(i))),
+  scene: [`M${middle} ${S.y}V${G.y + G.h}`, ...[3, 4].map((i) => curve(right, sceneY, ROW.x, rowY(i)))],
+};
+const svg = document.querySelector("#stage");
+const probe = document.createElementNS("http://www.w3.org/2000/svg", "path");
+// a wire, and the command that goes along it from `start`
+const wire = (d, color, t, starts, hidden = 1) => {
+  let out = `<path d="${d}" fill="none" stroke="${color}" stroke-width="3" opacity="${0.35 * hidden}"/>`;
+  for (const start of starts) {
+    const x = (t - start) / 0.5, lit = clamp(x * 4) * (1 - ease((t - start - 1.3) / 0.5));
+    if (x <= 0 || lit <= 0) continue;
+    out += `<path d="${d}" fill="none" stroke="${color}" stroke-width="5" opacity="${lit * hidden}" pathLength="1" stroke-dasharray="${clamp(x)} 2"/>`;
+    if (x < 1) { probe.setAttribute("d", d); const p = probe.getPointAtLength(probe.getTotalLength() * x); out += `<circle cx="${p.x}" cy="${p.y}" r="9" fill="#fff"/>`; }
+  }
+  return out;
+};
+const card = (box, color, lit, name, kind, symbol) => `<rect x="${CARD.x}" y="${box.y}" width="${CARD.w}" height="${box.h}" rx="18" fill="#122a34" stroke="${color}" stroke-width="${2 + 2 * lit}" stroke-opacity="${0.45 + 0.55 * lit}"/>
+  <rect x="${CARD.x + 18}" y="${box.y + 22}" width="56" height="56" rx="14" fill="${color}"/>${icon(symbol, CARD.x + 46, box.y + 50, 36, "#122a34")}
+  ${text(CARD.x + 92, box.y + 46, 28, TEXT, name, BOLD)}${text(CARD.x + 92, box.y + 74, 21, color, kind, BOLD)}`;
+const row = (light, i, t, x, opacity) => {
+  const { level, color, label } = at(light.steps, t), y = rowY(i), rgb = `rgb(${color.map(Math.round)})`;
+  const glow = level ? 0.35 + 0.65 * level : 0, lampX = ROW.x + 50;
+  return `<g opacity="${opacity}" transform="translate(${x} 0)"><rect x="${ROW.x}" y="${y - 44}" width="${ROW.w}" height="88" rx="16" fill="#122a34" stroke="#2c4a56" stroke-width="2"/>
+    <circle cx="${lampX}" cy="${y}" r="${32 + 20 * level}" fill="url(#glow${i})" opacity="${glow}"/><radialGradient id="glow${i}"><stop offset="0" stop-color="${rgb}"/><stop offset=".45" stop-color="${rgb}" stop-opacity=".45"/><stop offset="1" stop-color="${rgb}" stop-opacity="0"/></radialGradient>
+    ${icon(light.icon || "light", lampX, y, 46, "#4b6670")}${icon(light.icon || "light", lampX, y, 46, rgb, `opacity="${glow}"`)}
+    ${text(ROW.x + 100, y - 4, 26, TEXT, light.name, BOLD)}${text(ROW.x + 100, y + 26, 22, MUTED, label)}${icon(light.net, ROW.x + ROW.w - 32, y, 26, MUTED)}</g>`;
+};
+
+window.LENGTH = LENGTH;
+window.draw = (t) => {
+  const press = PRESSES.findLast(([from]) => t >= from - 0.3 && t < from + 1.9);
+  const starts = (what, delay) => PRESSES.filter((p) => p[2] === what).map((p) => p[0] + delay);
+  // the scene also goes through the group
+  const toLamps = [...starts("group", 0.7), ...starts("scene", 1.2)];
+  const lit = (list) => Math.max(0, ...list.map((s) => clamp((t - s) * 5) * (1 - ease((t - s - 1.5) / 0.5))));
+  const swapped = ease((t - SWAP) / 0.6), came = ease((t - SWAP - 0.8) / 0.6);
+  const change = clamp((t - SWAP - 0.8) * 3) * (1 - ease((t - SWAP - 3.3) / 0.4));
+  const down = press ? (press[1] === "Press twice" ? [0, 0.3] : [0]).some((d) => t >= press[0] + d && t < press[0] + d + (press[1] === "Hold" ? 0.9 : 0.18)) : false;
+  const words = TEXTS.findLast(([from]) => t >= from), fresh = TEXTS[TEXTS.indexOf(words) - 1]?.[1] !== words[1];
+  const shown = words[0] ? ease((t - words[0]) / 0.3) : 1;
+  const tell = (lines) => lines.map(([a, b], i) => text(CARD.x + 24, S.y + 120 + i * 36, 22, MUTED, a) + text(right - 24, S.y + 120 + i * 36, 22, TEXT, b, 'text-anchor="end"')).join("");
+  const badge = (y, color, value, o) => o > 0 ? `<g opacity="${o}"><rect x="${right - 140}" y="${y + 20}" width="122" height="36" rx="18" fill="${color}"/>${text(right - 79, y + 45, 20, "#122a34", value, `${BOLD} text-anchor="middle"`)}</g>` : "";
+  svg.innerHTML = `<rect width="1320" height="826" fill="#17465a"/>
+  <g opacity="${1 - ease((t - LENGTH + 0.45) / 0.4)}">
+    ${text(60, 50, 22, MUTED, "Remote", BOLD)}${text(CARD.x, 50, 22, MUTED, "Group and scene", BOLD)}${text(ROW.x, 50, 22, MUTED, "Lights", BOLD)}
+    <rect x="${ROW.x - 14}" y="${rowY(0) - 58}" width="${ROW.w + 28}" height="${rowY(2) - rowY(0) + 116}" rx="24" fill="${GROUP}" fill-opacity="${0.06 + 0.08 * lit(toLamps)}" stroke="${GROUP}" stroke-opacity=".45" stroke-width="2" stroke-dasharray="7 7"/>
+    ${wire(WIRES.toGroup[0], GROUP, t, starts("group", 0.2))}${wire(WIRES.toScene[0], SCENE, t, starts("scene", 0.5))}
+    ${WIRES.group.map((d, i) => wire(d, GROUP, t, toLamps, i === 2 ? 1 - swapped + came : 1)).join("")}
+    ${WIRES.scene.map((d) => wire(d, SCENE, t, starts("scene", 1))).join("")}
+    <rect x="60" y="230" width="150" height="260" rx="40" fill="#eef1f2"/><circle cx="135" cy="${REMOTE.y}" r="${down ? 43 : 48}" fill="${down ? (press[2] === "group" ? GROUP : SCENE) : "#d3dadd"}"/><circle cx="135" cy="${REMOTE.y}" r="9" fill="#8b9a9f"/>
+    ${press ? text(135, 535, 28, press[2] === "group" ? GROUP : SCENE, press[1], `${BOLD} text-anchor="middle"`) : ""}
+    ${card(G, GROUP, Math.max(lit(starts("group", 0.7)), lit(starts("scene", 1.5)), change), "Couch", "Group", "group")}${text(CARD.x + 24, G.y + 110, 22, MUTED, "3 lights")}${badge(G.y, GROUP, "Changed", change)}
+    ${card(S, SCENE, lit(starts("scene", 1)), "Movie", "Scene", "scene")}${tell([["Group Couch", "30%, warm"], ["Shelf lamp", "20%, blue"], ["Star plug", "Off"]])}${badge(S.y, SCENE, "No change", change)}
+    ${LIGHTS.map((l, i) => l.swap ? (swapped < 1 ? row(l, i, t, 50 * swapped, 1 - swapped) : "") + (came > 0 ? row({ ...l, ...l.swap }, i, t, 50 * (1 - came), came) : "") : row(l, i, t, 0, 1)).join("")}
+    <g opacity="${fresh ? shown : 1}">${text(60, 728, 40, TEXT, words[1], BOLD)}</g><g opacity="${shown}">${text(60, 774, 27, "#c5d6dc", words[2])}</g>
+  </g>`;
+};
+await Promise.all(["400", "500"].map((w) => document.fonts.load(`${w} 24px Roboto`)));
+draw(0);
+if (new URLSearchParams(location.search).has("play")) { const from = performance.now(); const next = () => { draw(((performance.now() - from) / 1000) % LENGTH); requestAnimationFrame(next); }; next(); }
+window.ready = true;
+</script></body></html>

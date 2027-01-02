@@ -9,13 +9,17 @@ from typing import Any
 from unittest.mock import patch
 
 import pytest
+from pytest_homeassistant_custom_component.common import MockConfigEntry
 import yaml
 
 from custom_components.group_manager.const import DOMAIN
 from custom_components.group_manager.health import Lamp, named_in, proposals, same_device
+from homeassistant.config_entries import ConfigSubentryData
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.helpers.template import Template
+from homeassistant.loader import async_get_integration
 from homeassistant.util import dt as dt_util
 
 from .conftest import add_device, add_entity, setup_group_manager
@@ -234,3 +238,79 @@ async def test_same_hardware(hass: HomeAssistant, index: Any) -> None:
     er.async_get(hass).async_remove("light.lamp_old")
     await hass.async_block_till_done()
     assert same_device(health.lamp("light.lamp_old"), new)
+
+
+async def test_ids_of_devices(hass: HomeAssistant, index: Any, tmp_path: Path) -> None:
+    """A device id counts as an internal id where the entity id can take its place."""
+    registry = er.async_get(hass)
+    shelf, sofa = (registry.async_get(f"light.{n}").device_id for n in ("shelf", "sofa"))
+    text = f"{{% if x %}}{shelf}{{% endif %}} {{% if y %}}{'0' * 32}{{% endif %}}"
+    automations = [
+        {"id": "t", "actions": [{"action": "light.toggle", "target": {"device_id": text}}]},
+        {"id": "d", "actions": [{"action": "light.toggle", "target": {"device_id": sofa}}]},
+        # no action for the light: the device stays
+        {"id": "b", "triggers": [{"trigger": "device", "device_id": sofa, "type": "press"}]},
+    ]
+    path = tmp_path / "automations.yaml"
+    path.write_text(yaml.safe_dump(automations), encoding="utf-8")
+    result = await index.async_lights()
+    found = {e: [u["key"] for u in uses] for e, uses in index.health.internal.items()}
+    assert found == {"light.shelf": ["t"], "light.sofa": ["d"]} and result["internal"] == 2
+    uses = {r["entity_id"]: [u["key"] for u in r["uses"]] for r in result["lights"]}
+    assert "t" in uses["light.shelf"]
+    items = {i["key"]: i for i in (await index.replacements.async_readable_preview())["items"]}
+    assert items.keys() == {"t", "d"}
+    new = items["t"]["after"]["actions"][0]["target"]["device_id"]
+    assert new == text.replace(shelf, "{{ device_id('light.shelf') }}")
+    # Home Assistant gives the same device for the two
+    for x in (True, False):
+        was, now = (
+            Template(t, hass).async_render({"x": x, "y": False}, parse_result=False)
+            for t in (text, new)
+        )
+        assert was == now == (shelf if x else "")
+
+
+async def test_removed_remote(hass: HomeAssistant, index: Any) -> None:
+    """A BILRESA remote that is not in Matter any more: only its settings are left."""
+
+    def binding(title: str, node: int, target: str) -> ConfigSubentryData:
+        data = {"node_id": node, "channel": 1, "target": target}
+        return ConfigSubentryData(
+            data=data, subentry_type="binding", title=title, unique_id=f"{node}:1"
+        )
+
+    both = [binding("Wheel · CH 1", n, "light.old") for n in (6, 36)]
+    MockConfigEntry(domain="ikea_bilresa", subentries_data=both).add_to_hass(hass)
+
+    async def found() -> list[tuple[str, str, bool]]:
+        uses = (await _rows(index))["light.old"]["uses"]
+        return [(u["name"], u["url"], "gone" in u) for u in uses if u["kind"] == "bilresa"]
+
+    # Matter is not ready
+    assert await found() == [("Wheel · CH 1", "/ikea-bilresa", False)] * 2
+    node = f"deviceid_00000000000000AB-{36:016X}-MatterNodeDevice"
+    add_device(hass, "matter", "Wheel 8", identifiers={("matter", node)})
+    settings = "/config/integrations/integration/ikea_bilresa"
+    assert await found() == [
+        ("Wheel · CH 1", settings, True),
+        ("Wheel 8 · CH 1", "/ikea-bilresa", False),
+    ]
+    # nothing to change on a remote that is gone
+    preview = await index.replacements.async_preview("light.old", "light.sofa", "places", [])
+    items = [i["name"] for i in preview["items"] if i["kind"] == "bilresa"]
+    assert items == ["Wheel 8 · CH 1"]
+
+
+async def test_only_options_of_helpers(hass: HomeAssistant, index: Any) -> None:
+    """Group Manager does not read the settings of other integrations: they can have passwords."""
+    for domain in ("threshold", "homekit"):
+        await async_get_integration(hass, domain)
+        MockConfigEntry(
+            domain=domain,
+            title=domain,
+            data={"entity_id": "light.b"},
+            options={"entity_id": "light.a"},
+        ).add_to_hass(hass)
+    found = [(use["name"], config) for use, config in index.health._entries([])]
+    assert found == [("threshold", {"entity_id": "light.a"})]

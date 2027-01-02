@@ -80,10 +80,11 @@ For a native group, select **Edit in …**. This opens the page where you change
 
 If you delete a hybrid group with one native group in it, a preview opens first:
 
-1. Select the automations, dashboards and remotes that use the native group again.
+1. Select the automations and dashboards that use the native group again.
 2. Optional: select the automations to turn on again. These are automations that are off, and that make the other lights follow the native group.
 3. Read the text adjacent to the buttons.
-4. Select **Delete group**.
+4. If the list **Change these yourself** shows a remote or a Tessera screen, change it back to the native group. Then select **Verify**.
+5. Select **Delete group**.
 
 Group Manager changes the selected items first, and then deletes the group. If a change fails, the group stays.
 

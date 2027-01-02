@@ -29,7 +29,7 @@ This page shows what Group Manager reads from each integration.
 | Philips Hue | The buttons and the dial of each remote that you set in the Hue app |
 | Z-Wave | The associations of each device, for example of a remote or a wall switch |
 
-Group Manager can change automations, scripts and IKEA BILRESA bindings. Refer to [Select where a group is used](suggestions.md#select-where-a-group-is-used). It only shows the other controls.
+Group Manager can change automations and scripts. Refer to [Select where a group is used](suggestions.md#select-where-a-group-is-used). It only shows the other controls. For IKEA BILRESA, it also shows what to change, and checks the result.
 
 Group Manager does not find these controls:
 
@@ -38,6 +38,23 @@ Group Manager does not find these controls:
 - Motion sensors, timers and other automations that you set in the Hue app.
 - All remotes on the first, square Hue bridge.
 - Automations in other applications, for example Node-RED.
+
+## Dashboards, screens and scenes
+
+| Item | What Group Manager reads | Change |
+|---|---|---|
+| Dashboards | The cards, badges and actions of each view | On the page, but not for dashboards in YAML |
+| Tessera screens | The tiles of each page, from the sensor that Tessera makes for each screen | In Tessera. Group Manager shows what to change, and checks the result |
+| Scenes of Home Assistant | The lights and their settings | On the page, for scenes of the scene editor |
+| Scenes of other systems, for example deCONZ | The name and the lights, if the system tells them | In that system |
+
+Select a group on remotes and screens, not single lights. Refer to [Change a remote or a screen only one time](controls.md#change-a-remote-or-a-screen-only-one-time).
+
+## Helpers and other integrations
+
+Group Manager reads the options of helpers, for example of a template or a threshold helper. If a helper uses a light, the helper shows below **Change these yourself**.
+
+Group Manager does not search the settings of other integrations, because they can contain passwords and keys. Examples are HomeKit Bridge and Adaptive Lighting. If you replace or remove a light, check these integrations yourself.
 
 ## Options
 

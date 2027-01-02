@@ -15,7 +15,7 @@ choices too. They are not selected from the start: people often keep them.
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import asdict, dataclass, field, replace
 import logging
 import re
@@ -25,6 +25,14 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.storage import Store
 from homeassistant.util import slugify
 
+from .by_hand import (
+    BILRESA,
+    BILRESA_URL,
+    Step,
+    remote_steps,
+    remotes,
+    screen_steps,
+)
 from .cards import use_on_cards
 from .const import DOMAIN, MECHANISM_PER_MEMBER, SOURCE_OWN
 from .follow import async_replaced
@@ -34,24 +42,17 @@ from .model import Control, Group, entity_name, make_member
 from .screens import KIND_TESSERA, Screen
 from .sources import WARNING_OTHER_MEMBERS
 from .suggestions import Resolver, actions_of, loaded_configurations, make_resolver
-from .tiles import replace_on_tiles
 from .usages import (
-    BILRESA_TARGETS,
     async_dashboards,
-    bindings,
     plain,
     read_files,
     registry_names,
-    targets,
 )
 from .use_group import ALL, SOME, TEMPLATE, Used, controls, use_group, use_in_templates
 
 _LOGGER = logging.getLogger(__name__)
 
 _STORAGE_VERSION = 1
-
-# user id, screen, the layouts that it can have now, and the new one
-type SaveScreen = Callable[[str, str, list[Any], dict[str, Any]], Awaitable[None]]
 
 # why the user must change a place
 LEFT_APART = "apart"  # its actions differ, or something is between them
@@ -60,7 +61,7 @@ LEFT_BLUEPRINT = "blueprint"
 LEFT_YAML = "yaml"  # the editor of Home Assistant cannot save it
 LEFT_CARD = "card"  # a card selects its entity with a template
 LEFT_DEVICE = "device"  # the binding is in the remote, or in the gateway
-LEFT_TESSERA = "tessera"
+LEFT_BY_HAND = "by_hand"  # a BILRESA remote or a Tessera screen: with the steps
 
 
 @dataclass(slots=True)
@@ -91,6 +92,7 @@ class _Item:
     change: bool = False
     before: Any = None
     after: Any = None
+    steps: list[Step] = field(default_factory=list)  # what the user must select (by_hand.py)
 
 
 class GroupUsage:
@@ -103,14 +105,12 @@ class GroupUsage:
         groups: Callable[[], Iterable[Group]],
         controls: Callable[[], Iterable[Control]],
         screens: Callable[[], Iterable[Screen]],
-        save_screen: SaveScreen,
     ) -> None:
         """Ask the index for the groups, what controls them, and the Tessera screens."""
         self.hass = hass
         self._groups = groups
         self._controls = controls
         self._screens = screens
-        self._save_screen = save_screen
         self._store: Store[dict[str, Any]] = Store(hass, _STORAGE_VERSION, f"{DOMAIN}.group_usage")
         # by group and place: {before, afters, members}. afters: what the panel was to save, each
         # time; it can fail, so the last one is not always there
@@ -206,28 +206,6 @@ class GroupUsage:
         await self._store.async_save({"groups": self._records})
         return result
 
-    async def async_remote(self, group_id: str, subentry_id: str, *, back: bool) -> None:
-        """Change the binding of a BILRESA remote."""
-        record = self._records.get(group_id, {}).get(f"bilresa:{subentry_id}")
-        for entry, subentry in bindings(self.hass):
-            if subentry.subentry_id != subentry_id or record is None:
-                continue
-            if plain(targets(subentry.data)) not in (record["before"], *record["afters"]):
-                raise HelperError(ERR_INVALID, "This binding changed a moment ago")
-            new = record["before"] if back else record["afters"][-1]
-            data = {k: v for k, v in subentry.data.items() if k not in targets(subentry.data)}
-            self.hass.config_entries.async_update_subentry(entry, subentry, data={**data, **new})
-            return
-        raise HelperError(ERR_NOT_FOUND, "This binding does not exist any more")
-
-    async def async_tiles(self, group_id: str, screen: str, user_id: str, *, back: bool) -> None:
-        """Change the tiles of a Tessera screen, as this administrator."""
-        record = self._records.get(group_id, {}).get(f"{KIND_TESSERA}:{screen}")
-        if record is None:
-            raise HelperError(ERR_NOT_FOUND, "This change does not exist any more")
-        new = record["before"] if back else record["afters"][-1]
-        await self._save_screen(user_id, screen, [record["before"], *record["afters"]], new)
-
     async def async_move(self, old: str, new: str) -> None:
         """The group has another id now."""
         if (record := self._records.pop(old, None)) is not None:
@@ -310,15 +288,6 @@ class GroupUsage:
             for path, name, editable, config in await async_dashboards(self.hass)
             for c in [plain(config)]
         ]
-        found += [
-            _Place("bilresa", s.subentry_id, s.title, "/ikea-bilresa", plain(targets(s.data)))
-            for _entry, s in bindings(self.hass)
-        ]
-        found += [
-            _Place(KIND_TESSERA, s.entity_id or "", s.name, s.url, plain(s.layout))
-            for s in self._screens()
-            if s.layout
-        ]
         return {place.id: place for place in found}
 
     @callback
@@ -336,20 +305,13 @@ class GroupUsage:
         members = frozenset({part} if part is not None else () if added else everything)
         resolver = make_resolver(self.hass)
         around = _around(self.hass, members)
-        views = {
-            "dashboard": self._dashboard,
-            "yaml": self._dashboard,
-            KIND_TESSERA: self._tiles,
-        }
         found: list[_Item] = []
         for place in places.values():
             if place.id in skip:
                 continue
             try:
-                if shown := views.get(place.kind):
-                    item = shown(place, group, members, selected, added=frozenset(added))
-                elif place.kind == "bilresa":
-                    item = self._remote(place, group, members, selected)
+                if place.kind in ("dashboard", "yaml"):
+                    item = self._dashboard(place, group, members, selected, added=frozenset(added))
                 else:
                     item = self._actions(
                         place,
@@ -381,12 +343,18 @@ class GroupUsage:
             for c in self._controls()
             if c.kind in device_kinds() and not c.warning and members & c.does.keys()
         ]
-        found += [
-            _Item("tessera", s.id, s.name, s.url, left=[LEFT_TESSERA])
-            for s in self._screens()
-            if not s.layout and any(members & set(place.entities) for place in s.places)
+        ids = dict.fromkeys(sorted(members), group.entity_id or "")
+        by_hand = [
+            self._by_hand(BILRESA, s.subentry_id, name, BILRESA_URL, remote_steps(s.data, ids))
+            for s, name, gone in remotes(self.hass)
+            if not gone
         ]
-        order = ("automation", "script", "dashboard", "bilresa", KIND_TESSERA)
+        by_hand += [
+            self._by_hand(KIND_TESSERA, s.entity_id or s.id, s.name, s.url, screen_steps(s, ids))
+            for s in self._screens()
+        ]
+        found += [item for item in by_hand if item.steps]
+        order = ("automation", "script", "dashboard", BILRESA, KIND_TESSERA)
         found.sort(
             key=lambda i: (
                 order.index(i.kind) if i.kind in order else len(order),
@@ -494,67 +462,9 @@ class GroupUsage:
         item.left = [LEFT_CARD] if result.left else []
         return _changed(item, place.config, result.config)
 
-    def _tiles(
-        self,
-        place: _Place,
-        group: Group,
-        members: frozenset[str],
-        selected: Collection[str] | None,
-        *,
-        added: frozenset[str],
-    ) -> _Item:
-        """A Tessera screen: one choice for each tile."""
-        item = _Item(place.kind, place.key, place.name, place.url)
-        prefix = f"{place.id}#"
-        tiles = {s.removeprefix(prefix) for s in selected or () if s.startswith(prefix)}
-        ids = dict.fromkeys(members | added, group.entity_id or "")
-        result = replace_on_tiles(place.config, ids, tiles, merge=True)
-        everything = {m.entity_id for m in group.members}
-        item.choices = [
-            {
-                "id": prefix + tile.id,
-                "selected": tile.selected,
-                "title": tile.title,
-                "view": tile.page,
-                "removed": tile.removed,
-                "added": members.isdisjoint(tile.members),
-                "lights": self._names(tile.members),
-                "extra": self._names(everything - set(tile.members)),
-            }
-            for tile in result.tiles
-        ]
-        # what Group Manager cannot change matters only for the members that move to the group
-        if result.left and replace_on_tiles(place.config, dict.fromkeys(members, "")).left:
-            item.left = [LEFT_TESSERA]
-        return _changed(item, place.config, result.layout)
-
-    def _remote(
-        self,
-        place: _Place,
-        group: Group,
-        members: frozenset[str],
-        selected: Collection[str] | None,
-    ) -> _Item:
-        """A channel or button of a BILRESA remote: one choice for each way to use it."""
-        item = _Item(place.kind, place.key, place.name, place.url)
-        new = dict(place.config)
-        for key in BILRESA_TARGETS:
-            if (target := place.config.get(key)) not in members:
-                continue
-            choice = f"{place.id}#{key}"
-            is_selected = selected is not None and choice in selected
-            if is_selected:
-                new[key] = group.entity_id
-            item.choices.append(
-                {
-                    "id": choice,
-                    "selected": is_selected,
-                    "target": key,
-                    "lights": self._names([target]),
-                    "extra": self._names(members - {target}),
-                }
-            )
-        return _changed(item, place.config, new)
+    def _by_hand(self, kind: str, key: str, name: str, url: str | None, steps: list[Step]) -> _Item:
+        """A remote or a screen: the user selects the group there."""
+        return _Item(kind, key, name, url, left=[LEFT_BY_HAND] if steps else [], steps=steps)
 
     @callback
     def _back(self, group: Group, places: Mapping[str, _Place]) -> list[dict[str, Any]]:

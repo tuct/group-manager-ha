@@ -603,7 +603,7 @@ test("a selected item: what leads to it and what comes from it, the rest is only
 test("a phone: areas with all types; a selected item shows what is connected, and how", () => {
   const p = connected();
   p._narrow = true;
-  assert.match(p._colsHtml(p._map()), /<h2>Kitchen<[\s\S]*<h3 class="section">Groups and scenes<[\s\S]*<h2>No area<[\s\S]*Remotes and automations/);
+  assert.match(p._colsHtml(p._map()), /<h2>Kitchen<[\s\S]*<h3 class="section">Groups<[\s\S]*<h2>No area<[\s\S]*Remotes and automations/);
   p._sel = "r1";
   const html = p._colsHtml(p._map());
   assert.doesNotMatch(html, /switch\.p1|Remotes and automations/);
@@ -988,22 +988,55 @@ test("a suggested group goes away with the remotes and automations that it is fo
   assert.deepEqual(now(), []);
 });
 
-test("tiles of a screen: in the preview, saved through Group Manager, and back", async () => {
+const STEP = { place: "Page 1", old: "light.a", new: "light.office" };
+const HALL = { kind: "tessera", key: "text.hall", name: "Hall", url: "/t", manual: true, notes: [], left: ["by_hand"], choices: [], steps: [STEP] };
+
+test("a remote or a screen: the steps, a link, why to select a group, and the check", async () => {
   const p = panel([COUNTER], { "light.a": ON });
+  let answer = [["open"], ["done", "unknown"]];
   const sent = [];
-  p._hass.connection = { sendMessagePromise: async (m) => sent.push(m) };
-  const item = { kind: "tessera", key: "text.hall", name: "Hall", before: {}, after: { x: 1 } };
-  await p._saveItem(item, { kind: "use-group", id: "own:n", undone: false });
-  await p._saveItem(item, { kind: "use-group", id: "own:n", undone: true });
-  await p._saveItem(item, { kind: "as-light", id: "switch.p1", record: "r", back: false });
-  const type = "group_manager/tiles";
-  const screen = "text.hall";
-  assert.deepEqual(sent, [{ type, group: "own:n", screen, back: false }, { type, group: "own:n", screen, back: true }, { type, record: "r", screen, back: false }]);
-  const choice = { view: "Page 1", lights: ["Lamp"], extra: ["Desk"], title: "Top", removed: false };
-  assert.deepEqual(p._choiceText(choice, item, COUNTER).filter(Boolean), ["Page 1 › Tile: Lamp", "It then shows and controls all 3 lights.", "It keeps its name, Top."]);
-  assert.match(p._choiceText({ ...choice, removed: true }, item, COUNTER).filter(Boolean)[1], /^This tile goes away/);
-  assert.equal(p._inPlaces([item]), "1 screen");
-  assert.deepEqual(p._whyLeft({ ...item, notes: ["action"] }), ["Group Manager cannot change this tile. Change it in Tessera."]);
+  p._hass.connection = { sendMessagePromise: async (m) => (sent.push(m), answer) };
+  p._renderLive = () => {};
+  const wheel = { ...HALL, kind: "bilresa", key: "s1", name: "Wheel", url: null, steps: [{ ...STEP, place: "hold_target" }, { ...STEP, place: "click_target" }] };
+  const c = (p._change = { kind: "replace-light", ids: [], phase: "done", items: [HALL, wheel, { kind: "automation", key: "x", name: "X" }] });
+  let html = p._leftRows([HALL, wheel], c, () => []) + p._handFoot(c);
+  assert.match(html, /Hall[\s\S]*href="\/t" target="_blank"[\s\S]*Open Tessera<[\s\S]*Page 1: change [^<]*light\.a[^<]* to a group with light\.office[\s\S]*Open the IKEA BILRESA app[\s\S]*Hold: change/);
+  assert.match(html, /Then you change it only one time\.[\s\S]*data-action="create-for" data-id="light\.office">Create group<[\s\S]*data-action="check-hand"/);
+  await p._checkHand(c);
+  assert.deepEqual(sent, [{ type: "group_manager/by_hand/check", places: [HALL, wheel].map(({ kind, key, steps }) => ({ kind, key, steps })) }]);
+  html = p._leftRows([HALL, wheel], c, () => []) + p._handFoot(c);
+  assert.match(html, /Not changed yet[\s\S]*Done<[\s\S]*Could not check<[\s\S]*1 change not done yet/);
+  answer = [["done"], ["done", "done"]];
+  await p._checkHand(c);
+  assert.match(p._handFoot(c), /All of these changes are done/);
+  p._hass.connection = { sendMessagePromise: async () => Promise.reject(new Error("offline")) };
+  await p._checkHand(c);
+  assert.match(p._handFoot(c), /Could not verify the changes[\s\S]*offline/);
+  // with the way back there is no advice, and with no such place there is nothing
+  assert.doesNotMatch(p._handFoot(c, false), /only one time|Create group/);
+  assert.match(p._leftRows([HALL], c, () => [], false), / to light\.office/);
+  assert.equal(p._handFoot({ kind: "use-group", review: { items: [] } }), "");
+  // the light is in a group already: its name
+  p._data.groups = [{ ...COUNTER, members: [member("light.office")] }];
+  assert.match(p._handFoot(c), /light\.office is in Counter\.</);
+  assert.doesNotMatch(p._handFoot(c), /Create group/);
+});
+
+test("undo: a new group stays while a remote has it", async () => {
+  const p = panel([COUNTER], { "light.a": ON });
+  p._toast = () => {};
+  p._renderLive = () => {};
+  const sent = [];
+  let state = "done";
+  p._hass.connection = { sendMessagePromise: async (m) => (sent.push(m.type), m.type.endsWith("check") ? [[state]] : {}) };
+  const c = { kind: "add-to", id: "x", phase: "done", ids: [], off: new Set(), steps: { group: true }, entry: "e", made: "own:n", use: { items: [HALL] }, progress: {} };
+  await p._undoAdd(c);
+  assert.match(c.error, /You changed Hall to the group, so the group stays/);
+  assert.deepEqual(sent, ["group_manager/by_hand/check"]);
+  state = "open";
+  Object.assign(c, { undone: false });
+  await p._undoAdd(c);
+  assert.deepEqual([c.error, sent.at(-1)], ["", "group_manager/helper/delete"]);
 });
 
 test("a suggested group for separate tiles on a screen", () => {
@@ -1249,11 +1282,11 @@ const OLD = { id: "evening", actions: [{ action: "switch.turn_on" }] };
 const NEW = { id: "evening", actions: [{ action: "light.turn_on" }] };
 const PATH = "config/automation/config/evening";
 const BOARD = item("dashboard", "", { change: true, before: { views: [1] }, after: { views: [2] } });
-const WHEEL_ITEM = item("bilresa", "sub1", { change: true });
+const WHEEL_ITEM = item("bilresa", "sub1", { manual: true, steps: [{ place: "target", old: "switch.p1", new: "light.p1" }] });
 const START = { record: "r1", items: [{ ...EVENING, before: OLD, after: NEW }, BOARD, WHEEL_ITEM] };
 const ANSWERS = {
   preview: review([EVENING, item("dashboard", "", { change: true }), WHEEL_ITEM]),
-  start: START, finish: { left: [], kept_groups: [] }, remote: null, "lovelace/config": { views: [1] }, "lovelace/config/save": null,
+  start: START, finish: { left: [], kept_groups: [] }, "lovelace/config": { views: [1] }, "lovelace/config/save": null,
 };
 
 test("each place is read again and saved through the editor, then Undo goes back", async () => {
@@ -1266,18 +1299,17 @@ test("each place is read again and saved through the editor, then Undo goes back
   await p._runChange(true);
   assert.deepEqual(sent.map((m) => (Array.isArray(m) ? m.slice(0, 2).join(" ") : m.type)), [
     "group_manager/show_as/preview", "group_manager/show_as/start", `GET ${PATH}`, `POST ${PATH}`,
-    "lovelace/config", "lovelace/config/save", "group_manager/show_as/remote", "group_manager/show_as/finish",
+    "lovelace/config", "lovelace/config/save", "group_manager/show_as/finish",
   ]);
   assert.deepEqual(sent[3][2], NEW);
   assert.deepEqual([sent[5].url_path, sent[5].config], [null, { views: [2] }]);
-  assert.match(p._pageHtml(), /Desk lamp is now a light[\s\S]*Changed/);
+  assert.match(p._pageHtml(), /Desk lamp is now a light[\s\S]*Changed[\s\S]*Change these yourself<[\s\S]*Turn or press: change[\s\S]*check-hand/);
   assert.equal(toasts[0].message, "Desk lamp is now a light");
   sent.length = 0;
   await toasts[0].undo();
   assert.equal(p._page.kind, "as-switch");
   assert.deepEqual([sent[0].type, sent[0].record], ["group_manager/show_as/start", "r1"]);
   assert.deepEqual([sent.at(-1).record, sent.at(-1).back], ["r1", true]);
-  assert.equal(sent.find((m) => m.type?.endsWith("remote")).back, true);
   assert.equal(toasts[1].message, "Desk lamp is a switch again");
 });
 
@@ -1361,7 +1393,7 @@ function using(items, api, back = []) {
     }),
     back, names: {},
   });
-  const x = changing({ "group_manager/use_group/preview": answer, "group_manager/use_group/start": answer, "group_manager/use_group/remote": null, "lovelace/config": { views: [1] }, "lovelace/config/save": null }, api);
+  const x = changing({ "group_manager/use_group/preview": answer, "group_manager/use_group/start": answer, "lovelace/config": { views: [1] }, "lovelace/config/save": null }, api);
   x.p._data.groups = [LAMPS];
   x.p._data.suggestions = [lamps(["automation.on", "automation.off"])];
   return x;
@@ -1378,7 +1410,7 @@ async function opened(...args) {
 const ONE = use("off", { choices: [pick("automation:off#some", { selected: false, mode: "some", lights: ["Tree"], extra: ["Door"] })] });
 const TILES = { kind: "dashboard", key: "", name: "Home", url: "/lovelace", left: [], before: { views: [1] }, after: { views: [2] },
   choices: [0, 1].map((n) => ({ id: `dashboard:#${n}`, selected: false, card: "tile", title: n ? "" : "My lamp", view: "Hall", removed: !!n, lights: ["Tree"], extra: ["Door"] })) };
-const WHEEL_USE = { kind: "bilresa", key: "s1", name: "Wheel · CH 1", url: "/ikea-bilresa", left: [], before: { target: "light.a" }, after: { target: "light.lamps" }, choices: [{ id: "bilresa:s1#target", selected: false, target: "target", lights: ["Tree"], extra: ["Door"] }] };
+const WHEEL_USE = { kind: "bilresa", key: "s1", name: "Wheel · CH 1", url: "/ikea-bilresa", left: ["by_hand"], change: false, before: null, after: null, choices: [], steps: [{ place: "target", old: "light.a", new: "light.lamps" }] };
 
 test("a brightness for only some of the lights: the suggestion says it", () => {
   const p = suggesting([OUTDOOR]);
@@ -1396,6 +1428,16 @@ test("the page of a group offers to use it, until nothing switches the members s
   assert.match(html, /data-kind="use-group" data-id="helper:Lamps">Change where it is used/);
 });
 
+test("a remote that controls the native group directly: nothing to change", async () => {
+  const remote = { ...use("STYRBAR"), kind: "remote", key: "d", choices: [], left: ["device"] };
+  const { p } = await opened([remote], stored());
+  assert.match(p._pageHtml(), /Works without a change<[\s\S]*Keep this connection[\s\S]*STYRBAR/);
+  assert.doesNotMatch(p._pageHtml(), /Change these yourself|only one time/);
+  const { p: both } = await opened([remote, WHEEL_USE], stored());
+  assert.match(both._pageHtml(), /Works without a change<[\s\S]*STYRBAR[\s\S]*Change these yourself<[\s\S]*Wheel · CH 1/);
+  assert.equal(both._pageHtml().match(/class="member"[^>]*>(?:(?!class="member")[\s\S])*?STYRBAR</g).length, 1); // one row
+});
+
 test("the choices: only the safe ones are selected, and each says what then follows", async () => {
   const left = { ...use("odd"), choices: [], left: ["apart"] };
   const { p, sent } = await opened([use("on", { choices: [pick("automation:on#all", { notes: ["brightness"], brightness: "45%" })] }), ONE, TILES, WHEEL_USE, left], stored());
@@ -1404,7 +1446,7 @@ test("the choices: only the safe ones are selected, and each says what then foll
   assert.match(html, /automation:on#all" checked[\s\S]*controls all lights of the group[\s\S]*1 action for the group replaces 2 actions[\s\S]*45% brightness/);
   assert.match(html, /automation:off#some" >[\s\S]*controls only Tree[\s\S]*Then it also controls Door/);
   assert.match(html, /Dashboards<[\s\S]*Hall › Tile card: Tree[\s\S]*all 2 lights[\s\S]*keeps its name, My lamp[\s\S]*This card goes away/);
-  assert.match(html, /Remotes<[\s\S]*Turn or press: Tree[\s\S]*Change these yourself<[\s\S]*odd[\s\S]*another action is between/);
+  assert.match(html, /Change these yourself<[\s\S]*Wheel · CH 1[\s\S]*Turn or press: change[\s\S]*light\.lamps[\s\S]*odd[\s\S]*another action is between[\s\S]*only one time/);
   await p._pickUse(["dashboard:#0"], true);
   assert.deepEqual(sent.at(-1).selected, ["automation:on#all", "dashboard:#0"]);
   html = p._pageHtml();
@@ -1426,17 +1468,16 @@ test("only the last answer counts when the user selects fast", async () => {
   assert.deepEqual(p._change.review.items.map((i) => i.change), [false, true]);
 });
 
-test("the group is used: saved through the editor and the remote, then undo", async () => {
+test("the group is used: saved through the editor, then undo", async () => {
   const items = [use("on"), use("off"), TILES, WHEEL_USE];
   const api = stored();
   const { p, sent, toasts } = await opened(items, api);
   assert.equal(posts(sent).length, 0);
-  await p._pickUse(["dashboard:#0", "bilresa:s1#target"], true);
+  await p._pickUse(["dashboard:#0"], true);
   await p._runUse(p._change);
   assert.deepEqual(posts(sent), [items[0].after, items[1].after]);
   assert.deepEqual(sent.find((m) => m.type === "lovelace/config/save").config, TILES.after);
-  assert.deepEqual(sent.at(-1), { type: "group_manager/use_group/remote", group: LAMPS.id, subentry_id: "s1", back: false });
-  assert.equal(toasts[0].message, "Lamps is now used in 2 automations, 1 dashboard, and 1 remote");
+  assert.equal(toasts[0].message, "Lamps is now used in 2 automations and 1 dashboard");
   assert.match(p._pageHtml(), /now used in 2 automations[\s\S]*Changed[\s\S]*data-action="undo-use"/);
   // somebody changed one of them since then: it stays
   api["config/automation/config/on"] = items[0].after;
@@ -1444,7 +1485,6 @@ test("the group is used: saved through the editor and the remote, then undo", as
   sent.length = 0;
   await toasts[0].undo();
   assert.deepEqual(posts(sent), [items[0].before]);
-  assert.equal(sent.at(-1).back, true);
   assert.match(p._pageHtml(), /Could not undo 2 changes[\s\S]*Undone[\s\S]*Not undone/);
 });
 
@@ -1688,6 +1728,7 @@ test("areas: many at once; only sure suggestions are selected, and what fails st
   assert.deepEqual(l.setSuggested.map((x) => x.name).sort(), ["Wheel", p._name("light.a"), p._name("light.b")].sort());
   assert.deepEqual(l.free.map((x) => x.key).sort(), ["device:light.floor", "device:light.sofa", "entity:automation.evening"]);
   assert.deepEqual(l.others.map((x) => x.key), ["device:switch.p1"]);
+  assert.match(p._areasSlot(), /data-kind="lights"[\s\S]*>Lights and switches<[\s\S]*>Set areas \(6\)</); // without the ones that nothing uses
   assert.match(p._areasHtml(), /Set areas of 3 items/);
   p._areas.to.set("device:light.b", "office");
   p.broken = "light.a";
@@ -1975,12 +2016,19 @@ test("the preview: a new group around a native one, with each step, and nothing 
   assert.match(html, /data-action="add-off" data-id="automation\.off" checked[\s\S]*light\.gone does not exist any more/);
   assert.match(html, /Will use the new group<[\s\S]*data-id="automation:cook#all" checked[\s\S]*Works without a change<[\s\S]*Dimmer/);
   assert.match(html, /<p>1 group will be created\. 1 place will change\. 2 automations will be turned off, not deleted\. You can undo this/);
-  // without the link, the automations are still necessary, and so is a change of the remote
+  assert.doesNotMatch(html, /Change these yourself/);
+  // a screen does not follow the link: the user changes it
+  const items = p._change.use.items;
+  p._change.use.items = [...items, { ...WHEEL_USE }];
+  assert.match(p._pageHtml(), /Works without a change<[\s\S]*Dimmer[\s\S]*Change these yourself<[\s\S]*Wheel · CH 1[\s\S]*Turn or press: change/);
+  p._change.use.items = items;
+  // without the link, the automations are still necessary. The remote keeps its direct connection
   p._change.keep = false;
   p._change.off = new Set();
   const without = p._pageHtml();
   assert.match(without, /data-action="add-off" data-id="automation\.off"\s+disabled>[\s\S]*Only possible if/);
-  assert.match(without, /Change these yourself<[\s\S]*Dimmer/);
+  assert.match(without, /Controls only Counter<[\s\S]*select Keep the lights together[\s\S]*Dimmer/);
+  assert.doesNotMatch(without, /Change these yourself/);
   p._change.name = " ";
   sent.length = 0;
   await p._startAdd(p._change);
@@ -2018,7 +2066,7 @@ test("a hybrid group with only a native group in it: one entity ID for all, also
   assert.match(p._detailHtml(COUNTER.id), /data-kind="add-to" data-id="light\.counter\|only">Create hybrid group</);
   const html = p._pageHtml();
   assert.match(html, /Create a hybrid group for Counter<[\s\S]*you change only the group[\s\S]*value="Counter"[\s\S]*light\.group_counter[\s\S]*Hybrid · 1 command/);
-  assert.match(html, /Works without a change<[\s\S]*set up these remotes again[\s\S]*Dimmer/);
+  assert.match(html, /Works without a change<[\s\S]*Keep this connection[\s\S]*Dimmer/);
   assert.doesNotMatch(html, /add-keep|add-off|Change these yourself/);
   assert.deepEqual(p._title(), ["Group", "Counter", "Create hybrid group"]);
   sent.length = 0;
@@ -2029,6 +2077,22 @@ test("a hybrid group with only a native group in it: one entity ID for all, also
   assert.ok(types(sent).includes("use_group/start") && !types(sent).includes("link/set"));
   assert.equal(toasts[0].message, "Counter created");
   assert.match(p._pageHtml(), /Counter is ready[\s\S]*data-action="undo-add"/);
+});
+
+test("a screen still uses the native part of a hybrid group: the page of the hybrid group tells it", () => {
+  const whole = { ...COUNTER, id: "own:whole", source: "own", name: "Counter", entity_id: "light.group_counter", editable: true, mechanism: "per_member", members: [{ entity_id: "light.counter", name: "Counter", protocol: "zigbee" }] };
+  const p = panel([COUNTER, whole], { "light.a": ON, "light.counter": ON, "light.group_counter": ON });
+  const mark = () => /Native group still used/.test(p._cardHtml(p._map().all.get(whole.id), null, null));
+  // the remote is in the same network, and the other screen uses the hybrid group
+  p._data = { ...p._data, controls: [{ ...control("Dimmer", ["light.counter"]), kind: "deconz" }], screens: [tessera("Hall", ["light.group_counter"])] };
+  assert.equal(mark(), false);
+  assert.doesNotMatch(p._detailHtml(whole.id), /still uses/);
+  p._data = { ...p._data, screens: [tessera("Hall", ["light.counter"])] };
+  assert.equal(mark(), true);
+  assert.match(p._detailHtml(whole.id), /Something still uses the native group<[\s\S]*Hall uses light\.counter and not this hybrid group[\s\S]*change it only one time[\s\S]*data-kind="use-group" data-id="own:whole">Show what to change<[\s\S]*data-action="dismiss-part"/);
+  p._data = { ...p._data, dismissed: ["part:light.group_counter"] };
+  assert.equal(mark(), false);
+  assert.doesNotMatch(p._detailHtml(whole.id), /still uses/);
 });
 
 test("a native group that Home Assistant uses: a hybrid group is recommended", () => {
@@ -2676,6 +2740,15 @@ test("the user can hide the scenes; the lights only in a scene are then with the
   assert.deepEqual(leftHidden(["scene"]), ["scene"]);
 });
 
+test("the scenes have their own title, below the groups and the suggested groups", () => {
+  const p = withScenes([scene("movie", [sets("light.desk")])]);
+  p._ideaHtml = () => "<i>idea</i>";
+  p._areaBlocks = (map) => [["Office", { control: [], group: map.groups, light: [], ideas: [{}], others: [] }]];
+  const html = p._colsHtml(p._map());
+  assert.match(html, />Groups<[\s\S]*<i>idea<\/i>[\s\S]*>Scenes<[\s\S]*data-key="scene\.movie"/);
+  assert.doesNotMatch(html.split(">Scenes<")[0], /scene\.movie/);
+});
+
 test("a scene without an area is where all its lights are", () => {
   const p = withScenes([scene("movie", [sets("light.desk")])]);
   const at = () => p._map().groups.find((n) => n.scene).section;
@@ -2974,6 +3047,24 @@ test("readable IDs: each place can stay", async () => {
 });
 
 const PART = { entity_id: "sensor.gone_power", name: "Power", uses: [{ kind: "dashboard", key: "", name: "Home", url: "/h" }, { kind: "energy", key: "energy", name: "Energy", url: "/config/energy" }], options: [{ entity_id: "sensor.a_power", name: "Power" }, { entity_id: "sensor.a_energy", name: "Energy" }], to: "sensor.a_power" };
+
+test("an automation that is off is in the list, and the list tells it", async () => {
+  const { p } = await opened([use("on"), use("off"), use("automation.yaml", { choices: [], left: ["yaml"] })], stored());
+  const off = () => p._pageHtml().split("This automation is off.").length - 1;
+  assert.equal(off(), 0);
+  const automation = (id, state) => ({ state, attributes: { id } });
+  p._hass = { ...p._hass, states: { ...p._hass.states, "automation.first": automation("on", "on"), "automation.second": automation("off", "off") } };
+  assert.equal(off(), 1);
+  assert.match(p._pageHtml(), /edit\/off"(?:(?!edit\/)[\s\S])*This automation is off\./);
+  p._hass = { ...p._hass, states: { ...p._hass.states, "automation.yaml": { state: "off", attributes: {} } } };
+  assert.equal(off(), 2);
+  // a remote that the user removed: only its settings are left
+  const wheel = { kind: "bilresa", key: "s", name: "Wheel · CH 1", url: "/config/integrations/integration/ikea_bilresa" };
+  assert.doesNotMatch(p._itemRow(wheel, []), /does not exist/);
+  assert.match(p._itemRow({ ...wheel, gone: true }, []), /Wheel · CH 1[\s\S]*This remote does not exist any more\. Open IKEA BILRESA, and delete its settings\./);
+  // a script with the same id is something else
+  assert.equal(p._offItem({ kind: "script", key: "off" }), false);
+});
 
 test("replace: the other entities of the device, each with a choice", async () => {
   const energy = lampItem("Energy", { id: "energy:energy", kind: "energy", manual: true, change: false, before: null, after: null });

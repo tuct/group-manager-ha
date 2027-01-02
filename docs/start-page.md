@@ -2,15 +2,16 @@
 
 [All documentation](README.md)
 
-The start page has one block for each area. The blocks are below each other. Areas with many connections between them are adjacent. Areas without a connection to another area are after them, and items without an area are in the last block. Each block has three lists:
+The start page has one block for each area. The blocks are below each other. Areas with many connections between them are adjacent. Areas without a connection to another area are after them, and items without an area are in the last block. Each block has these lists:
 
 - **Remotes and automations**: the remotes, automations and scripts that control lights and switches. **Dashboards and screens** can be below them.
-- **Groups and scenes**: each group, with its kind, the number of its lights and the number of its controls. Scenes are below the groups. Refer to [Scenes](scenes.md).
+- **Groups**: each group, with its kind, the number of its lights and the number of its controls. Suggested groups are here too.
+- **Scenes**: the scenes, below the groups. Refer to [Scenes](scenes.md).
 - **Lights and switches**: each light and switch. The page of the item shows its groups and its controls.
 
 Icons at the left show how an item is connected, for example with Zigbee, or with Matter over Thread. For lights and switches, they are adjacent to the icon of the item. Remotes and groups show them in place of an icon. Matter over Thread has the Thread icon. Matter over Wi-Fi or Ethernet has the Matter icon. Point to an icon to see its name.
 
-The cards of remotes, automations, lights and switches show only the name, the icons and the hints. Lines connect the items, also between areas. For example, a remote in the kitchen can also control lights in the living room.
+The cards of remotes, automations, lights and switches show only the name, the icons and the hints. Lines connect the items, also between areas. For example, a remote in the kitchen can also control lights in the living room. The legend at the bottom of the window explains the lines.
 
 - A thin line: Home Assistant sends the commands.
 - A thick line: the devices do it. This also works without Home Assistant.
@@ -21,7 +22,10 @@ Groups that no remote, automation or script controls are at the end of their are
 
 The mark **1 member not found** shows a group with a light or switch that Home Assistant does not have any more. Open the group, select **Edit group**, and select **Save**. This removes the member. If you added the device again, it has a new entity ID. Then replace the old one in all places. Refer to [Replace a light or switch](lights-and-switches.md#replace-a-light-or-switch).
 
-The button **Lights and switches** opens the page with all lights and switches. The number shows how many of them need attention. Refer to [Lights and switches](lights-and-switches.md).
+These buttons are at the top right, adjacent to the search field. On a phone, they are below the search field.
+
+- **Lights and switches** opens the page with all lights and switches. The number shows how many of them need attention. Refer to [Lights and switches](lights-and-switches.md).
+- **Set areas** opens the page that sets the area of many items. The number shows how many used items have no area. Refer to [Set areas](areas.md).
 
 The mark **Direct** with a remote icon shows a light or switch that a remote controls directly, or through an automation. We recommend a group between a remote and its lights. To replace, add or remove a light later, you change only the group. The remote and the automations stay the same. Group Manager suggests a group for each of these lights and switches. Refer to [Create a group from a suggestion](suggestions.md#create-a-group-from-a-suggestion).
 
@@ -61,6 +65,8 @@ Your browser keeps this choice. The numbers on the cards do not change, because 
 3. Select **Open details** to see the page of the item.
 4. Select **Back** to go to the page before.
 5. Select **Clear selection** to go back to the full lists.
+
+<img src="../images/start-page-selected.png" width="720" alt="The start page with example data. The scene Movie is selected. Lines go from an automation, a touch screen and a dashboard to the scene, and from the scene to a group, a lamp and a plug. Related items that are not connected to the scene are dimmed">
 
 These are the views:
 

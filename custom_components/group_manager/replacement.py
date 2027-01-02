@@ -33,6 +33,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.helpers.storage import Store
 
+from .by_hand import KINDS as BY_HAND, OPEN, async_check
 from .const import DOMAIN, GROUP_DOMAINS, SOURCE_HELPER, SOURCE_OWN
 from .health import GONE, OK, ORPHAN, Health, same_device
 from .helpers_flow import ERR_FLOW, ERR_INVALID, ERR_NOT_FOUND, HelperError
@@ -41,13 +42,10 @@ from .model import Group, device_entities, device_name, entity_name
 from .own_groups import OwnGroups
 from .parts import Part, device_of, find
 from .replace import Entities, replace
-from .screens import KIND_TESSERA, Screen
-from .show_as import SaveScreen
-from .tiles import replace_on_tiles
+from .screens import Screen
 from .usages import (
     Usage,
     async_usages,
-    bindings,
     make_entities,
     plain,
     read_files,
@@ -76,7 +74,6 @@ class Replacements:
         links: GroupLinks,
         groups: Callable[[], list[Group]],
         screens: Callable[[], Collection[Screen]],
-        save_screen: SaveScreen,
     ) -> None:
         """Use what the index has."""
         self.hass = hass
@@ -85,7 +82,6 @@ class Replacements:
         self._links = links
         self._groups = groups
         self._screens = screens
-        self._save_screen = save_screen
         self._store: Store[dict[str, Any]] = Store(hass, _STORAGE_VERSION, f"{DOMAIN}.replaced")
         self._records: dict[str, dict[str, Any]] = {}
         self._lock = asyncio.Lock()
@@ -634,28 +630,22 @@ class Replacements:
         if self._records.pop(key, None):
             await self._async_save()
 
-    @staticmethod
-    def _back(record: Mapping[str, Any]) -> list[dict[str, Any]]:
-        return [{**i, "before": i["after"], "after": i["before"]} for i in record["items"]]
-
-    async def async_remote(self, key: str, subentry_id: str, *, back: bool) -> None:
-        """Change the binding of a BILRESA remote."""
-        item = self._item(key, "bilresa", subentry_id)
-        new = item["before" if back else "after"]
-        for entry, subentry in bindings(self.hass):
-            if subentry.subentry_id == subentry_id:
-                data = {**subentry.data, **new}
-                self.hass.config_entries.async_update_subentry(entry, subentry, data=data)
-                return
-        raise HelperError(ERR_NOT_FOUND, "This binding does not exist any more")
-
-    async def async_tiles(self, key: str, screen: str, user_id: str, *, back: bool) -> None:
-        """Change the tiles of a Tessera screen, as this administrator."""
-        item = self._item(key, KIND_TESSERA, screen)
-        before, after = item["before"], item["after"]
-        if back:
-            before, after = after, before
-        await self._save_screen(user_id, screen, [before], after)
+    @callback
+    def _back(self, record: Mapping[str, Any]) -> list[dict[str, Any]]:
+        """The places as they were, and what the user must change back."""
+        # a record from before 0.2.0 can have remotes and screens that Group Manager changed
+        found = [
+            {**i, "before": i["after"], "after": i["before"]}
+            for i in record["items"]
+            if i["kind"] not in BY_HAND
+        ]
+        for item in record.get("by_hand", ()):
+            steps = [{"place": s["place"], "old": s["new"], "new": s["old"]} for s in item["steps"]]
+            now = async_check(self.hass, self._screens(), item["kind"], item["key"], steps)
+            # only what has the new one now: a group there continues to work
+            if steps := [s for s, state in zip(steps, now, strict=True) if state == OPEN]:
+                found.append({**item, "steps": steps})
+        return found
 
     # ---- parts ----
 
@@ -664,13 +654,6 @@ class Replacements:
         if key not in self._records:
             raise HelperError(ERR_NOT_FOUND, "Group Manager cannot undo this any more")
         return self._records[key]
-
-    @callback
-    def _item(self, key: str, kind: str, place: str) -> dict[str, Any]:
-        for item in self._find(key)["items"]:
-            if (item["kind"], item["key"]) == (kind, place):
-                return item
-        raise HelperError(ERR_NOT_FOUND, "This place changed a moment ago. Try again.")
 
     @callback
     def _record(  # noqa: PLR0917 - each part of the record
@@ -693,6 +676,7 @@ class Replacements:
             "title": title,
             "groups": groups,
             "items": [asdict(i) for i in items if i.change],
+            "by_hand": [asdict(i) for i in items if i.steps],
             "ids": {"before": {e.id: e.entity_id for e in entries}, "after": wanted},
             "look": [self._look(e.entity_id) for e in entries],
             "devices": [
@@ -901,15 +885,14 @@ class Replacements:
 
 def _both(first: Usage, second: Usage, entities: Entities) -> Usage:
     """One place with entities of two domains, for example a plug and its power sensor."""
-    if first.change and second.change and second.kind == KIND_TESSERA:
-        second.after = plain(replace_on_tiles(first.after, entities.ids).layout)
-    elif first.change and second.change:
+    if first.change and second.change:
         second.after = plain(replace(first.after, entities).config)
     elif first.change:
         second.change, second.after = True, first.after
     if first.change:
         second.before = first.before
     second.manual = second.manual or first.manual
+    second.steps = [*first.steps, *second.steps]
     second.notes = sorted({*first.notes, *second.notes})
     return second
 

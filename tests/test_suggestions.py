@@ -11,7 +11,7 @@ from pytest_homeassistant_custom_component.common import async_fire_time_changed
 
 from custom_components.group_manager.const import DOMAIN
 from custom_components.group_manager.model import Group, Member
-from custom_components.group_manager.screens import Screen
+from custom_components.group_manager.screens import Page, Screen
 from custom_components.group_manager.suggestions import (
     Resolver,
     async_on_screens,
@@ -26,7 +26,6 @@ from homeassistant.util import dt as dt_util
 from homeassistant.util.yaml import Input
 
 from .conftest import add_device, add_entity, setup_group_manager
-from .test_tiles import layout, tile
 
 RESOLVER = Resolver(
     entity=lambda e: {"reg_a": "light.a", "reg_b": "light.b"}.get(e, e if "." in e else None),
@@ -392,7 +391,7 @@ async def test_one_failure_does_not_hide_the_rest(hass: HomeAssistant, caplog) -
 
 
 async def test_separate_tiles_on_a_screen(hass: HomeAssistant) -> None:
-    """The lights of one area on one page or section, if nothing has them all already."""
+    """The lights of one area on one page, if nothing has them all already."""
     areas = ar.async_get(hass)
     office, hall = (areas.async_create(name).id for name in ("Office", "Hall"))
     registry = er.async_get(hass)
@@ -407,8 +406,11 @@ async def test_separate_tiles_on_a_screen(hass: HomeAssistant) -> None:
     registry.async_update_entity("light.all", area_id=office)
 
     def screen(name: str, *pages: list[str]) -> Screen:
-        tiles = [[tile(f"light.{x}" if "." not in x else x) for x in page] for page in pages]
-        return Screen(f"tessera:text.{name}", "tessera", name, "/t", layout=layout(*tiles))
+        found = [
+            Page(f"Page {n}", tiles=[x if "." in x else f"light.{x}" for x in page])
+            for n, page in enumerate(pages, 1)
+        ]
+        return Screen(f"tessera:text.{name}", "tessera", name, "/t", pages=found)
 
     def found(*screens: Screen, groups: Any = (), others: Any = (), dismissed: Any = ()) -> Any:
         result = async_on_screens(hass, groups, set(dismissed), screens, others)

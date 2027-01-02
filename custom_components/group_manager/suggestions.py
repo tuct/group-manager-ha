@@ -31,7 +31,6 @@ from homeassistant.helpers.target import TargetSelection, async_extract_referenc
 from .const import GROUP_DOMAINS
 from .model import Group, area_of, entity_name, make_member
 from .sources import WARNING_OTHER_MEMBERS
-from .tiles import shown_together
 
 if TYPE_CHECKING:
     from .screens import Screen
@@ -370,9 +369,9 @@ def async_on_screens(
     known = [*inside.values(), *({m["entity_id"] for m in s["members"]} for s in others)]
     found: dict[frozenset[str], dict[str, Any]] = {}
     for screen in screens:
-        for page, section, entities in shown_together(screen.layout or {}):
+        for page in screen.pages:
             by_area: dict[str, set[str]] = {}
-            for entity_id in entities:
+            for entity_id in page.tiles:
                 state = hass.states.get(entity_id)
                 if state is None or not entity_id.startswith("light."):
                     continue
@@ -389,7 +388,7 @@ def async_on_screens(
                     {
                         "id": f"light:{','.join(members)}",
                         "domain": "light",
-                        "name": section or _shared_area(hass, members),
+                        "name": _shared_area(hass, members),
                         "members": [asdict(make_member(hass, e)) for e in members],
                         "uses": [],
                         "screens": [],
@@ -397,7 +396,9 @@ def async_on_screens(
                         "dismissed": f"light:{','.join(members)}" in dismissed,
                     },
                 )
-                suggestion["screens"].append({"name": screen.name, "page": page, "url": screen.url})
+                suggestion["screens"].append(
+                    {"name": screen.name, "page": page.name, "url": screen.url}
+                )
     return list(found.values())
 
 

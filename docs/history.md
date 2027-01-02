@@ -7,9 +7,20 @@
 - **Hybrid group recommended** also shows on a scene that sets only the native part of a hybrid group. Group Manager can put the hybrid group in the scene.
 - A group in a scene can become single lamps, each with its own setting.
 - **Lights and switches**: a page that finds lights and switches that are gone or not available for a longer time. It can replace, swap and remove them, with a preview and **Undo**. The sensors of a replaced plug change with it. Refer to [Lights and switches](lights-and-switches.md).
-- **Readable IDs**: when Group Manager changes an automation, it writes `light.shelf` and not an internal ID. It can also change the internal IDs that are there now.
+- **Readable IDs**: when Group Manager changes an automation, it writes `light.shelf` and not an internal ID. It can also change the internal IDs that are there now, also IDs of devices and IDs in templates.
 - A new group automatically gets the area of its members. You can select a different area in the form.
 - Corrected: the page now updates automatically after a change to a scene or a script.
+- IKEA BILRESA remotes show with the name of the device. If you removed a remote, the list of uses tells you.
+- On the start page, the scenes have their own title below the groups.
+- On the start page, **Lights and switches** and **Set areas** are at the top right, adjacent to the search field. **Set areas** shows the number of used items without an area.
+- On the start page, the legend of the lines stays at the bottom of the window.
+- Corrected: when you add lights to a native group, the entity ID and the area of the new group are on separate lines.
+- Each list of places tells you if an automation is off.
+- **Native group still used**: a mark on a hybrid group if a screen, a dashboard, an automation or a remote still uses its native group through Home Assistant.
+- **Verify**: Group Manager does not change IKEA BILRESA remotes and Tessera screens any more. It shows each step with a link, and **Verify** checks the result. Select a group there, and you change them only one time. Refer to [Change a remote or a screen only one time](controls.md#change-a-remote-or-a-screen-only-one-time).
+- Group Manager reads Tessera screens from the sensors that Tessera makes. It does not connect to the Tessera app any more.
+- Group Manager reads only the options of helpers, not the settings of other integrations. Refer to [Helpers and other integrations](integrations.md#helpers-and-other-integrations).
+- Suggestions from Tessera screens use the full page. They do not use the sections of a page any more.
 
 ## 0.1.0
 

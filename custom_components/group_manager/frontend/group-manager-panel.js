@@ -178,9 +178,14 @@ const APART = {
   template: "It selects its lights with a template that Group Manager cannot change. Put the group in the template: use its entity ID, because a group has no device ID.",
   apart: "Some of its actions are different, or another action is between them. Check if the group can replace them.",
   card: "A card selects its entity with a template. Check the card.",
-  device: "The remote controls it without Home Assistant. Change it where the remote is set up.",
-  tessera: "Group Manager cannot change this tile. Change it in Tessera.",
+  device: "The remote controls it without Home Assistant. Change it where the remote is set up. Select a native group there, not single lights: then you change the remote only one time.",
 };
+// a remote that talks to the lights or the native group itself: that is the best way, so nothing to change
+const DIRECT = (item) => item.left.includes("device");
+// what only the user can change, with steps and a check (by_hand.py)
+const HAND_APPS = { bilresa: "IKEA BILRESA", tessera: "Tessera" };
+const HAND_STATES = { done: "Done", open: "Not changed yet", unknown: "Could not check" };
+const ONCE = "Select a group there, not single lights. Then you change it only one time. If you replace a light later, you change only the group.";
 // what a BILRESA remote controls, by the way to use it
 const TARGETS = { target: "Turn or press", click_target: "Press", hold_target: "Hold", double_press_target: "Double press", triple_press_target: "Triple press" };
 
@@ -925,7 +930,7 @@ class GroupManagerPanel extends HTMLElement {
         const facts = this._factsOf(g);
         const part = this._partOf(g);
         return {
-          col: "group", key: g.id, name: g.name, what: "Group", icon: "group", section: this._areaName(g.area_id || this._areaOf(g.entity_id)) || NO_AREA, kind: facts.kind, faster: !!facts.advice, canBeOwn: this._canBeOwn(g) && !this._ownDismissed(g), wrap: this._wrapFor(g).length > 0 && !this._wrapDismissed(g),
+          col: "group", key: g.id, name: g.name, what: "Group", icon: "group", section: this._areaName(g.area_id || this._areaOf(g.entity_id)) || NO_AREA, kind: facts.kind, faster: !!facts.advice, canBeOwn: this._canBeOwn(g) && !this._ownDismissed(g), wrap: this._wrapFor(g).length > 0 && !this._wrapDismissed(g), stray: this._strayFor(g).length > 0 && !this._strayDismissed(g),
           connections: [...new Set(facts.leaves.filter((id) => !this._isMissing(id)).map((id) => this._connection(id)))].sort(), leaves: facts.leaves, missing: facts.leaves.filter((id) => this._isMissing(id)).length, members: g.members.map((m) => m.entity_id), byDevice: this._isNative(g),
           count: 0, words: [SOURCES[g.source]?.label || g.source, part?.name].filter(Boolean).join(" "), part, screens: [...new Map([...this._screensOf(g.entity_id), ...(part ? this._screensOf(part.entity_id) : [])].map((x) => [x.screen.id, x])).values()],
         };
@@ -1324,13 +1329,13 @@ class GroupManagerPanel extends HTMLElement {
         <div class="content">
           <div class="notice-slot"></div>
           <main class="start">
-            <input class="search" type="search" placeholder="Search remotes, groups, scenes, lights, switches" data-filter="search" aria-label="Search remotes, automations, groups, lights, switches, and areas">
+            <div class="find-row"><input class="search" type="search" placeholder="Search remotes, groups, scenes, lights, switches" data-filter="search" aria-label="Search remotes, automations, groups, lights, switches, and areas"><div class="areas-slot"></div></div>
             <div class="left-slot"></div>
             <div class="top"><div class="bar-slot" role="status"></div>
-            <div class="view-row"><div class="legend muted" hidden><span><svg class="line"><path class="e lit" d="M0 4H32"></path></svg>Home Assistant sends the commands</span><span><svg class="line"><path class="e dev lit" d="M0 4H32"></path></svg>The devices do it, also without Home Assistant</span><span class="for-direct"><svg class="line"><path class="e direct lit" d="M0 4H32"></path></svg>Direct, without a group</span><span class="for-link"><svg class="line"><path class="e link lit" d="M0 4H32"></path></svg>Follows, through Group Manager</span></div><div class="view-slot"></div></div></div>
-            <div class="areas-slot"></div>
+            <div class="view-row"><div class="view-slot"></div></div></div>
             <div class="errors-slot"></div>
             <div class="board"><svg class="lines" aria-hidden="true"></svg><div class="cols"></div></div>
+            <div class="legend muted" hidden><span><svg class="line"><path class="e lit" d="M0 4H32"></path></svg>Home Assistant sends the commands</span><span><svg class="line"><path class="e dev lit" d="M0 4H32"></path></svg>The devices do it, also without Home Assistant</span><span class="for-direct"><svg class="line"><path class="e direct lit" d="M0 4H32"></path></svg>Direct, without a group</span><span class="for-link"><svg class="line"><path class="e link lit" d="M0 4H32"></path></svg>Follows, through Group Manager</span></div>
           </main>
           <main class="page" hidden><div class="detail"></div><div class="editor"></div></main>
           <div class="footer muted"></div>
@@ -1380,7 +1385,7 @@ class GroupManagerPanel extends HTMLElement {
     this._put(".errors-slot", notLoaded || this._errorsHtml());
     this._put(".left-slot", notLoaded || focused ? "" : this._leftHtml());
     this._put(".view-slot", notLoaded || !this._sel || this._narrow ? "" : this._viewHtml());
-    this._put(".areas-slot", notLoaded || this._sel ? "" : this._areasSlot());
+    this._put(".areas-slot", notLoaded || focused ? "" : this._areasSlot());
     const changed = this._put(".cols", notLoaded ? "" : this._colsHtml(map));
     this._links = map ? this._shownEdges(map) : [];
     const key = JSON.stringify([this._links, !!this._narrow]);
@@ -1552,7 +1557,7 @@ class GroupManagerPanel extends HTMLElement {
     return `<div class="bar on"><div><strong>${esc(n.name)}</strong>${this._metaHtml(meta)}<div>${parts.length ? `Connected to ${esc(listed(parts.flatMap((p) => p.split(" and "))))}.` : "Not connected to anything."}</div></div>
       ${place ? `<button class="btn outlined" data-action="area" data-id="${esc(place.key)}" data-entity="${n.col === "light" ? esc(n.key) : ""}">${place.set || place.behind ? "Change area" : "Set area"}</button>` : ""}
       ${n.col === "light" ? `<button class="btn outlined" ${this._openAdd({ ids: [n.key] })}>Add to group</button>` : ""}
-      ${n.board ? `<a class="btn accent" href="${esc(n.board.url)}" data-action="navigate">Open ${n.board.kind === "dashboard" ? "view" : "screen editor"}</a>` : `<button class="btn accent" data-action="open" data-kind="${n.scene ? "scene" : n.col}" data-id="${esc(n.key)}">Open details</button>`}</div>`;
+      ${n.board && !n.board.url ? "" : n.board ? `<a class="btn accent" href="${esc(n.board.url)}" data-action="navigate">Open ${n.board.kind === "dashboard" ? "view" : "screen editor"}</a>` : `<button class="btn accent" data-action="open" data-kind="${n.scene ? "scene" : n.col}" data-id="${esc(n.key)}">Open details</button>`}</div>`;
   }
 
   _leftHtml() {
@@ -1612,7 +1617,7 @@ class GroupManagerPanel extends HTMLElement {
     const focused = this._narrow && this._sel;
     const own = map.all.get(this._sel)?.col;
     const path = this._sel ? this._path(map.edges, this._sel) : null;
-    // the groups and the scenes have one list, but a scene is connected to a group
+    // the groups and the scenes have one column, but a scene is connected to a group
     const mixed = own === "group" && [this._sel, ...path.near].some((key) => map.all.get(key).scene);
     const cols = COLS.map((c, n) => ({ ...c, n })).filter((c) => !focused || c.col !== own || mixed);
     const blocks = this._areaBlocks(map);
@@ -1620,12 +1625,16 @@ class GroupManagerPanel extends HTMLElement {
     const card = (n) => this._cardHtml(n, path, focused ? this._how(map, path, this._sel, n) : null);
     const html = blocks.map(([name, b]) => {
       const lists = cols.map(({ col, title, n }) => {
+        const part = (text, nodes, more = "") => (nodes.length || more ? `<h3 class="section">${text}</h3><div class="items">${nodes.map(card).join("")}${more}</div>` : "");
+        if (col === "group") {
+          const ideas = b.ideas.map((s) => this._ideaHtml(s)).join("");
+          return `<div data-col="${n}">${part("Groups", b.group.filter((x) => !x.scene), ideas)}${part("Scenes", b.group.filter((x) => x.scene))}</div>`;
+        }
         if (col === "control") {
-          const part = (text, nodes) => (nodes.length ? `<h3 class="section">${text}</h3><div class="items">${nodes.map(card).join("")}</div>` : "");
           return `<div data-col="${n}">${part(title, b.control.filter((x) => !x.board))}${part("Dashboards and screens", b.control.filter((x) => x.board))}</div>`;
         }
-        const cards = b[col].map(card).join("") + (col === "group" ? b.ideas.map((s) => this._ideaHtml(s)).join("") : "");
-        const others = col === "light" ? this._othersHtml(name, b.others, path) : "";
+        const cards = b[col].map(card).join("");
+        const others = this._othersHtml(name, b.others, path);
         return `<div data-col="${n}">${cards || others ? `<h3 class="section">${title}</h3>` : ""}${cards ? `<div class="items">${cards}</div>` : ""}${others}</div>`;
       });
       // a phone leaves out the type of the selected item
@@ -1727,7 +1736,7 @@ class GroupManagerPanel extends HTMLElement {
       }
       const some = !how && path?.only?.get(n.key);
       if (some) line += sub(`Only ${some.name}`);
-      const hints = how ? "" : n.scene ? (n.repair ? `<span class="tip warn">${icon(ICONS.warning)}<span>Needs repair</span></span>` : "") + (n.partly ? tip(icon(ICONS.info), "Hybrid group recommended") : "") + (n.noArea ? tip(icon(ICONS.area), "No area set") : "") : (n.missing ? tip(icon(ICONS.info), `${plural(n.missing, "member")} not found`) : "") + (n.part ? tip(this._connectionHtml(this._connection(n.part.entity_id)), `With ${n.part.name}`) : "") + (n.faster ? tip(icon(ICONS.info), "Can be faster") : "") + (n.wrap ? tip(icon(ICONS.info), "Hybrid group recommended") : "") + (n.canBeOwn ? tip(icon(ICONS.info), "Can be a Group Manager group") : "") + (n.col === "group" && !n.count ? tip(crossedOut(ICONS.remote), "No remote or automation", true) : "");
+      const hints = how ? "" : n.scene ? (n.repair ? `<span class="tip warn">${icon(ICONS.warning)}<span>Needs repair</span></span>` : "") + (n.partly ? tip(icon(ICONS.info), "Hybrid group recommended") : "") + (n.noArea ? tip(icon(ICONS.area), "No area set") : "") : (n.missing ? tip(icon(ICONS.info), `${plural(n.missing, "member")} not found`) : "") + (n.part ? tip(this._connectionHtml(this._connection(n.part.entity_id)), `With ${n.part.name}`) : "") + (n.faster ? tip(icon(ICONS.info), "Can be faster") : "") + (n.wrap ? tip(icon(ICONS.info), "Hybrid group recommended") : "") + (n.stray ? tip(icon(ICONS.info), "Native group still used") : "") + (n.canBeOwn ? tip(icon(ICONS.info), "Can be a Group Manager group") : "") + (n.col === "group" && !n.count ? tip(crossedOut(ICONS.remote), "No remote or automation", true) : "");
       body = `<span class="text">${name}${line}${hints}</span><span class="side">${this._screensHtml(n.screens)}</span>`;
     }
     const shape = `<span class="what${n.gone ? " gone" : ""}" role="img" aria-label="${esc(what)}" title="${esc(what)}">${n.gone ? crossedOut(ICONS[n.icon]) : n.plug ? plugLight() : icon(ICONS[n.icon])}</span>`;
@@ -2225,7 +2234,7 @@ class GroupManagerPanel extends HTMLElement {
         this._renderLive();
         return;
       }
-      await this._saveItem(await this._sceneSend("start", this._repairAsk(c)), c);
+      await this._saveItem(await this._sceneSend("start", this._repairAsk(c)));
     } catch (err) {
       Object.assign(c, { phase: "review", error: reason(err) });
       if (this._change === c) this._renderLive();
@@ -2265,7 +2274,7 @@ class GroupManagerPanel extends HTMLElement {
 
   async _revertScene(id) {
     try {
-      await this._saveItem(await this._sceneSend("revert", { scene: id }), { kind: "repair-scene" });
+      await this._saveItem(await this._sceneSend("revert", { scene: id }));
       this._toast("Change undone");
     } catch (err) {
       this._toast(`Could not undo the change: ${reason(err)}`);
@@ -2546,7 +2555,7 @@ class GroupManagerPanel extends HTMLElement {
         c.progress[key] = { state: "saving" };
         this._renderLive();
         try {
-          await this._saveItem(item, c);
+          await this._saveItem(item);
           c.progress[key] = { state: "saved" };
         } catch (err) {
           c.progress[key] = { state: "failed", text: reason(err) };
@@ -2582,19 +2591,10 @@ class GroupManagerPanel extends HTMLElement {
   }
 
   // Save through the editor of Home Assistant, only if it is still what the backend read.
-  async _saveItem(item, c) {
+  async _saveItem(item) {
     const unchanged = (now) => {
       if (!same(now, item.before)) throw new Error("It changed a moment ago. Try again.");
     };
-    const lamp = LAMP_PAGES.includes(c.kind) || c.kind === "undo-lights";
-    if (item.kind === "bilresa" && lamp) return this._lampSend("remote", { record: c.record, subentry_id: item.key, back: !!c.back });
-    if (item.kind === "tessera" && lamp) return this._hass.connection.sendMessagePromise({ type: "group_manager/tiles", change: c.record, screen: item.key, back: !!c.back });
-    if (item.kind === "bilresa" && c.kind === "use-group") return this._useSend("remote", { group: c.id, subentry_id: item.key, back: c.undone });
-    if (item.kind === "bilresa") return this._send("remote", { record: c.record, subentry_id: item.key, back: c.back });
-    if (item.kind === "tessera") {
-      const [what, back] = c.record ? [{ record: c.record }, c.back] : [{ group: c.id }, c.undone];
-      return this._hass.connection.sendMessagePromise({ type: "group_manager/tiles", ...what, screen: item.key, back: !!back });
-    }
     if (item.kind === "dashboard") {
       const url_path = item.key || null;
       unchanged(await this._hass.connection.sendMessagePromise({ type: "lovelace/config", url_path, force: false }));
@@ -2606,7 +2606,6 @@ class GroupManagerPanel extends HTMLElement {
   }
 
   _whyLeft(item, back) {
-    if (item.kind === "tessera") return [APART.tessera];
     const why = Object.keys(LEFT).filter((n) => item.notes.includes(n)).map((n) => LEFT[n]);
     if (why.length) return why;
     if (item.kind === "group") return [back ? "Remove the light from this group." : "The switch stays in this group and continues to work there."];
@@ -2615,9 +2614,103 @@ class GroupManagerPanel extends HTMLElement {
     return ["It is in a YAML file. Change it there."];
   }
 
+  // An automation in a list, by its id in the editor or its entity ID: is it off?
+  _offItem(item) {
+    if (item.kind !== "automation") return false;
+    const states = this._hass?.states || {};
+    if (this._offIds?.states !== states) {
+      const off = Object.entries(states).filter(([id]) => this._isOff(id));
+      this._offIds = { states, ids: new Set(off.flatMap(([id, s]) => [id, String(s.attributes?.id ?? id)])) };
+    }
+    return this._offIds.ids.has(String(item.key));
+  }
+
   _itemRow(item, lines, state = "") {
-    const body = `<span class="m-name">${this._which(PLACES[item.kind], item.name)}${lines.map((l) => `<span class="line sub">${esc(l)}</span>`).join("")}</span>${state}`;
+    const note = this._offItem(item) ? "This automation is off." : item.gone ? "This remote does not exist any more. Open IKEA BILRESA, and delete its settings." : "";
+    const all = note ? [note, ...lines] : lines;
+    const body = `<span class="m-name">${this._which(PLACES[item.kind], item.name)}${all.map((l) => `<span class="line sub">${esc(l)}</span>`).join("")}</span>${state}`;
     return item.url ? `<a class="member" href="${esc(item.url)}" data-action="navigate">${body}${icon(ICONS.next)}</a>` : `<div class="member">${body}</div>`;
+  }
+
+  // ---- what only the user can change: remotes of IKEA BILRESA, and Tessera screens ----
+
+  // The places with steps, as they are for this page now.
+  _hand(c) {
+    const items = (c.kind === "add-to" ? c.use?.items : c.items || c.review?.items) || [];
+    // the new group can have a different ID than in the preview
+    const made = c.kind === "add-to" && c.made && this._groupById(c.made)?.entity_id;
+    return items.filter((i) => i.steps?.length).map((i) => (made ? { ...i, steps: i.steps.map((x) => ({ ...x, new: made })) } : i));
+  }
+
+  // once: a light that is new here needs a group, so that this is the last change.
+  _stepText(item, step, once = false) {
+    const group = once && /^(light|switch)\./.test(step.new) && !this._groupOf(step.new) && !/^(light|switch)\.group_/.test(step.new);
+    const which = (id) => (this._name(id) === id ? id : `${this._name(id)} (${id})`);
+    return `${(item.kind === "bilresa" && TARGETS[step.place]) || step.place}: change ${which(step.old)} to ${group ? "a group with " : ""}${which(step.new)}`;
+  }
+
+  async _askHand(items) {
+    const places = items.map(({ kind, key, steps }) => ({ kind, key, steps }));
+    return this._hass.connection.sendMessagePromise({ type: "group_manager/by_hand/check", places });
+  }
+
+  async _checkHand(c) {
+    const items = this._hand(c);
+    c.checking = true;
+    this._renderLive();
+    try {
+      const states = await this._askHand(items);
+      c.checked = Object.fromEntries(items.map((i, n) => [`${i.kind}:${i.key}`, states[n]]));
+      c.checkError = "";
+    } catch (err) {
+      c.checkError = reason(err);
+    }
+    c.checking = false;
+    if (this._change === c) this._renderLive();
+  }
+
+  // The places to change, each with the steps and a link. They open in a new tab, so this page stays.
+  _leftRows(list, c, lines, once = true) {
+    const hand = new Map(this._hand(c).map((i) => [`${i.kind}:${i.key}`, i]));
+    return list
+      .map((item) => {
+        const key = `${item.kind}:${item.key}`;
+        const i = hand.get(key);
+        if (!i) return this._itemRow(item, lines(item));
+        const app = HAND_APPS[i.kind];
+        const step = (x, n) => {
+          const state = c.checked?.[key]?.[n];
+          return `<div class="hand-step"><span>${esc(this._stepText(i, x, once))}</span>${state ? `<span class="m-state${state === "done" ? "" : " bad"}">${HAND_STATES[state]}</span>` : ""}</div>`;
+        };
+        return `<div class="place hand"><div class="member"><span class="m-name">${this._which(PLACES[i.kind], i.name)}</span>${i.url ? `<a class="btn outlined" href="${esc(i.url)}" target="_blank" rel="noopener" aria-label="${esc(`Open ${app}: ${i.name}`)}">Open ${app}</a>` : `<span class="m-state sub">Open the ${app} app</span>`}</div>${i.steps.map(step).join("")}</div>`;
+      })
+      .join("");
+  }
+
+  // Below the places: why to select a group, and the check.
+  _handFoot(c, once = true) {
+    const hand = this._hand(c);
+    if (!hand.length) return "";
+    const states = Object.values(c.checked || {}).flat();
+    const count = (x) => states.filter((y) => y === x).length;
+    const open = count("open");
+    const result = c.checkError
+      ? alertBox("error", "Could not verify the changes", c.checkError)
+      : !states.length || c.checking
+        ? ""
+        : open
+          ? alertBox("warning", `${plural(open, "change")} not done yet`, "Make the change, save it, and select Verify again.")
+          : count("unknown")
+            ? alertBox("warning", "Could not check everything", "Make sure that the remote or the screen still exists and that its integration or app runs.")
+            : alertBox("info", "All of these changes are done", "");
+    // the light that is new here can be in a group already
+    const news = [...new Set(hand.flatMap((i) => i.steps.map((x) => x.new)))].filter((id) => /^(light|switch)\./.test(id) && !this._groupOf(id));
+    const one = once && c.kind !== "add-to" && news.length === 1 ? news[0] : "";
+    const groups = one ? (this._data?.groups || []).filter((g) => g.entity_id && g.members.some((m) => m.entity_id === one)) : [];
+    const more = groups.some((g) => g.members.length > 1) ? " A group also controls its other members." : "";
+    const hint = groups.length ? `<p>${esc(`${this._name(one)} is in ${listed(groups.map((g) => g.name))}.${more}`)}</p>` : "";
+    const create = one && c.phase === "done" && !groups.some((g) => g.members.length === 1) ? `<button class="btn plain" data-action="create-for" data-id="${esc(one)}">Create group</button>` : "";
+    return `<div class="hand-foot">${once ? `<p>${ONCE}</p>${hint}` : ""}<div aria-live="polite">${result}</div><div class="alert-actions">${create}<button class="btn outlined" data-action="check-hand" ${c.checking ? "disabled" : ""}>${c.checking ? "Verifying…" : "Verify"}</button></div></div>`;
   }
 
   _changeHtml(kind, id) {
@@ -2671,7 +2764,7 @@ class GroupManagerPanel extends HTMLElement {
       <div class="two"><div class="stack">
       ${change.length ? part(c.phase === "done" ? "Changes" : `Will use the ${uses}`, c.phase === "done" ? "" : "Group Manager changes these.", change, row) : `<div><h3>Will use the ${uses}</h3><p class="muted">No use of the ${from} found that Group Manager can change.</p></div>`}</div>
       <div class="stack">
-      ${part("Change these yourself", c.back ? `Do this first. The ${one ? "light stays" : "lights stay"} while something uses ${it}.` : `They still use the ${from}, which is hidden but continues to work.`, left, (i) => this._itemRow(i, this._whyLeft(i, c.back)))}
+      ${part("Change these yourself", c.back ? `Do this first. The ${one ? "light stays" : "lights stay"} while something uses ${it}.` : `They still use the ${from}, which is hidden but continues to work.`, left.length ? [left] : [], (list) => this._leftRows(list, c, (i) => this._whyLeft(i, c.back), !c.back) + this._handFoot(c, !c.back))}
       ${part(`Will not control ${it} any more`, `An action for ${to === "light" ? "switches" : "lights"} in an area, floor, label, or device does not include ${it} after the change.`, having("indirect"), (i) => this._itemRow(i, []))}
       ${part(`Will also control ${it}`, `An action for ${to === "light" ? "lights" : "switches"} in an area, floor, label, or device includes ${it} after the change.`, having("reached"), (i) => this._itemRow(i, []))}
       </div></div>
@@ -2925,7 +3018,7 @@ class GroupManagerPanel extends HTMLElement {
       (c.error ? alertBox("error", done ? "The change stopped" : "", c.error) : "") +
       (done && failed.length ? alertBox("warning", `${plural(failed.length, "place")} did not change`, "Try again, or change the place yourself.") : "") +
       (done && !failed.length && !c.error ? alertBox("info", this._lampDone(c), left.length ? "Some places remain for you. Refer to the list below." : "") : "");
-    const mine = [...(r.native || []).map((g) => this._itemRow({ kind: "group", name: g.name }, [`Change its members in ${SOURCES[g.source]?.label || g.source}.`])), ...left.map((i) => this._itemRow(i, this._whyLeft({ ...i, notes: i.notes || [] }, true).map((x) => (i.kind === "group" ? "Change its members there." : x))))];
+    const mine = [...(r.native || []).map((g) => this._itemRow({ kind: "group", name: g.name }, [`Change its members in ${SOURCES[g.source]?.label || g.source}.`])), this._leftRows(left, c, (i) => this._whyLeft({ ...i, notes: i.notes || [] }, true).map((x) => (i.kind === "group" ? "Change its members there." : x)))];
     const extra = { "replace-light": () => this._replaceParts(c, busy || done), "swap-lights": () => this._swapParts(c, done), "remove-lights": () => this._removeParts(c), readable: () => "<div><p>An internal ID belongs to one device. When you replace the device, a place with this ID stops working. With entity IDs, everything works as now, and you can read it.</p></div>" }[kind]();
     const users = (r.left || []).map((u) => this._itemRow(u, [u.kind === "group" ? "It has no other member. Delete the group, or add other lights." : u.kind === "scene" ? "It has no other entity. Delete the scene, or add other lights." : "Remove it there, if you do not need it any more."]));
     const n = change.filter((i) => !c.skip.has(`${i.kind}:${i.key}`)).length + r.groups.filter((g) => !c.skip.has(g.id) && !same(g.before, g.after)).length;
@@ -2938,7 +3031,7 @@ class GroupManagerPanel extends HTMLElement {
     return `${title}<div aria-live="polite">${message}</div>
       <div class="two"><div class="stack">${extra}</div>
       <div class="stack">${part(done ? "Changes" : "What changes", choose ? "Clear the check box of a place that must stay." : "", r.groups.map(group).join("") + change.map(place).join("")) || `<div><h3>What changes</h3><p class="muted">${kind === "swap-lights" ? "All places continue to work with the same IDs." : "No place needs a change."}</p></div>`}
-      ${part("Change these yourself", "", mine.join("") + users.join(""))}</div></div>
+      ${part("Change these yourself", "", mine.join("") + this._handFoot(c) + users.join(""))}</div></div>
       ${this._foot(done ? "" : sum, actions)}`;
   }
 
@@ -3029,7 +3122,7 @@ class GroupManagerPanel extends HTMLElement {
       c.progress[key] = { state: "saving" };
       if (this._change === c) this._renderLive();
       try {
-        await this._saveItem(item, c);
+        await this._saveItem(item);
         c.progress[key] = { state: "saved" };
       } catch (err) {
         c.progress[key] = { state: "failed", text: reason(err) };
@@ -3056,8 +3149,9 @@ class GroupManagerPanel extends HTMLElement {
   async _askUndoLamp(record) {
     try {
       const r = await this._lampSend("revert_preview", { record });
-      const lines = [...r.groups.map((g) => ({ kind: "group", key: g.id, name: g.name, before: g.before, after: g.after })), ...r.items];
+      const lines = [...r.groups.map((g) => ({ kind: "group", key: g.id, name: g.name, before: g.before, after: g.after })), ...r.items.filter((i) => !i.steps?.length)];
       const notes = r.deleted.length ? [this._line("trash", `${plural(r.deleted.length, "entity")} ${r.deleted.length === 1 ? "stays" : "stay"} deleted`, listed(r.deleted), "", "warning")] : [];
+      for (const i of r.items.filter((x) => x.steps?.length)) notes.push(this._line(PLACE_ICONS[i.kind], `Change ${i.name} back yourself`, `Open ${HAND_APPS[i.kind]}`, rowsHtml(i.steps.map((x) => this._stepText(i, x))), "warning"));
       const what = r.kind === "swap" ? "Both have their IDs from before" : "Everything is again as it was";
       this._askUndo(() => [...notes, lines.length ? this._placesLine(lines, what, r.names) : this._line("light", what, r.title, "")], () => this._undoLamp(record));
     } catch (err) {
@@ -3074,7 +3168,8 @@ class GroupManagerPanel extends HTMLElement {
       if (failed.length) this._toast(`Could not change ${this._short(failed.map((i) => i.name))} back: ${this._failed(c)[0].text}`);
       else {
         await this._lampSend("forget", { record });
-        this._toast("Change undone");
+        const hand = items.filter((i) => i.steps?.length).map((i) => i.name);
+        this._toast(hand.length ? `Change undone. Change ${this._short(hand)} back yourself.` : "Change undone");
       }
     } catch (err) {
       this._toast(`Could not undo the change: ${reason(err)}`);
@@ -3160,7 +3255,7 @@ class GroupManagerPanel extends HTMLElement {
 
   _inPlaces(items) {
     const n = (kind) => items.filter((i) => i.kind === kind).length;
-    const words = { automation: "automation", script: "script", dashboard: "dashboard", bilresa: "remote", tessera: "screen" };
+    const words = { automation: "automation", script: "script", dashboard: "dashboard" };
     return listed(Object.keys(words).filter(n).map((kind) => plural(n(kind), words[kind])));
   }
 
@@ -3202,7 +3297,7 @@ class GroupManagerPanel extends HTMLElement {
       c.progress[key] = { state: "saving" };
       this._renderLive();
       try {
-        await this._saveItem(item, c);
+        await this._saveItem(item);
         c.progress[key] = { state: "saved" };
       } catch (err) {
         c.progress[key] = { state: "failed", text: reason(err) };
@@ -3236,7 +3331,7 @@ class GroupManagerPanel extends HTMLElement {
     const lines = [this._line(PLACE_ICONS[item.kind], `Change ${item.name}`, `Uses the separate ${many} again, as before`, this._diffPre(item, c.review.names))];
     this._ask({ title: `Change ${item.name} back?`, lines, note: "You can use the group here again later.", label: "Change back", tone: "accent" }, async () => {
       try {
-        await this._saveItem(item, { ...c, undone: true });
+        await this._saveItem(item);
         this._toast(`${item.name} uses the separate ${many} again`);
       } catch (err) {
         this._toast(`Could not change ${item.name}: ${reason(err)}`);
@@ -3258,13 +3353,6 @@ class GroupManagerPanel extends HTMLElement {
         x.title && !x.removed && `It keeps its name, ${x.title}.`,
       ];
     }
-    if (item.kind === "bilresa") return [`${TARGETS[x.target]}: ${lights}`, follow];
-    if (item.kind === "tessera")
-      return [
-        `${x.view} › Tile: ${lights}`,
-        x.removed ? "This tile goes away, because the page already has one for the group. Its place stays empty." : x.extra.length ? `It then shows and controls all ${plural(g.members.length, one)}.` : "",
-        x.title && !x.removed && `It keeps its name, ${x.title}.`,
-      ];
     const level = x.brightness ? `${x.brightness} brightness` : "the brightness that only some of the lights have now";
     if (x.mode === "template")
       return [
@@ -3309,9 +3397,9 @@ class GroupManagerPanel extends HTMLElement {
       if (!list.length) return "";
       const ids = list.flatMap((i) => i.choices.map((x) => x.id));
       const all = ids.every((x) => c.selected.has(x));
-      return `<div><div class="h-row"><h3>${title}</h3>${done ? "" : `<button class="btn plain" data-action="pick-all" data-id="${kinds.join(" ")}" aria-label="${all ? "Clear" : "Select"} all: ${title}">${all ? "Clear all" : "Select all"}</button>`}</div>${!done && list.some((i) => i.choices.some((x) => x.view)) ? `<p class="muted">They stay as they are. Select a ${kinds.includes("dashboard") ? "card" : "tile"} to show ${esc(g.name)} there instead.</p>` : ""}${list.map(row).join("")}</div>`;
+      return `<div><div class="h-row"><h3>${title}</h3>${done ? "" : `<button class="btn plain" data-action="pick-all" data-id="${kinds.join(" ")}" aria-label="${all ? "Clear" : "Select"} all: ${title}">${all ? "Clear all" : "Select all"}</button>`}</div>${!done && list.some((i) => i.choices.some((x) => x.view)) ? `<p class="muted">They stay as they are. Select a card to show ${esc(g.name)} there instead.</p>` : ""}${list.map(row).join("")}</div>`;
     };
-    const sections = section("Automations and scripts", ["automation", "script"]) + section("Dashboards", ["dashboard"]) + section("Remotes", ["bilresa"]) + section("Screens", ["tessera"]);
+    const sections = section("Automations and scripts", ["automation", "script"]) + section("Dashboards", ["dashboard"]);
     let head = "";
     let actions;
     if (c.phase === "done") {
@@ -3336,7 +3424,8 @@ class GroupManagerPanel extends HTMLElement {
       ${done ? "" : intro}
       <div class="two"><div class="stack">${sections || `<div><p class="muted">No other use of these ${many} found that Group Manager can change.</p></div>`}</div>
       <div class="stack">${done ? "" : part("Uses the group now", `Group Manager put the group here. You can go back to the separate ${many}.`, back, backRow)}
-      ${part("Change these yourself", `They continue to use the separate ${many}.`, left, (i) => this._itemRow(i, Object.keys(APART).filter((n) => i.left.includes(n)).map((n) => APART[n])))}</div></div>
+      ${part("Works without a change", "They control it directly, also without Home Assistant. Keep this connection.", left.filter(DIRECT), (i) => this._itemRow(i, []))}
+      ${part("Change these yourself", `They continue to use the separate ${many}.`, left.some((i) => !DIRECT(i)) ? [left.filter((i) => !DIRECT(i))] : [], (list) => this._leftRows(list, c, (i) => Object.keys(APART).filter((n) => i.left.includes(n)).map((n) => APART[n])) + this._handFoot(c))}</div></div>
       ${this._foot(done ? "" : this._useSum(c, g), actions)}`;
   }
 
@@ -3407,7 +3496,7 @@ class GroupManagerPanel extends HTMLElement {
       }
       if (review.items.some((i) => i.change)) {
         const { items } = await this._useSend("start", message);
-        await this._saveAdd(c, "use", items, { kind: "use-group", id: c.id, undone: false });
+        await this._saveAdd(c, "use", items);
         const failed = this._failed(c).length;
         if (failed) {
           c.review = await this._useSend("preview", message);
@@ -3449,7 +3538,7 @@ class GroupManagerPanel extends HTMLElement {
     };
     const part = (title, text, html) => (html ? `<div><h3>${esc(title)}</h3>${text ? `<p class="muted">${esc(text)}</p>` : ""}${html}</div>` : "");
     const uses = items.filter((i) => i.choices.length).map(row).join("");
-    const left = items.filter((i) => i.left.length).map((i) => this._itemRow(i, Object.keys(APART).filter((n) => i.left.includes(n)).map((n) => APART[n]))).join("");
+    const left = this._leftRows(items.filter((i) => i.left.length), c, (i) => Object.keys(APART).filter((n) => i.left.includes(n)).map((n) => APART[n]), false) + this._handFoot(c, false);
     const on = (c.review?.off || []).map((x) => check("delete-on", x, c.on.has(x), `Turn on ${this._name(x)}`, ["It is off now."])).join("");
     const rest = g.members.map((m) => m.entity_id).filter((x) => x !== c.to).map((x) => this._name(x));
     const head = (c.notice ? alertBox("warning", "", c.notice) : "") + (c.error ? alertBox("error", "", c.error) : "");
@@ -3467,7 +3556,37 @@ class GroupManagerPanel extends HTMLElement {
   // What uses the entity of this native group through Home Assistant. A remote in the same
   // network does not count: it does not know the entity. Empty for the native part of a group.
   _wrapFor(g) {
-    if (!this._isNative(g) || !this._canUse(g) || this._wholeOf(g.entity_id)) return [];
+    return !this._isNative(g) || !this._canUse(g) || this._wholeOf(g.entity_id) ? [] : this._usedThroughHa(g);
+  }
+
+  // The same for the native part of a hybrid group: what still uses the native group by itself.
+  _strayFor(g) {
+    const part = this._partOf(g);
+    return part && this._canUse(g) ? this._usedThroughHa(part) : [];
+  }
+
+  _strayDismissed(g) {
+    return (this._data?.dismissed || []).includes(`part:${g.entity_id}`);
+  }
+
+  // on the page of a hybrid group
+  _strayHtml(g) {
+    const uses = this._strayFor(g);
+    if (!uses.length || this._strayDismissed(g)) return "";
+    const more = uses.length - 3;
+    const one = uses.length === 1;
+    const part = this._partOf(g);
+    const name = part.name === g.name ? part.entity_id : part.name;
+    return alertBox(
+      "info",
+      "Something still uses the native group",
+      `${listed(more > 1 ? [...uses.slice(0, 3), `${more} others`] : uses)} ${one ? "uses" : "use"} ${name} and not this hybrid group. Use the hybrid group there. Then you change ${one ? "it" : "them"} only one time: the entity ID stays the same if you replace the lights later.`,
+      `<div class="alert-actions"><button class="btn outlined" ${this._open("use-group", g.id)}>Show what to change</button><button class="btn plain" data-action="dismiss-part" data-id="${esc(g.entity_id)}">Dismiss</button></div>`,
+    );
+  }
+
+  // the names of what uses the entity of a group through Home Assistant
+  _usedThroughHa(g) {
     this._index();
     const controls = (this._controls.get(g.entity_id) || []).filter((c) => this._controlsNow(c) && !CONTROLS[c.kind]?.byDevice);
     return [...new Set([...controls.map((c) => c.name), ...this._screensOf(g.entity_id).map((x) => x.screen.name)])];
@@ -3755,7 +3874,7 @@ class GroupManagerPanel extends HTMLElement {
       if (c.use && c.selected.size)
         await step("use", async () => {
           const { items } = await this._useSend("start", { group: c.made, selected: [...c.selected], ...(c.group ? {} : { part: c.target, skip: c.replaces }), ...(c.ids.length ? { add: c.ids } : {}) });
-          await this._saveAdd(c, "use", items, { kind: "use-group", id: c.made, undone: false });
+          await this._saveAdd(c, "use", items);
         });
       // only now: until the group works, the automations do
       if (c.off.size && (c.keep || c.linked))
@@ -3776,15 +3895,15 @@ class GroupManagerPanel extends HTMLElement {
     return this._saveMessage({ mode: "edit", entryId: g.entry_id, name: g.name, entities, hide_members: !!g.options?.hide_members, all: !!g.options?.all });
   }
 
-  // Save each place of one step, as c does. A place that fails does not stop the others.
-  async _saveAdd(c, part, items, how) {
+  // Save each place of one step. A place that fails does not stop the others.
+  async _saveAdd(c, part, items) {
     c[`${part}Items`] = items.filter((i) => i.change);
     for (const item of c[`${part}Items`]) {
       const key = `${part}:${item.kind}:${item.key}`;
       c.progress[key] = { state: "saving" };
       this._renderLive();
       try {
-        await this._saveItem(item, how);
+        await this._saveItem(item);
         c.progress[key] = { state: "saved" };
       } catch (err) {
         c.progress[key] = { state: "failed", text: reason(err) };
@@ -3802,11 +3921,17 @@ class GroupManagerPanel extends HTMLElement {
     this._renderLive();
     const failed = (part) => (c[`${part}Items`] || []).filter((i) => c.progress[`${part}:${i.kind}:${i.key}`]?.state === "failed").map((i) => i.name);
     try {
+      const hand = steps.group && !c.group ? this._hand(c) : [];
+      if (hand.length) {
+        const states = await this._askHand(hand);
+        const moved = hand.filter((_, n) => states[n].includes("done")).map((i) => i.name);
+        if (moved.length) throw new Error(`You changed ${listed(moved)} to the group, so the group stays. Change ${moved.length === 1 ? "it" : "them"} back first.`);
+      }
       if (steps.off) await this._hass.callService("automation", "turn_on", { entity_id: [...c.off] });
       delete steps.off;
       if (steps.use) {
         const saved = c.useItems.filter((i) => c.progress[`use:${i.kind}:${i.key}`]?.state === "saved").map((i) => ({ ...i, before: i.after, after: i.before }));
-        await this._saveAdd(c, "use", saved, { kind: "use-group", id: c.made, undone: true });
+        await this._saveAdd(c, "use", saved);
         if (failed("use").length) throw new Error(`${listed(failed("use"))} still ${failed("use").length === 1 ? "uses" : "use"} the group, so the group stays.`);
       }
       delete steps.use;
@@ -3864,7 +3989,8 @@ class GroupManagerPanel extends HTMLElement {
     const cardIds = cards.flatMap((i) => i.choices).filter((x) => x.added).map((x) => x.id);
     const allCards = cardIds.every((x) => c.selected.has(x));
     const useLeft = (c.use?.items || []).filter((i) => i.left.length);
-    const remotes = c.only ? useLeft.filter((i) => i.left.includes("device")) : [];
+    const remotes = useLeft.filter(DIRECT);
+    const rest = useLeft.filter((i) => !DIRECT(i));
     const also = c.group ? this._groupControls(c.group.entity_id) : [];
     const boards = c.group ? this._screensOf(c.group.entity_id).map((x) => x.screen.name) : [];
     const directly = this._directly(c.leader);
@@ -3920,8 +4046,9 @@ class GroupManagerPanel extends HTMLElement {
       ${live ? part("Will use the new group", `They control or show only ${target} now.`, rows("use", useItems.filter((i) => i.choices.some(theirs)), theirs)) : part("Places that change", "", rows("use", useItems))}
       ${cards.length ? `<div><div class="h-row"><h3>Cards of the added lights</h3><button class="btn plain" data-action="add-cards" aria-label="${allCards ? "Clear" : "Select"} all: Cards of the added lights">${allCards ? "Clear all" : "Select all"}</button></div><p class="muted">They show the added lights separately, and stay as they are. Select a card to show ${esc(c.name)} there instead.</p>${rows("cards", cards, (x) => x.added)}</div>` : ""}
       ${part("Also controls the new members", `They use ${c.name} already.`, [...also, ...boards].length ? `<p>${esc(listed([...new Set([...also, ...boards])]))}</p>` : "")}
-      ${linked || !remotes.length ? "" : part("Works without a change", `They control ${target}, which has the same lights. If you replace the lights later, set up these remotes again.`, remotes.map((i) => this._itemRow(i, [])).join(""))}
-      ${linked ? part("Works without a change", `They control only ${target}. The other lights follow.`, useLeft.map((i) => this._itemRow(i, [])).join("")) : part("Change these yourself", c.only ? `They continue to use ${target}, and work as before. Change them before you replace the lights.` : `They continue to use only ${target}.`, useLeft.filter((i) => !remotes.includes(i)).map((i) => this._itemRow(i, Object.keys(APART).filter((n) => i.left.includes(n)).map((n) => APART[n]))).join(""))}
+      ${linked || !remotes.length ? "" : part(c.only ? "Works without a change" : `Controls only ${esc(target)}`, c.only ? `They control ${target} directly, and it has the same lights. Keep this connection.` : `They control ${target} directly, and not the other lights. To control all of them, select Keep the lights together.`, remotes.map((i) => this._itemRow(i, [])).join(""))}
+      ${linked ? part("Works without a change", `They control only ${target}. The other lights follow.`, [...remotes, ...rest.filter((i) => !i.steps?.length)].map((i) => this._itemRow(i, [])).join("")) : ""}
+      ${linked && !rest.some((i) => i.steps?.length) ? "" : part("Change these yourself", c.only ? `They continue to use ${target}, and work as before. Change them before you replace the lights.` : `They continue to use only ${target}.`, this._leftRows(linked ? rest.filter((i) => i.steps?.length) : rest, c, (i) => Object.keys(APART).filter((n) => i.left.includes(n)).map((n) => APART[n])) + this._handFoot(c))}
       </div></div>
       ${this._foot(c.phase === "done" ? "" : this._addSum(c), actions)}`;
   }
@@ -4076,7 +4203,7 @@ class GroupManagerPanel extends HTMLElement {
         ? `<a class="member" href="${esc(u.edit_url)}" data-action="navigate"><span class="m-name">${which}</span></a>`
         : `<button class="member" data-action="more-info" data-entity="${esc(u.entity_id)}"><span class="m-name">${which}</span></button>`;
     };
-    const board = (x) => `<a class="member" href="${esc(x.url)}" data-action="navigate"><span class="m-name">${this._which("Tessera", x.name)}<span class="line sub">${esc(x.page)}</span></span>${icon(ICONS.next)}</a>`;
+    const board = (x) => this._itemRow({ kind: "tessera", name: x.name, url: x.url }, [x.page]);
     return `${this._head(this._suggestionName(s), [[s.follow ? "Suggestion" : `Suggested ${group.toLowerCase()}`, ...facts.protocols]])}
       <div class="two"><div>${hint}${dims}${existing || s.by || s.follow || s.screens ? "" : this._alsoControls(s)}
       ${existing ? "" : `<div class="kind-box ${facts.kind}"><strong>${esc(facts.label)}</strong><div>${esc(facts.text)}</div></div>`}
@@ -4133,7 +4260,7 @@ class GroupManagerPanel extends HTMLElement {
       ${whole ? alertBox("info", `This is the native part of ${whole.name}`, whole.members.length > 1 ? `Use ${whole.name} to control all its lights. When something controls only ${g.name}, the other lights follow.` : `Use ${whole.name} in automations and on dashboards. Its entity ID stays the same if you replace the lights later.`, `<button class="btn plain" ${this._open("group", whole.id)}>Show ${esc(whole.name)}</button>`) : ""}
       <div class="two"><div>
       <div class="kind-box ${facts.kind}"><strong>${esc(facts.label)}</strong><div>${esc(facts.text)}</div></div>
-      ${gone.length && g.editable ? alertBox("warning", `${plural(gone.length, "member")} not found`, `${listed(gone)} ${gone.length === 1 ? "does" : "do"} not exist any more. If you added the device again, it has a new entity ID. Edit the group, and select the new light or switch.`, `<button class="btn plain" data-action="edit" data-id="${esc(g.id)}">Edit group</button>`) : ""}${this._linkHtml(g)}${this._wrapHtml(g)}${this._typeHtml(g)}${this._useGroupBox(g)}${a ? alertBox("info", a.title, a.text, swap) : ""}
+      ${gone.length && g.editable ? alertBox("warning", `${plural(gone.length, "member")} not found`, `${listed(gone)} ${gone.length === 1 ? "does" : "do"} not exist any more. If you added the device again, it has a new entity ID. Edit the group, and select the new light or switch.`, `<button class="btn plain" data-action="edit" data-id="${esc(g.id)}">Edit group</button>`) : ""}${this._linkHtml(g)}${this._wrapHtml(g)}${this._strayHtml(g)}${this._typeHtml(g)}${this._useGroupBox(g)}${a ? alertBox("info", a.title, a.text, swap) : ""}
       ${(g.warnings || []).map((w) => alertBox("warning", "", WARNINGS[w] || w)).join("")}
       ${this._membersHtml(g)}</div>
       <div class="stack">${g.entity_id ? this._controlsHtml(g.entity_id, "group", { ...controls, direct: this._controlsOfGroup(g) }) + this._inScenesHtml(g.entity_id, [part, ...controls.through.map((t) => t.group)].filter(Boolean)) + this._alsoOnHtml(g.entity_id, [part, ...controls.through.map((t) => t.group)].filter(Boolean)) : ""}</div></div>
@@ -4433,7 +4560,7 @@ class GroupManagerPanel extends HTMLElement {
 
   _areasSlot() {
     const missing = this._areaItems().filter((x) => !x.area && x.used).length;
-    return `<div class="h-row"><span class="muted">${missing ? `${plural(missing, "item")} ${missing === 1 ? "has" : "have"} no area.` : ""}</span><span class="h-buttons"><button class="btn outlined" ${this._open("lights", "")}>Lights and switches${this._data.problems ? ` (${this._data.problems})` : ""}</button><button class="btn outlined" ${this._open("areas", "")}>Set areas</button></span></div>`;
+    return `<div class="h-buttons"><button class="btn outlined" ${this._open("lights", "")}>Lights and switches${this._data.problems ? ` (${this._data.problems})` : ""}</button><button class="btn outlined" ${this._open("areas", "")}>Set areas${missing ? ` (${missing})` : ""}</button></div>`;
   }
 
   _areasHtml() {
@@ -4986,6 +5113,9 @@ class GroupManagerPanel extends HTMLElement {
       case "dismiss-wrap":
         await this._dismiss({ id: `hybrid:${id}` }, true);
         break;
+      case "dismiss-part":
+        await this._dismiss({ id: `part:${id}` }, true);
+        break;
       case "run-own":
         await this._runOwn(group);
         break;
@@ -5138,6 +5268,9 @@ class GroupManagerPanel extends HTMLElement {
         this._renderLive();
         break;
       }
+      case "check-hand":
+        await this._checkHand(this._change);
+        break;
       case "reload-use":
         this._loadUse(this._change.id);
         this._renderLive();
@@ -5672,7 +5805,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .bar.on { background: var(--gm-soft); }
 .bar > div { flex: 1 1 240px; min-width: 0; }
 .view-row { display: flex; flex-wrap: wrap; align-items: center; gap: ${sp(1)} ${sp(4)}; }
-.view-row:not(:has(.legend:not([hidden]), .view-slot > *)) { display: none; }
+.view-row:not(:has(.view-slot > *)) { display: none; }
 .view-slot { display: flex; align-items: center; gap: ${sp(2)}; margin-inline-start: auto; }
 .view-slot:empty { display: none; }
 .chips { display: flex; flex-wrap: wrap; align-items: center; gap: ${sp(2)}; margin: ${sp(3)} 0; }
@@ -5682,8 +5815,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .view-slot .seg button { flex: none; min-height: 32px; white-space: nowrap; }
 .bar strong { font-size: ${fs("l")}; font-weight: ${MEDIUM}; overflow-wrap: anywhere; }
 .top { position: sticky; top: var(--header-height, 56px); z-index: 2; display: flex; flex-direction: column; gap: ${sp(2)}; padding-bottom: ${sp(1)}; background: var(--primary-background-color); }
-.top:not(:has(.bar, .legend:not([hidden]))) { display: none; }
-.legend { display: flex; flex-wrap: wrap; gap: ${sp(1)} ${sp(6)}; padding: 0 ${sp(1)}; font-size: ${fs("s")}; }
+.top:not(:has(.bar)) { display: none; }
+.legend { position: sticky; bottom: 0; z-index: 1; display: flex; flex-wrap: wrap; gap: ${sp(1)} ${sp(6)}; padding: ${sp(2)} ${sp(1)}; background: var(--primary-background-color); font-size: ${fs("s")}; }
 .legend span { display: inline-flex; align-items: center; gap: ${sp(2)}; }
 .legend [hidden] { display: none; }
 .legend .line { width: 32px; height: 8px; }
@@ -5791,7 +5924,10 @@ h3.section, h4.section { margin: ${sp(4)} ${sp(1)} ${sp(2)}; font-size: ${fs("m"
   .form { grid-template-columns: minmax(0, 1fr); grid-template-areas: "name" "members" "options"; grid-template-rows: none; }
   .form .picker { max-height: 320px; }
 }
-.search { display: block; }
+.find-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: ${sp(3)}; }
+.find-row:not(:has(.search:not([hidden]))) { display: none; }
+.find-row .search { display: block; flex: 1 1 280px; max-width: 480px; height: 40px; font-size: ${fs("m")}; }
+.narrow .find-row .search { max-width: none; }
 input[type="search"], input[type="text"], select {
   width: 100%; height: ${sp(11)}; padding: 0 ${sp(3)}; font-size: ${fs("l")};
   background: var(--gm-card); border: 1px solid var(--gm-edge); border-radius: ${br("md")}; }
@@ -5934,8 +6070,13 @@ dialog.large p { margin: 0; }
 .ask-body { display: flex; flex-direction: column; gap: ${sp(3)}; margin: ${sp(3)} calc(-1 * ${sp(1)}); padding: ${sp(1)}; overflow: auto; }
 .ask-body h3 { font-size: ${fs("m")}; }
 .ask-body .line { display: block; }
+.field > .line { display: block; }
 .field select { display: block; margin-top: ${sp(2)}; font-weight: 400; }
 .place { display: flex; flex-direction: column; }
+.place.hand { padding-bottom: ${sp(2)}; }
+.hand-step { display: flex; justify-content: space-between; align-items: baseline; gap: ${sp(3)}; padding: ${sp(1)} 0; overflow-wrap: anywhere; }
+.hand-step .m-state { flex: none; }
+.hand-foot { display: flex; flex-direction: column; gap: ${sp(2)}; margin-top: ${sp(2)}; }
 .place-actions { display: flex; flex-wrap: wrap; gap: ${sp(2)}; }
 .diff { margin: ${sp(1)} 0 ${sp(2)}; padding: ${sp(2)} 0; max-height: 400px; overflow: auto; border-radius: ${br("sm")}; background: var(--gm-quiet); font: ${fs("s")}/1.5 var(--ha-font-family-code, monospace); }
 .diff > * { display: block; width: max-content; min-width: 100%; box-sizing: border-box; padding: 0 ${sp(3)}; text-decoration: none; }

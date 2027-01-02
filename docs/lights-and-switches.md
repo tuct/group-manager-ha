@@ -17,7 +17,9 @@ Select **Lights and switches** on the start page. The number on the button shows
 - **Unavailable**: the device is out of reach now.
 - **Available**: all other lights and switches. Select **All** to see them.
 
-Select **Used in …** to see each place that uses the light or switch.
+Select **Used in …** to see the places that use the light or switch. The list does not include the settings of other integrations, for example HomeKit Bridge. Refer to [Helpers and other integrations](integrations.md#helpers-and-other-integrations).
+
+If you removed an IKEA BILRESA remote from Matter, its settings can still be there. The list then shows **This remote does not exist any more**. Open the integration from the list, and delete the settings of this remote.
 
 Settings of a device, for example its child lock, show only if something uses them. To see all, select **Also show settings of devices**.
 
@@ -38,10 +40,13 @@ Group Manager asks this question after 7 days. Some devices are only unplugged, 
 7. Optional: with **Change each place**, clear the check box of each place that must stay as it is.
 8. Select **Replace**.
 9. Do the steps in the list **Change these yourself**. For example, only deCONZ can change the members of a deCONZ group.
+10. If the list has an IKEA BILRESA remote or a Tessera screen, select **Verify** after you change it.
+
+Select a group on the remote or the screen, not the new light. You then do not change it again when you replace the next light. Refer to [Change a remote or a screen only one time](controls.md#change-a-remote-or-a-screen-only-one-time).
 
 | How | What happens | When to use it |
 |---|---|---|
-| **Change each place** | Groups, automations, scripts, scenes, dashboards, remotes and Tessera screens get the new ID. | You have a new device. |
+| **Change each place** | Groups, automations, scripts, scenes and dashboards get the new ID. You change remotes and Tessera screens yourself. | You have a new device. |
 | **Give it the old ID** | The new one gets the entity ID of the old one. Everything that uses this ID works again, also YAML files. | You connected the same device again. |
 
 Group Manager compares the hardware addresses of the two devices. If they are the same, it selects **Give it the old ID**. The devices of some integrations have no address, for example some Matter devices. The page then tells you that it does not know.
@@ -89,10 +94,20 @@ If the integration does not provide the entity any more, Group Manager also dele
 
 The automation editor of Home Assistant can write internal IDs, for example `84323453af23c1d2e3f4a5b6c7d8e9f0`. An internal ID belongs to one device. When you replace the device, the automation stops working.
 
-If Group Manager finds internal IDs of entities, the page shows a message. Select **Show changes** to see the places, and then **Use readable IDs**. The automations work as before, but they contain entity IDs, for example `light.shelf`.
+If Group Manager finds internal IDs of entities or devices, the page shows a message. Select **Show changes** to see the places, and then **Use readable IDs**. The automations work as before, but they contain entity IDs, for example `light.shelf`.
+
+A template can select a device, for example for each button of a remote. Group Manager then writes `device_id('light.shelf')` in the template. Home Assistant finds the same device with it.
+
+The list also contains automations that are off, with the text **This automation is off**. They stay off after the change.
+
+These internal IDs stay:
+
+- IDs of devices that do not exist any more.
+- IDs of devices with more than one light or switch.
+- IDs of devices in triggers, for example the button of a remote.
 
 Each time Group Manager replaces something, it writes the entity ID.
 
 ## Undo
 
-Select **Undo** in the message, or later in the list **Last changes**. Group Manager shows what happens before it changes something. It does not change an automation, script, scene or dashboard that you edited in between.
+Select **Undo** in the message, or later in the list **Last changes**. Group Manager shows what happens before it changes something. It does not change an automation, script, scene or dashboard that you edited in between. If you changed a remote or a Tessera screen yourself, change it back yourself. The message names it.

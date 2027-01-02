@@ -2,9 +2,8 @@
 
 It only reads. What the editor of Home Assistant can save has the configuration
 before and after: automations, scripts and scenes from the editor's own files,
-and dashboards that are not in YAML. The bindings of IKEA BILRESA remotes change
-through their integration (show_as.py). All other places are manual: the user
-must change them.
+and dashboards that are not in YAML. All other places are manual: the user must
+change them. For IKEA BILRESA remotes and Tessera screens there are steps (by_hand.py).
 """
 
 from __future__ import annotations
@@ -16,24 +15,25 @@ import logging
 from typing import Any
 
 from homeassistant.config import AUTOMATION_CONFIG_PATH, SCENE_CONFIG_PATH, SCRIPT_CONFIG_PATH
-from homeassistant.config_entries import ConfigEntry, ConfigSubentry
+from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.json import json_dumps
 from homeassistant.helpers.target import TargetSelection, async_extract_referenced_entity_ids
+from homeassistant.loader import IntegrationNotLoaded, async_get_loaded_integration
 from homeassistant.util.yaml import load_yaml
 
+from .by_hand import BILRESA, BILRESA_URL, Step, remote_steps, remotes, screen_steps
 from .const import DOMAIN, GROUP_DOMAINS
 from .model import device_entities
-from .replace import INDIRECT_TARGETS, NOTE_ACTION, NOTE_TEXT, Entities, replace
-from .screens import Screen
+from .replace import INDIRECT_TARGETS, NOTE_TEXT, Entities, replace
+from .screens import KIND_TESSERA, Screen
+from .sources.bilresa import BILRESA_DOMAIN
 from .suggestions import as_list
-from .tiles import replace_on_tiles
 
 _LOGGER = logging.getLogger(__name__)
 
-BILRESA_DOMAIN = "ikea_bilresa"
 GROUP_DOMAIN = "group"
 SWITCH_AS_X_DOMAIN = "switch_as_x"
 _FILES = {
@@ -45,20 +45,26 @@ _SCENE_PLATFORM = "homeassistant_scene"
 _LOVELACE = "lovelace"
 ENERGY = "energy"
 ENERGY_URL = "/config/energy"
-BILRESA_TARGETS = (
-    "target",
-    "click_target",
-    "hold_target",
-    "double_press_target",
-    "triple_press_target",
-)
 # config entries that name the entities on purpose, or that have their own place here
 _OWN_ENTRIES = frozenset({DOMAIN, GROUP_DOMAIN, SWITCH_AS_X_DOMAIN, BILRESA_DOMAIN})
 
 
-def own_entries() -> frozenset[str]:
-    """Integrations whose settings are not in the list of other integrations."""
-    return _OWN_ENTRIES
+@callback
+def helper_entries(hass: HomeAssistant) -> Iterator[ConfigEntry]:
+    """Helpers that can name a light in their options, for example a template or a threshold.
+
+    Only helpers, and only their options: the settings of other integrations can have
+    passwords and keys, so Group Manager does not read them.
+    """
+    for entry in hass.config_entries.async_entries():
+        if entry.domain in _OWN_ENTRIES:
+            continue
+        try:
+            integration = async_get_loaded_integration(hass, entry.domain)
+        except IntegrationNotLoaded:
+            continue
+        if integration.integration_type == "helper":
+            yield entry
 
 
 @dataclass(slots=True)
@@ -75,6 +81,7 @@ class Usage:
     notes: list[str] = field(default_factory=list)  # the NOTE_ words of replace.py
     before: Any = None
     after: Any = None
+    steps: list[Step] = field(default_factory=list)  # what the user must select (by_hand.py)
 
     @property
     def id(self) -> str:
@@ -159,6 +166,9 @@ def make_entities(hass: HomeAssistant, ids: Mapping[str, str]) -> Entities:
             }
             continue
         registry_ids[entry.id] = new
+        # an action for a device does not reach what is hidden, or only a setting
+        if entry.hidden_by or entry.entity_category:
+            continue
         if entry.device_id and device_entities(hass, entry.device_id, (entry.domain,)) == [old]:
             devices[entry.device_id] = old
 
@@ -289,41 +299,12 @@ async def _async_dashboards(hass: HomeAssistant, entities: Entities) -> list[Usa
 # ---- other places ----
 
 
-def remote_data(data: Mapping[str, Any], entities: Entities) -> dict[str, Any]:
-    """The binding of a BILRESA remote with the new entities."""
-    return {
-        key: entities.ids.get(value, value) if key in BILRESA_TARGETS else value
-        for key, value in data.items()
-    }
-
-
-def targets(data: Mapping[str, Any]) -> dict[str, Any]:
-    """The part of a binding that names entities."""
-    return {key: data[key] for key in BILRESA_TARGETS if data.get(key)}
-
-
-@callback
-def bindings(hass: HomeAssistant) -> Iterator[tuple[ConfigEntry, ConfigSubentry]]:
-    """The bindings of the BILRESA integration."""
-    for entry in hass.config_entries.async_entries(BILRESA_DOMAIN):
-        for subentry in entry.subentries.values():
-            if subentry.subentry_type == "binding":
-                yield entry, subentry
-
-
 @callback
 def _remotes(hass: HomeAssistant, entities: Entities) -> Iterator[Usage]:
-    for _entry, subentry in bindings(hass):
-        if remote_data(subentry.data, entities) != dict(subentry.data):
-            yield Usage(
-                "bilresa",
-                subentry.subentry_id,
-                subentry.title,
-                "/ikea-bilresa",
-                change=True,
-                before=plain(targets(subentry.data)),
-                after=plain(targets(remote_data(subentry.data, entities))),
-            )
+    for subentry, name, gone in remotes(hass):
+        if not gone and (steps := remote_steps(subentry.data, entities.ids)):
+            key = subentry.subentry_id
+            yield Usage(BILRESA, key, name, BILRESA_URL, manual=True, steps=steps)
 
 
 @callback
@@ -365,12 +346,9 @@ def _ids(value: Any) -> list[str]:
 def _integrations(
     hass: HomeAssistant, entities: Entities, without: Collection[str]
 ) -> Iterator[Usage]:
-    """Helpers and other integrations that have the entity in their settings."""
-    for entry in hass.config_entries.async_entries():
-        if entry.domain in _OWN_ENTRIES or entry.entry_id in without:
-            continue
-        parts = [entry.data, entry.options, *(s.data for s in entry.subentries.values())]
-        if any(_names(part, entities) for part in parts):
+    """Helpers that have the entity in their options."""
+    for entry in helper_entries(hass):
+        if entry.entry_id not in without and _names(entry.options, entities):
             url = f"/config/integrations/integration/{entry.domain}"
             yield Usage("integration", entry.entry_id, entry.title, url, manual=True)
 
@@ -401,15 +379,6 @@ def _names(value: Any, entities: Entities) -> bool:
 
 def _tessera(entities: Entities, screens: Collection[Screen]) -> Iterator[Usage]:
     for screen in screens:
-        usage = Usage("tessera", screen.entity_id or screen.id, screen.name, screen.url)
-        if screen.layout:
-            result = replace_on_tiles(screen.layout, entities.ids)
-            if result.layout != screen.layout:
-                usage.change = True
-                usage.before, usage.after = plain(screen.layout), plain(result.layout)
-            if result.left:
-                usage.notes = [NOTE_ACTION]
-        else:
-            usage.manual = any(e in entities.ids for p in screen.places for e in p.entities)
-        if usage.names_old:
-            yield usage
+        if steps := screen_steps(screen, entities.ids):
+            key = screen.entity_id or screen.id
+            yield Usage(KIND_TESSERA, key, screen.name, screen.url, manual=True, steps=steps)

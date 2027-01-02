@@ -13,7 +13,7 @@ second part (Health) reads Home Assistant. Nothing here changes the home.
 from __future__ import annotations
 
 from collections.abc import Callable, Collection, Iterable, Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace as with_
 from datetime import datetime, timedelta
 import logging
 import re
@@ -27,30 +27,32 @@ from homeassistant.helpers.json import json_dumps
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
+from .by_hand import BILRESA, BILRESA_SETTINGS_URL, BILRESA_URL, remotes, targets
 from .const import DOMAIN, GROUP_DOMAINS, SOURCE_HELPER, SOURCE_OWN
 from .model import (
     SWITCH_AS_X,
     Control,
     Group,
     area_of,
+    device_entities,
     device_name,
     entity_name,
     member_protocol,
     shown_switch,
 )
 from .parts import ANY_ID
-from .screens import Screen
+from .replace import replace
+from .screens import KIND_TESSERA, Screen
 from .usages import (
     ENERGY,
     ENERGY_URL,
     async_dashboards,
     async_energy,
-    bindings,
+    helper_entries,
     loaded,
-    own_entries,
+    make_entities,
     plain,
     read_files,
-    targets,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -522,6 +524,10 @@ class Health:
             entity_ids = set(found.entities)
             internal = {by_id[i] for i in found.registry_ids if i in by_id}
             entity_ids |= internal
+            # a template can name a device too
+            devices = found.devices | (found.registry_ids - by_id.keys())
+            if use["kind"] in _READABLE:
+                internal |= self._named_by_device(config, devices)
             for entity_id in {*ANY_ID.findall(json_dumps(plain(config))), *internal}:
                 if entity_id.split(".", 1)[0] not in GROUP_DOMAINS:
                     parts.setdefault(entity_id, []).append(use)
@@ -529,13 +535,26 @@ class Health:
                 if entity_id in registry.entities:
                     self.internal.setdefault(entity_id, []).append(use)
             entity_ids |= {e for e in found.maybe if self.state_of(e) != GONE}
-            for device in found.devices:
+            for device in devices:
                 entity_ids |= {e.entity_id for e in er.async_entries_for_device(registry, device)}
             for entity_id in entity_ids:
                 if entity_id.split(".", 1)[0] in GROUP_DOMAINS and not self._is_action(entity_id):
                     uses.setdefault(entity_id, []).append(use)
         self.uses = parts | uses
         return uses
+
+    @callback
+    def _named_by_device(self, config: Any, devices: Collection[str]) -> set[str]:
+        """The lights and switches that can take the place of the id of their device here."""
+        found = set()
+        for device in devices:
+            for domain in GROUP_DOMAINS:
+                if len(own := device_entities(self.hass, device, (domain,))) != 1:
+                    continue
+                entities = with_(make_entities(self.hass, {own[0]: own[0]}), ids={})
+                if entities.devices and replace(config, entities).changed:
+                    found.add(own[0])
+        return found
 
     @callback
     def _is_action(self, entity_id: str) -> bool:
@@ -567,22 +586,23 @@ class Health:
         for screen in self._screens():
             entities = [e for p in screen.places for e in p.entities]
             key = screen.entity_id or screen.id
-            found.append((_use("tessera", key, screen.name, screen.url), entities))
+            found.append((_use(KIND_TESSERA, key, screen.name, screen.url), entities))
         return found
 
     @callback
     def _remotes(self) -> Iterator[tuple[dict[str, Any], Any]]:
         """The remotes that control lights without an automation."""
-        for _entry, subentry in bindings(self.hass):
-            use = _use("bilresa", subentry.subentry_id, subentry.title, "/ikea-bilresa")
-            yield use, targets(subentry.data)
+        for subentry, name, gone in remotes(self.hass):
+            url = BILRESA_SETTINGS_URL if gone else BILRESA_URL
+            use = _use(BILRESA, subentry.subentry_id, name, url)
+            yield use | ({"gone": True} if gone else {}), targets(subentry.data)
         for control in self._controls():
-            if control.kind not in ("automation", "script", "bilresa"):
+            if control.kind not in ("automation", "script", BILRESA):
                 yield _use("remote", control.id, control.name, control.edit_url), [*control.does]
 
     @callback
     def _entries(self, groups: list[Group]) -> Iterator[tuple[dict[str, Any], Any]]:
-        """The groups, and the settings of other integrations."""
+        """The groups, and the options of helpers."""
         entities = {}
         for entry in self.hass.config_entries.async_entries():
             if entry.domain == "group":
@@ -590,13 +610,9 @@ class Health:
             elif entry.domain == DOMAIN:
                 for key, subentry in entry.subentries.items():
                     entities[f"{SOURCE_OWN}:{key}"] = subentry.data.get("entities")
-            elif entry.domain not in own_entries():
-                url = f"/config/integrations/integration/{entry.domain}"
-                parts = [entry.data, entry.options, *(s.data for s in entry.subentries.values())]
-                yield (
-                    _use("integration", entry.entry_id, entry.title, url),
-                    [dict(p) for p in parts],
-                )
+        for entry in helper_entries(self.hass):
+            url = f"/config/integrations/integration/{entry.domain}"
+            yield _use("integration", entry.entry_id, entry.title, url), dict(entry.options)
         for group in groups:
             # with the members that the source leaves out because they are gone
             members = entities.get(group.id) or [m.entity_id for m in group.members]

@@ -576,7 +576,12 @@ async def scenes(hass: core.HomeAssistant) -> None:
     light = scene.lights[0]
     same((scene.key, light.brightness, light.kelvin), ("1", 100, 3000), "the scene")
     has(inspect.getsource(reproduce_state), r"COLOR_TEMP_KELVIN", r"COLOR_MODE")
-    has(inspect.getsource(editor), r"SCENE_CONFIG_PATH", r"SERVICE_RELOAD")
+    found = inspect.getsource(editor)
+    if "async_get_config_editor" in found:  # since 2027.1 the scene integration has the editor
+        from homeassistant.components.scene import config as editor
+
+        found = inspect.getsource(editor)
+    has(found, r"SCENE_CONFIG_PATH", r"(SERVICE_|SceneService\.)RELOAD")
 
 
 @check("Zigbee2MQTT: names and topics in its newest source (sources/z2m.py)")
@@ -605,6 +610,24 @@ async def bilresa(_hass: core.HomeAssistant) -> None:
         "double_press_target triple_press_target hold_action hold_target ramp_direction"
     )
     has(text, r'DOMAIN = "ikea_bilresa"', *(rf'= "{name}"' for name in names.split()))
+
+
+@check("Tessera: the sensor with the layout of a screen (screens.py)")
+async def tessera(_hass: core.HomeAssistant) -> None:
+    """Its name, and the names of what is in it."""
+    app = "MaxGramser/homeassistant_espscreen/HEAD/screen_manager/"
+    has(
+        await source_of(f"{app}app/manager/layouts.py"),
+        r"'sensor\.esp_screens_'",
+        r"layout_snapshot",
+    )
+    snapshot = await source_of(f"{app}app/core/snapshot.py")
+    has(
+        snapshot,
+        *(rf"'{name}':" for name in ["screen", "tiles", "entity", "page", "number", "title"]),
+    )
+    has(snapshot, r"'page_list'")
+    has(await source_of(f"{app}config.yaml"), r"slug: esp_screen_manager")
 
 
 @check("Matter Binding Helper: the attributes of a group (sources/matter_helper.py)")

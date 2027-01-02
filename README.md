@@ -31,6 +31,8 @@ A smart home starts simple: one remote and one light. Then it grows.
 
 The solution is a group between the controls and the lights. When you replace a light, you change only the group.
 
+Some remotes and touch screens have their settings in a different app. Select a group there one time, and you do not change them again.
+
 Group Manager shows you where a group is missing. It makes the group, also with lights of different types, and uses it in your automations and dashboards.
 
 For more about this problem, refer to the blog post: [How Home Assistant lights turn into spaghetti, one lamp at a time](https://tuct.github.io/blog/mixed-light-groups/).
@@ -45,7 +47,7 @@ Each area has its own block. Remotes and automations are on the left, groups and
 
 Select a light, a group or a remote. Lines show everything that is connected to it, also between areas. The page of the light shows what each button and automation does.
 
-<img src="https://raw.githubusercontent.com/tuct/group-manager-ha/main/images/loop-see.webp" width="830" alt="An animation with example data. The user selects a window lamp. Lines to one remote and two automations light up. Then only the connected items show, and the page of the lamp lists what controls it">
+<img src="https://raw.githubusercontent.com/tuct/group-manager-ha/main/images/loop-see.webp" width="830" alt="An animation with example data. The user selects a window lamp. Lines to a remote, an automation and a scene light up. Then only the connected items show, and the page of the lamp lists what controls it">
 
 Refer to [The start page](https://github.com/tuct/group-manager-ha/blob/main/docs/start-page.md) and [Lights and their controls](https://github.com/tuct/group-manager-ha/blob/main/docs/controls.md).
 
@@ -83,6 +85,8 @@ A group and a scene do different jobs:
 | What you do with it | Turn on, turn off, dim, and change the color of all lights together | Activate one saved look |
 | Example | **Couch**: all couch lights | **Movie**: the couch lights at 30%, the corner lamp blue |
 
+<img src="https://raw.githubusercontent.com/tuct/group-manager-ha/main/images/groups-and-scenes.webp" width="830" alt="An animation. One press on a remote turns on the group Couch, and a hold dims all its lights together. Two presses activate the scene Movie: the couch lights get 30% warm white, the shelf lamp gets blue, and the plug turns off. After that, the group still dims its lights. Then a new lamp replaces an old one in the group. The scene does not change, and the new lamp gets the same look">
+
 You can use the two for the same lights. For example, one button toggles the group **Couch**, and a different button activates the scene **Movie**. A scene can also contain a group.
 
 Problems start when they overlap in the wrong way, or when you replace a light. Home Assistant does not tell you. Group Manager finds these problems and helps you to correct them:
@@ -95,6 +99,10 @@ Problems start when they overlap in the wrong way, or when you replace a light. 
 
 <img src="https://raw.githubusercontent.com/tuct/group-manager-ha/main/images/scene-overlap.png" width="830" alt="The page of the scene Movie with example data. A warning tells that the group Couch contains Corner lamp, and that the scene sets both. A second message suggests the group Living room, because the scene sets only a part of it. Below them, Couch has 30% warm white and Corner lamp has 30% blue">
 
+Select a scene on the start page to see what activates it, and what it sets:
+
+<img src="https://raw.githubusercontent.com/tuct/group-manager-ha/main/images/start-page-selected.png" width="830" alt="The start page with example data. The scene Movie is selected. Lines go from an automation, a touch screen and a dashboard to the scene, and from the scene to a group, a lamp and a plug. Related items that are not connected to the scene are dimmed">
+
 The page of each scene also shows what activates it. Group Manager can change the scenes that you made in the scene editor of Home Assistant. It only shows the others, for example from Philips Hue. Refer to [Scenes](https://github.com/tuct/group-manager-ha/blob/main/docs/scenes.md).
 
 ## Check each change first
@@ -104,7 +112,9 @@ Group Manager shows a preview before each change in Home Assistant. Nothing chan
 ## More functions
 
 - **Make groups faster.** Group Manager shows how many commands a group needs, and which groups can need fewer. Refer to [The kinds of groups](https://github.com/tuct/group-manager-ha/blob/main/docs/groups.md#the-kinds-of-groups).
-- **Replace a light or switch** in all places after you get a new one. Group Manager also finds the ones that are gone, and can swap or remove them. Refer to [Lights and switches](https://github.com/tuct/group-manager-ha/blob/main/docs/lights-and-switches.md).
+- **Replace a light or switch** in groups, automations, scenes and dashboards after you get a new one. The sensors of a plug change with it. Group Manager also finds the ones that are gone, and can swap or remove them. Refer to [Lights and switches](https://github.com/tuct/group-manager-ha/blob/main/docs/lights-and-switches.md).
+- **Use readable IDs.** Group Manager can change internal IDs in automations to entity IDs, for example `light.shelf`. Refer to [Readable IDs](https://github.com/tuct/group-manager-ha/blob/main/docs/lights-and-switches.md#readable-ids).
+- **Change remotes and screens only one time.** For IKEA BILRESA and Tessera, Group Manager shows what to change, and checks the result. Refer to [Change a remote or a screen only one time](https://github.com/tuct/group-manager-ha/blob/main/docs/controls.md#change-a-remote-or-a-screen-only-one-time).
 - **Set areas** for many items at the same time. Refer to [Set areas](https://github.com/tuct/group-manager-ha/blob/main/docs/areas.md).
 - **Show a switch as a light**, and use the light in all places. Refer to [Show a switch as a light](https://github.com/tuct/group-manager-ha/blob/main/docs/show-as-light.md).
 
