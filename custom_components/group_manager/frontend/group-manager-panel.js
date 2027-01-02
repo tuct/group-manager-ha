@@ -818,8 +818,40 @@ class GroupManagerPanel extends HTMLElement {
     return [all.filter((l) => l.problem === "missing"), all.filter((l) => l.old_tone && !l.problem), all.filter((l) => l.problem === "no_setting")];
   }
 
+  // The native groups in a scene that are only a part of a hybrid group: [{part, whole, others, dismissed}].
+  // Not if the scene sets one of the other lights too: then each has its own look on purpose.
+  _partsIn(s) {
+    if (!s.key) return [];
+    const lights = s.lights.filter((l) => l.problem !== "missing").map((l) => l.entity_id);
+    return lights.flatMap((id) => {
+      const [part, whole] = [this._groupOf(id), this._wholeOf(id)];
+      if (!part || !(whole?.members.length > 1) || lights.includes(whole.entity_id)) return [];
+      const inside = new Set(part.members.map((m) => m.entity_id));
+      const others = [...this._walk([whole.entity_id]).leaves].filter((x) => !inside.has(x));
+      const set = this._walk(lights.filter((x) => x !== id)).leaves;
+      if (!others.length || others.some((x) => set.has(x))) return [];
+      return [{ part, whole, others, dismissed: (this._data?.dismissed || []).includes(`scene:${s.id}|${id}`) }];
+    });
+  }
+
+  // The groups in a scene with lamps that the scene also sets in a different way: by themselves, or in
+  // a smaller group. Home Assistant sends all of this at the same time, so the result is not certain.
+  // [{group, inside: [the others], same: they have the setting of the group}]. A gateway has no such scenes.
+  _overlapsIn(s) {
+    if (s.source !== "homeassistant") return [];
+    const all = s.lights.filter((l) => l.problem !== "missing").map((l) => ({ l, lamps: this._walk([l.entity_id]).leaves }));
+    const look = (l) => JSON.stringify(l.state === "on" ? [l.state, l.brightness, l.kelvin, l.rgb, l.effect] : [l.state]);
+    return all.flatMap((x, i) => {
+      if (!this._groupOf(x.l.entity_id)) return [];
+      const inside = all.filter((y, n) => (y.lamps.size < x.lamps.size || (y.lamps.size === x.lamps.size && (n > i || !this._groupOf(y.l.entity_id)))) && y !== x && [...y.lamps].some((id) => x.lamps.has(id)));
+      if (!inside.length) return [];
+      const same = inside.every((y) => [...y.lamps].every((id) => x.lamps.has(id)) && (y.l.entity_id.startsWith("switch.") ? y.l.state === x.l.state : look(y.l) === look(x.l)));
+      return [{ group: x.l, inside: inside.map((y) => y.l), same }];
+    });
+  }
+
   _needsRepair(s) {
-    return this._brokenIn(s).some((list) => list.length);
+    return this._brokenIn(s).some((list) => list.length) || this._overlapsIn(s).length > 0;
   }
 
   // The area of a scene; without one, the one where all its lights are.
@@ -830,13 +862,19 @@ class GroupManagerPanel extends HTMLElement {
     return (areas.size === 1 && [...areas][0]) || NO_AREA;
   }
 
+  // It shows in the area of its lights, but Home Assistant does not have it there.
+  _noArea(s) {
+    const place = this._areaPlace(s.id);
+    return !!place && !place.set && !place.behind && this._sceneSection(s) !== NO_AREA;
+  }
+
   // The scenes with lights. They are in the list of the groups.
   _sceneNodes(keyOf) {
     return (this._data?.scenes || [])
       .filter((s) => s.lights.length)
       .map((s) => ({
-        col: "group", key: s.id, name: s.name, what: "Scene", icon: "scene", section: this._sceneSection(s), scene: s, hide: this._hiddenLeft.includes("scene"), connections: [], count: 0,
-        leaves: [...this._walk(s.lights.map((l) => l.entity_id)).leaves], screens: this._screensOf(s.id), repair: this._needsRepair(s), words: `${this._sceneSource(s)} ${s.id}`,
+        col: "group", key: s.id, name: s.name, what: "Scene", icon: "scene", section: this._sceneSection(s), noArea: this._noArea(s), scene: s, hide: this._hiddenLeft.includes("scene"), connections: [], count: 0,
+        leaves: [...this._walk(s.lights.map((l) => l.entity_id)).leaves], screens: this._screensOf(s.id), repair: this._needsRepair(s), partly: this._partsIn(s).some((x) => !x.dismissed), words: `${this._sceneSource(s)} ${s.id}`,
         ...this._setBy(s, keyOf),
       }))
       .sort(byArea);
@@ -1420,7 +1458,7 @@ class GroupManagerPanel extends HTMLElement {
       if (n.key === this._sel && !this._narrow) return !(others?.has(n) && this._othersToo.includes(n.section));
       if (n.old || n.off || n.hide || (near && !near.has(n.key)) || others?.has(n)) return false;
       if (!q || (near && this._narrow)) return true;
-      const words = [n.name, n.key, n.section, n.what, KINDS[n.kind]?.label, n.words, n.faster && "can be faster", n.missing && "member not found", n.repair && "needs repair", n.direct && "direct remote", n.automated && "direct automation", n.asLight && "can be a light", n.plug && AS_LIGHT, ...n.connections.map((c) => this._connectionOf(c).label), ...(n.screens || []).map((s) => `${SCREENS[s.screen.kind]} ${s.screen.name}`)];
+      const words = [n.name, n.key, n.section, n.what, KINDS[n.kind]?.label, n.words, n.faster && "can be faster", n.missing && "member not found", n.noArea && "no area set", n.repair && "needs repair", n.partly && "hybrid group recommended", n.direct && "direct remote", n.automated && "direct automation", n.asLight && "can be a light", n.plug && AS_LIGHT, ...n.connections.map((c) => this._connectionOf(c).label), ...(n.screens || []).map((s) => `${SCREENS[s.screen.kind]} ${s.screen.name}`)];
       return words.filter(Boolean).join(" ").toLowerCase().includes(q);
     });
   }
@@ -1673,7 +1711,7 @@ class GroupManagerPanel extends HTMLElement {
       }
       const some = !how && path?.only?.get(n.key);
       if (some) line += sub(`Only ${some.name}`);
-      const hints = how ? "" : n.scene ? (n.repair ? `<span class="tip warn">${icon(ICONS.warning)}<span>Needs repair</span></span>` : "") : (n.missing ? tip(icon(ICONS.info), `${plural(n.missing, "member")} not found`) : "") + (n.part ? tip(this._connectionHtml(this._connection(n.part.entity_id)), `With ${n.part.name}`) : "") + (n.faster ? tip(icon(ICONS.info), "Can be faster") : "") + (n.wrap ? tip(icon(ICONS.info), "Hybrid group recommended") : "") + (n.canBeOwn ? tip(icon(ICONS.info), "Can be a Group Manager group") : "") + (n.col === "group" && !n.count ? tip(crossedOut(ICONS.remote), "No remote or automation", true) : "");
+      const hints = how ? "" : n.scene ? (n.repair ? `<span class="tip warn">${icon(ICONS.warning)}<span>Needs repair</span></span>` : "") + (n.partly ? tip(icon(ICONS.info), "Hybrid group recommended") : "") + (n.noArea ? tip(icon(ICONS.area), "No area set") : "") : (n.missing ? tip(icon(ICONS.info), `${plural(n.missing, "member")} not found`) : "") + (n.part ? tip(this._connectionHtml(this._connection(n.part.entity_id)), `With ${n.part.name}`) : "") + (n.faster ? tip(icon(ICONS.info), "Can be faster") : "") + (n.wrap ? tip(icon(ICONS.info), "Hybrid group recommended") : "") + (n.canBeOwn ? tip(icon(ICONS.info), "Can be a Group Manager group") : "") + (n.col === "group" && !n.count ? tip(crossedOut(ICONS.remote), "No remote or automation", true) : "");
       body = `<span class="text">${name}${line}${hints}</span><span class="side">${this._screensHtml(n.screens)}</span>`;
     }
     const shape = `<span class="what${n.gone ? " gone" : ""}" role="img" aria-label="${esc(what)}" title="${esc(what)}">${n.gone ? crossedOut(ICONS[n.icon]) : n.plug ? plugLight() : icon(ICONS[n.icon])}</span>`;
@@ -1979,23 +2017,33 @@ class GroupManagerPanel extends HTMLElement {
       return `<button class="member" ${open}>${text}${icon(ICONS.next)}</button>`;
     };
     let broken = "";
-    if (missing.length + tones.length + unset.length) {
+    const overlaps = this._overlapsIn(s);
+    if (missing.length + tones.length + unset.length + overlaps.length) {
       const text = [
         missing.length && `${listed(missing.map((l) => l.name))} ${missing.length === 1 ? "does" : "do"} not exist any more.`,
         tones.length && `The white tone of ${listed(tones.map((l) => l.name))} is saved in an old form, and Home Assistant does not set it.`,
         unset.length && `${listed(unset.map((l) => l.name))} ${unset.length === 1 ? "has" : "have"} no setting.`,
+        ...overlaps.map((o) => `${o.group.name} contains ${listed(o.inside.map((l) => l.name))}, and the scene sets both at the same time. The result can be different each time.`),
         !s.key && "This scene is not in the editor of Home Assistant. Change it where it was made.",
       ].filter(Boolean).join(" ");
       broken = alertBox("warning", "This scene needs repair", text, s.key ? `<button class="btn outlined" ${this._open("repair-scene", s.id)}>Repair scene</button>` : "");
     }
     const groups = s.key ? s.lights.filter((l) => !l.problem && this._groupOf(l.entity_id)) : [];
+    const parts = this._partsIn(s);
+    const wholePage = (x) => this._open("repair-scene", `${s.id}|${x.part.entity_id}|${x.whole.entity_id}`);
+    const advice = parts.filter((x) => !x.dismissed).map((x) => alertBox(
+      "info",
+      `Use ${x.whole.name} in this scene?`,
+      `The scene sets only ${x.part.name}, which is a part of ${x.whole.name}. It does not change ${listed(x.others.map((e) => this._name(e)))}. You see a preview first.`,
+      `<div class="alert-actions"><button class="btn outlined" ${wholePage(x)}>Show preview</button><button class="btn plain" data-action="dismiss-part" data-id="${esc(`${s.id}|${x.part.entity_id}`)}">Dismiss</button></div>`,
+    )).join("");
     const controls = (this._controlsOf(id).direct || []).filter((c) => this._controlsNow(c));
     const byRow = (c) => this._useRow(this._does(c.scenes[id]), this._hasButtons(c) ? "Remote" : isRemote(c) ? INTEGRATIONS[c.kind].rule : CONTROLS[c.kind].label, c.name, this._open("control", this._controlKey(c)));
     const group = s.group && this._groupOf(s.group);
     return `${this._head(s.name, this._sceneMeta(s), `<button class="btn outlined" data-action="activate" data-entity="${esc(id)}">Activate</button>`)}
-      ${this._areaBox(place)}${broken}
+      ${this._areaBox(place)}${broken}${advice}
       <div class="two"><div class="stack">
-      <div><h3>${s.known ? "What it sets" : "Lights"}</h3>${s.known ? "" : `<p class="muted">The settings are in ${esc(where)}. Group Manager cannot show how each light looks.</p>`}${s.lights.map(row).join("") || '<p class="muted">No lights found.</p>'}${groups.map((l) => `<button class="btn plain" ${this._open("repair-scene", `${s.id}|${l.entity_id}`)}>Set each lamp of ${esc(l.name)} separately</button>`).join("")}</div>
+      <div><h3>${s.known ? "What it sets" : "Lights"}</h3>${s.known ? "" : `<p class="muted">The settings are in ${esc(where)}. Group Manager cannot show how each light looks.</p>`}${s.lights.map(row).join("") || '<p class="muted">No lights found.</p>'}${groups.map((l) => `<button class="btn plain" ${this._open("repair-scene", `${s.id}|${l.entity_id}`)}>Set each lamp of ${esc(l.name)} separately</button>`).join("")}${parts.filter((x) => x.dismissed).map((x) => `<button class="btn plain" ${wholePage(x)}>Use ${esc(x.whole.name)}</button>`).join("")}</div>
       ${s.others.length ? `<div><h3>Also sets</h3>${s.others.map(row).join("")}</div>` : ""}</div>
       <div class="stack"><div><h3>Activated by</h3>${controls.map(byRow).join("") || '<p class="muted">No remote or automation found.</p>'}<p class="muted">To use it on a button, select the scene in the settings of the remote, or in an automation.</p></div>
       ${this._alsoOnHtml(id)}${group ? `<div><h3>Belongs to</h3>${this._useRow([], "Group", group.name, this._open("group", group.id))}</div>` : ""}</div></div>
@@ -2015,9 +2063,10 @@ class GroupManagerPanel extends HTMLElement {
 
   // ---- repair a scene ----
 
-  // id: the scene, and "|" with a group whose lamps get a setting of their own
+  // id: the scene; "|" with a group whose lamps get a setting of their own; and "|" with the hybrid
+  // group that takes the place of this group
   _repairTitle(id) {
-    return id.includes("|") ? "Set each lamp" : "Repair";
+    return ["Repair", "Set each lamp", "Use the hybrid group"][id.split("|").length - 1];
   }
 
   _sceneSend(step, message) {
@@ -2026,13 +2075,20 @@ class GroupManagerPanel extends HTMLElement {
 
   // what the user selected; an entity without a choice stays as it is
   _repairAsk(c) {
-    return { scene: c.scene, choices: Object.fromEntries(Object.entries(c.choices).filter(([, v]) => v !== KEEP)), split: [...c.split] };
+    const over = Object.entries(c.over);
+    const removed = over.filter(([, how]) => how === "group").flatMap(([group]) => c.overlaps.find((o) => o.group.entity_id === group).inside.map((l) => [l.entity_id, ""]));
+    const split = new Set([...c.split, ...over.filter(([, how]) => how === "split").map(([group]) => group)]);
+    return { scene: c.scene, choices: { ...Object.fromEntries(removed), ...Object.fromEntries(Object.entries(c.choices).filter(([, v]) => v !== KEEP)), ...Object.fromEntries(c.wholes) }, split: [...split] };
   }
 
   async _loadRepair(id) {
-    const [scene, group] = id.split("|");
-    const c = { kind: "repair-scene", id, scene, phase: "loading", review: null, choices: {}, split: new Set(group ? [group] : []), open: new Set(), error: "", notice: "", asked: 0 };
+    const [scene, group, whole] = id.split("|");
+    const c = { kind: "repair-scene", id, scene, phase: "loading", review: null, choices: {}, wholes: new Map(whole ? [[group, whole]] : []), split: new Set(group && !whole ? [group] : []), overlaps: this._overlapsIn(this._sceneOf(scene)), over: {}, open: new Set(), error: "", notice: "", asked: 0 };
     this._change = c;
+    for (const o of c.overlaps) {
+      c.over[o.group.entity_id] = o.same && !c.split.has(o.group.entity_id) ? "group" : "split";
+      c.split.delete(o.group.entity_id);
+    }
     try {
       c.review = await this._sceneSend("preview", this._repairAsk(c));
       c.choices = Object.fromEntries(c.review.problems.map((p) => [p.entity_id, p.proposal || KEEP]));
@@ -2085,7 +2141,7 @@ class GroupManagerPanel extends HTMLElement {
     if (!s) return GONE;
     if (this._change?.kind !== "repair-scene" || this._change.id !== id) this._loadRepair(id);
     const c = this._change;
-    const title = `<div class="d-head"><div class="d-title"><h2>${id.includes("|") ? "Set each lamp" : "Repair scene"}: ${esc(s.name)}</h2></div></div>`;
+    const title = `<div class="d-head"><div class="d-title"><h2>${id.includes("|") ? this._repairTitle(id) : "Repair scene"}: ${esc(s.name)}</h2></div></div>`;
     if (!c.review) return title + (c.error ? alertBox("error", "Could not read the scene", c.error, '<button class="btn plain" data-action="reload-repair">Try again</button>') : '<p class="muted" role="status">Reading the scene…</p>');
     const { problems, groups, tones, lost, item, empty } = c.review;
     const busy = c.phase !== "review";
@@ -2108,10 +2164,23 @@ class GroupManagerPanel extends HTMLElement {
       const on = c.split.has(g.entity_id);
       return `<label class="check"><input type="checkbox" data-action="repair-split" data-id="${esc(g.entity_id)}" ${on ? "checked" : ""} ${busy ? "disabled" : ""}><span>Set each lamp of ${esc(g.name)} separately<span class="line sub">${esc(`${listed(g.lamps.map((x) => this._name(x)))} get the setting that the group has now. Then you can change each lamp in the scene editor.`)}</span></span></label>`;
     };
+    const twice = (o) => {
+      const names = listed(o.inside.map((l) => l.name));
+      const id = o.group.entity_id;
+      const option = (value, text) => `<option value="${value}" ${c.over[id] === value ? "selected" : ""}>${esc(text)}</option>`;
+      return `<div class="fix"><strong>${esc(o.group.name)} and ${esc(names)}</strong><p class="muted">${esc(`${o.group.name} contains ${names}. ${o.same ? "Both have the same setting." : "The scene sets both at the same time, and the result can be different each time."}`)}</p>
+        ${[o.group, ...o.inside].map((l) => `<div class="h-row"><span>${esc(l.name)}</span>${this._settingHtml(l)}</div>`).join("")}
+        <label class="field">What to do<select data-action="repair-pick" data-over="${esc(id)}" ${busy ? "disabled" : ""}>${option("split", `Keep the setting of ${names}`)}${option("group", `Use the setting of ${o.group.name}`)}${option(KEEP, "Leave it as it is")}</select></label></div>`;
+    };
+    const parts = this._partsIn(s);
+    const wholeChoice = (x) => `<label class="check"><input type="checkbox" data-action="repair-whole" data-id="${esc(x.part.entity_id)}" data-entity="${esc(x.whole.entity_id)}" ${c.wholes.has(x.part.entity_id) ? "checked" : ""} ${busy ? "disabled" : ""}><span>Use ${esc(x.whole.name)} in place of ${esc(x.part.name)}<span class="line sub">${esc(`The scene then also sets ${listed(x.others.map((e) => this._name(e)))}, as far as they support it.`)}</span></span></label>`;
+    const single = groups.filter((g) => !(g.entity_id in c.over));
     // a lamp of a divided group that cannot do it all
     const short = Object.entries(lost).filter(([e]) => !Object.values(c.choices).includes(e));
     const results = [
       ...problems.filter((p) => c.choices[p.entity_id] !== KEEP).map((p) => (c.choices[p.entity_id] ? `${p.name} is replaced with ${this._name(c.choices[p.entity_id]) === p.name ? c.choices[p.entity_id] : this._name(c.choices[p.entity_id])}.` : `${p.name} is removed.`)),
+      ...parts.filter((x) => c.wholes.has(x.part.entity_id)).map((x) => `${x.part.name} is replaced with ${x.whole.name}. The scene then also sets ${listed(x.others.map((e) => this._name(e)))}.`),
+      ...c.overlaps.filter((o) => c.over[o.group.entity_id] !== KEEP).map((o) => (c.over[o.group.entity_id] === "group" ? `${listed(o.inside.map((l) => l.name))} ${o.inside.length === 1 ? "gets" : "get"} the setting of ${o.group.name}, and no setting of ${o.inside.length === 1 ? "its" : "their"} own.` : `${listed(o.inside.map((l) => l.name))} ${o.inside.length === 1 ? "keeps its" : "keep their"} own setting. The other lamps of ${o.group.name} each get the setting that the group has now.`)),
       tones.length && `${listed(tones.map((x) => this._name(x)))} ${tones.length === 1 ? "gets its" : "get their"} saved white tone again.`,
       ...groups.filter((g) => c.split.has(g.entity_id)).map((g) => `${plural(g.lamps.length, "lamp")} of ${g.name} ${g.lamps.length === 1 ? "has" : "have"} a setting of ${g.lamps.length === 1 ? "its" : "their"} own. The scene looks the same.`),
       ...short.map(([e, list]) => `${this._name(e)} does not get ${listed(list.map((x) => LOST[x] || x))}: it does not support this.`),
@@ -2121,8 +2190,8 @@ class GroupManagerPanel extends HTMLElement {
     const head = (c.notice ? alertBox("warning", "", c.notice) : "") + (c.error ? alertBox("error", "The scene did not change", c.error) : "") + (empty ? alertBox("warning", "No entity of this scene exists any more", "Select other lights, or delete the scene in Home Assistant.", s.edit_url ? `<a class="btn plain" href="${esc(s.edit_url)}" data-action="navigate">Open in Home Assistant</a>` : "") : "");
     const sum = none ? "A scene without an entity is not possible." : item.change ? `1 scene will change. ${UNDO}` : "Nothing is selected.";
     return `${title}<div aria-live="polite">${head}</div>
-      <div class="two"><div class="stack">${problems.length ? `<div><h3>What to repair</h3>${problems.map(fix).join("")}${open.length > 1 ? '<button class="btn plain" data-action="repair-rest">Remove all that have no replacement</button>' : ""}</div>` : ""}
-      ${groups.length ? `<div><h3>${groups.length === 1 ? "Group" : "Groups"} in this scene</h3>${groups.map(choice).join("")}</div>` : ""}</div>
+      <div class="two"><div class="stack">${problems.length + c.overlaps.length ? `<div><h3>What to repair</h3>${problems.map(fix).join("")}${c.overlaps.map(twice).join("")}${open.length > 1 ? '<button class="btn plain" data-action="repair-rest">Remove all that have no replacement</button>' : ""}</div>` : ""}
+      ${single.length ? `<div><h3>${single.length === 1 ? "Group" : "Groups"} in this scene</h3>${single.map((g) => parts.filter((x) => x.part.entity_id === g.entity_id).map(wholeChoice).join("") + choice(g)).join("")}</div>` : ""}</div>
       <div class="stack"><div><h3>What changes</h3>${results.length && item.change ? rowsHtml(results) : '<p class="muted">Nothing yet.</p>'}${item.change ? this._diffHtml(item, {}, "repair") : ""}</div></div></div>
       ${this._foot(sum, `<button class="btn plain" data-action="back">Cancel</button><button class="btn accent" data-action="run-repair" ${busy || c.waiting || !item.change || none ? "disabled" : ""}>${c.phase === "saving" ? "Saving…" : "Change scene"}</button>`)}`;
   }
@@ -4266,6 +4335,11 @@ class GroupManagerPanel extends HTMLElement {
       if (e.type === "change") this._selectGroup(t.dataset.asGroup, t.checked);
       return;
     }
+    if (t.dataset?.over) {
+      const { over } = t.dataset;
+      if (e.type === "change") this._pickRepair((c) => (c.over[over] = t.value));
+      return;
+    }
     if (t.dataset?.repair) {
       const { repair } = t.dataset;
       if (e.type === "change") this._pickRepair((c) => (c.choices[repair] = t.value));
@@ -4456,7 +4530,20 @@ class GroupManagerPanel extends HTMLElement {
         await this._hass.callService("scene", "turn_on", { entity_id: target.dataset.entity });
         break;
       case "repair-split":
-        await this._pickRepair((c) => c.split[target.checked ? "add" : "delete"](id));
+        await this._pickRepair((c) => {
+          c.split[target.checked ? "add" : "delete"](id);
+          c.wholes.delete(id); // one of the two
+        });
+        break;
+      case "repair-whole":
+        await this._pickRepair((c) => {
+          if (target.checked) c.wholes.set(id, target.dataset.entity);
+          else c.wholes.delete(id);
+          c.split.delete(id);
+        });
+        break;
+      case "dismiss-part":
+        await this._dismiss({ id: `scene:${id}` }, true);
         break;
       case "repair-rest":
         await this._pickRepair((c) => {

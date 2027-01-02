@@ -2595,6 +2595,77 @@ test("a scene with the native part of a group has a line to the group, and light
   assert.ok([...p._path(p._map().edges, "scene.movie").near].includes("light.desk"));
 });
 
+test("a scene with only a part of a hybrid group: suggest the hybrid group, with a preview", async () => {
+  const whole = helper("Whole", ["light.counter", "light.desk"]);
+  const p = moving(panel([COUNTER, whole], { "light.a": on("a"), "light.b": on("b"), "light.c": on("c"), "light.desk": on("desk") }));
+  const only = (lights, extra) => (p._data.scenes = [scene("movie", lights, extra)]) && p._partsIn(p._data.scenes[0]).length;
+  p._data.links = { [whole.id]: { enabled: true, leaders: ["light.counter"] } };
+  assert.equal(only([sets("light.counter"), sets("light.desk")]), 0); // each has its own look
+  assert.equal(only([sets("light.counter"), sets("light.whole")]), 0);
+  assert.equal(only([sets("light.counter")], { key: null }), 0); // the page cannot save it
+  assert.equal(only([sets("light.counter")]), 1);
+  assert.match(p._colsHtml(p._map()), /data-key="scene\.movie"[\s\S]*?Hybrid group recommended/);
+  assert.match(p._sceneHtml("scene.movie"), /Use Whole in this scene\?[\s\S]*It does not change desk\.[\s\S]*data-id="scene\.movie\|light\.counter\|light\.whole">Show preview/);
+  p._data.dismissed = ["scene:scene.movie|light.counter"];
+  assert.doesNotMatch(p._colsHtml(p._map()), /data-key="scene\.movie"[\s\S]*Hybrid group recommended/);
+  assert.match(p._sceneHtml("scene.movie"), /scene\.movie\|light\.counter\|light\.whole">Use Whole</);
+  const sent = [];
+  p._hass.connection = { sendMessagePromise: async (m) => {
+    sent.push([m.choices, m.split]);
+    const change = !!m.choices["light.counter"] || m.split.length > 0;
+    return { item: { kind: "scene", key: "movie", name: "movie", change, before: { entities: { "light.counter": {} } }, after: { entities: { x: {} } } }, problems: [], groups: [{ entity_id: "light.counter", name: "Counter", lamps: ["light.a"] }], tones: [], lost: {}, empty: false };
+  } };
+  p._visit("repair-scene", "scene.movie|light.counter|light.whole");
+  p._pageHtml();
+  await settled();
+  assert.deepEqual(sent.at(-1), [{ "light.counter": "light.whole" }, []]);
+  assert.match(p._pageHtml(), /Use the hybrid group: movie[\s\S]*repair-whole"[^>]*checked[\s\S]*Counter is replaced with Whole\. The scene then also sets desk\.[\s\S]*1 scene will change/);
+  // one of the two: the hybrid group, or each lamp
+  const select = (action, checked) => p._onClick({ target: { closest: () => ({ checked, dataset: { action, id: "light.counter", entity: "light.whole" } }) } });
+  await select("repair-split", true);
+  assert.deepEqual(sent.at(-1), [{}, ["light.counter"]]);
+  await select("repair-whole", true);
+  assert.deepEqual(sent.at(-1), [{ "light.counter": "light.whole" }, []]);
+});
+
+test("a scene that sets a lamp two times: keep its own setting, or use the one of the group", async () => {
+  const whole = helper("Whole", ["light.counter", "light.desk"]);
+  const p = moving(panel([COUNTER, whole], { "light.a": on("a"), "light.b": on("b"), "light.c": on("c"), "light.desk": on("desk") }));
+  const over = (lights, extra) => {
+    p._data.scenes = [scene("movie", lights, extra)];
+    return p._overlapsIn(p._data.scenes[0]).map((o) => [o.group.entity_id, o.inside.map((l) => l.entity_id), o.same]);
+  };
+  const blue = { rgb: [0, 0, 255] };
+  assert.deepEqual(over([sets("light.counter"), sets("light.desk")]), []);
+  assert.deepEqual(over([sets("light.a", blue), sets("light.b")]), []);
+  assert.deepEqual(over([sets("light.a", { problem: "missing" }), sets("light.counter")]), []);
+  assert.deepEqual(over([sets("light.a", blue), sets("light.counter")], { source: "hue" }), []);
+  assert.deepEqual(over([sets("light.a"), sets("light.counter")]), [["light.counter", ["light.a"], true]]);
+  assert.deepEqual(over([sets("light.whole"), sets("light.counter"), sets("light.a", blue)]), [["light.whole", ["light.counter", "light.a"], false], ["light.counter", ["light.a"], false]]);
+  const sent = [];
+  p._hass.connection = { sendMessagePromise: async (m) => {
+    sent.push([m.choices, m.split]);
+    const change = Object.keys(m.choices).length + m.split.length > 0;
+    return { item: { kind: "scene", key: "movie", name: "movie", change, before: { entities: { "light.counter": {} } }, after: { entities: { x: {} } } }, problems: [], groups: [{ entity_id: "light.counter", name: "Counter", lamps: ["light.a"] }], tones: [], lost: {}, empty: false };
+  } };
+  over([sets("light.a", blue), sets("light.counter")]);
+  assert.match(p._colsHtml(p._map()), /data-key="scene\.movie"[\s\S]*?Needs repair/);
+  assert.match(p._sceneHtml("scene.movie"), /counter contains a, and the scene sets both at the same time/);
+  p._visit("repair-scene", "scene.movie");
+  p._pageHtml();
+  await settled();
+  assert.deepEqual(sent.at(-1), [{}, ["light.counter"]]);
+  const html = p._pageHtml();
+  assert.match(html, /<option value="split" selected>[\s\S]*a keeps its own setting\. The other lamps of counter each get the setting/);
+  assert.doesNotMatch(html, /repair-split/); // the same question, one time
+  await p._pickRepair((c) => (c.over["light.counter"] = "group"));
+  assert.deepEqual(sent.at(-1), [{ "light.a": "" }, []]);
+  assert.match(p._pageHtml(), /a gets the setting of counter, and no setting of its own/);
+  await p._pickRepair((c) => (c.over["light.counter"] = "keep"));
+  assert.deepEqual(sent.at(-1), [{}, []]);
+  assert.match(p._pageHtml(), /Nothing is selected/);
+});
+
 test("the user can hide the scenes; the lights only in a scene are then with the others", () => {
   const p = withScenes();
   const shown = (col) => p._shown(p._map(), col).map((n) => n.key);
@@ -2609,8 +2680,14 @@ test("a scene without an area is where all its lights are", () => {
   const p = withScenes([scene("movie", [sets("light.desk")])]);
   const at = () => p._map().groups.find((n) => n.scene).section;
   assert.equal(at(), "Office");
+  assert.doesNotMatch(p._colsHtml(p._map()), /No area set/); // Home Assistant cannot keep an area for it
+  p._hass.entities["scene.movie"] = { platform: "homeassistant", area_id: null };
+  assert.match(p._colsHtml(p._map()), /<h2>Office<[\s\S]*data-key="scene\.movie"[\s\S]*No area set/);
+  p._hass.entities["scene.movie"].area_id = "kitchen";
   p._data.scenes[0].area_id = "kitchen";
   assert.equal(at(), "Kitchen");
+  assert.doesNotMatch(p._colsHtml(p._map()), /No area set/);
+  p._hass.entities["scene.movie"].area_id = null;
   p._data.scenes = [scene("movie", [sets("light.desk"), sets("light.a")])];
   assert.equal(at(), "No area");
 });

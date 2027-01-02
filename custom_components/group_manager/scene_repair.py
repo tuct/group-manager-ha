@@ -113,12 +113,27 @@ def for_lamp(value: Any, lamp: Lamp) -> tuple[Any, list[str]]:
     return new | {"friendly_name": lamp.name}, lost
 
 
+def _owners(split: Mapping[str, list[Lamp]], stays: Mapping[str, Iterable[str]]) -> dict[str, str]:
+    """By lamp: the group that sets it, if more than one does. The smallest one is the exact one."""
+    groups = [(list(lamps), group) for group, lamps in stays.items()]
+    groups += [([lamp.entity_id for lamp in lamps], group) for group, lamps in split.items()]
+    owners: dict[str, str] = {}
+    for lamps, group in sorted(groups, key=lambda x: len(x[0])):
+        for lamp in lamps:
+            owners.setdefault(lamp, group)
+    return owners
+
+
 def repair(
     config: Mapping[str, Any],
     choices: Mapping[str, Lamp | None],
-    split: Mapping[str, Iterable[Lamp]] | None = None,
+    split: Mapping[str, list[Lamp]] | None = None,
+    groups: Mapping[str, Iterable[str]] | None = None,
 ) -> Repaired:
-    """The scene with other lights. None: without this entity. split: lamps for a group."""
+    """The scene with other lights. None: without this entity. split: lamps for a group.
+
+    groups: the lamps of each group in the scene, for lamps that are in more than one.
+    """
     new = deepcopy(dict(config))
     done = Repaired(new)
     old = config.get("entities") or {}
@@ -126,6 +141,8 @@ def repair(
     entities: dict[str, Any] = {}
     # what stays keeps its own setting
     stays = {e for e in old if e not in choices and e not in (split or {})}
+    divided = {g: lamps for g, lamps in (split or {}).items() if g not in choices}
+    owners = _owners(divided, {g: lamps for g, lamps in (groups or {}).items() if g in stays})
 
     def put(source: str, lamp: Lamp, value: Any) -> None:
         if lamp.entity_id in stays or lamp.entity_id in entities:
@@ -143,7 +160,8 @@ def repair(
                 put(entity_id, lamp, value)
         elif split and entity_id in split:
             for lamp in split[entity_id]:
-                put(entity_id, lamp, value)
+                if owners[lamp.entity_id] == entity_id:
+                    put(entity_id, lamp, value)
         else:
             entities[entity_id] = value
             if value is not saved:
@@ -283,6 +301,7 @@ class SceneRepair:
                 for group in split
                 if group in entities and (lamps := self._lamps_of(group))
             },
+            {e: lamps for e in entities if (lamps := self._lamps_of(e))},
         )
 
     @callback

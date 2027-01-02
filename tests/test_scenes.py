@@ -331,6 +331,38 @@ async def test_not_possible(home: Home, choices: dict[str, str], scene: str) -> 
     assert not home.repair._records
 
 
+def test_lamps_that_are_set_two_times() -> None:
+    """The exact setting stays: of the lamp, then of the smallest group."""
+    on = {"state": "on"}
+    config = {
+        "entities": {
+            "light.all": on | {"brightness": 1},
+            "light.pair": on | {"brightness": 2},
+            "light.a": on | {"brightness": 3},
+        }
+    }
+    a, b, c = (Lamp(f"light.{x}", x) for x in "abc")
+    groups = {"light.all": ["light.a", "light.b", "light.c"], "light.pair": ["light.a", "light.b"]}
+
+    def bright(split: dict[str, list[Lamp]]) -> dict[str, int]:
+        new = repair(config, {}, split, groups).config["entities"]
+        return {e.removeprefix("light."): value["brightness"] for e, value in new.items()}
+
+    assert bright({"light.all": [a, b, c]}) == {"c": 1, "pair": 2, "a": 3}
+    assert bright({"light.all": [a, b, c], "light.pair": [a, b]}) == {"c": 1, "b": 2, "a": 3}
+    assert bright({"light.pair": [a, b]}) == {"all": 1, "b": 2, "a": 3}
+
+
+async def test_another_group(home: Home) -> None:
+    """A group that exists is replaced too, for example with the hybrid group around it."""
+    add_entity(home.hass, "w", "light.whole", attributes=COLORS | {"friendly_name": "Whole"})
+    item = await home.repair.async_start("scene.movie", {"light.couch": "light.whole"})
+    new = item["after"]["entities"]
+    assert "light.couch" not in new
+    assert new["light.whole"]["brightness"] == 51
+    assert new["light.whole"]["xy_color"] == [0.136, 0.04]
+
+
 async def test_two_with_the_name(home: Home) -> None:
     """No proposal if it is not clear, or if the light is in the scene already."""
     add_entity(home.hass, "y", "light.ceiling_2", attributes={"friendly_name": "Ceiling"})
