@@ -1,0 +1,39 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Short film</title>
+<!-- What main-features (make.py) puts on the pictures of the film: the texts, and a scene at the end. -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500">
+<style>body{margin:0;font-family:Roboto,sans-serif}svg{display:block}</style></head>
+<body><svg id="stage" width="1466" height="1020" viewBox="0 0 1466 1020"></svg><script type="module">
+const source = await (await fetch("../../custom_components/group_manager/frontend/group-manager-panel.js")).text();
+const ICONS = new Function(`return ${source.match(/const ICONS = (\{[\s\S]*?\n\});/)[1]}`)();
+const SCENE = "#c9a9ff";
+const ease = (x) => { const c = Math.max(0, Math.min(1, x)); return c * c * (3 - 2 * c); };
+// The scene stays in the living room: it sets one group, and the lights at the couch directly.
+const CARD = { x: 1054, y: 640, w: 160, h: 53 }, MIDDLE = 1134, REMOTE = { x: 992, y: 669 };
+const GROUP = { y: 554, bottom: 607, value: "Off" };
+const LIGHTS = [[678, "30%"], [728, "Off"], [777, "50%"], [825, "20%"]], LIGHT_X = 1278; // the middle of each light
+const badge = (x, y, value) => `<rect x="${x - 27}" y="${y - 12}" width="54" height="24" rx="12" fill="${SCENE}"/><text x="${x}" y="${y + 6}" font-size="16" font-weight="500" fill="#1d2f3d" text-anchor="middle">${value}</text>`;
+
+// words: two lines. t: seconds in the part with the scene, or null
+window.draw = (words, t) => {
+  const text = `<rect x="0" y="778" width="745" height="235" fill="#17455a"/>${words.map((w, i) => `<text x="29" y="${838 + i * 60}" font-size="48" font-weight="500" fill="#f2f6f7">${w}</text>`).join("")}`;
+  let scene = "";
+  if (t !== null) {
+    const there = ease(t / 0.5), press = ease((t - 1) / 0.15) * (1 - ease((t - 2.2) / 0.4)), set = ease((t - 1.5) / 0.4);
+    const go = Math.max(0, Math.min(1, (t - 1.1) / 0.3));
+    scene = `<g opacity="${there}">
+      <path d="M${REMOTE.x} ${REMOTE.y}L${CARD.x} ${CARD.y + 27}" stroke="${SCENE}" stroke-width="${3 + 2 * press}"/>
+      <path d="M${MIDDLE} ${GROUP.bottom}V${CARD.y}" stroke="${SCENE}" stroke-width="${3 + 2 * set}" stroke-dasharray="6 5"/>
+      ${LIGHTS.map(([y]) => `<path d="M${CARD.x + CARD.w} ${CARD.y + 27}C${LIGHT_X - 22} ${CARD.y + 27} ${CARD.x + CARD.w + 22} ${y} ${LIGHT_X} ${y}" fill="none" stroke="${SCENE}" stroke-width="${3 + 2 * set}" stroke-dasharray="6 5"/>`).join("")}
+      <rect x="${CARD.x}" y="${CARD.y}" width="${CARD.w}" height="${CARD.h}" rx="10" fill="#1d2f3d" stroke="${SCENE}" stroke-width="${2 + 2 * press}"/>
+      <rect x="${CARD.x + 7}" y="${CARD.y + 12}" width="29" height="29" rx="7" fill="${SCENE}"/>
+      <path transform="translate(${CARD.x + 11.5} ${CARD.y + 16.5}) scale(.83)" d="${ICONS.scene}" fill="#1d2f3d"/>
+      <text x="${CARD.x + 43}" y="${CARD.y + 24}" font-size="18" fill="#f2f6f7">Movie</text><text x="${CARD.x + 43}" y="${CARD.y + 42}" font-size="15" fill="${SCENE}">Scene</text></g>
+      <rect x="796" y="650" width="196" height="39" rx="8" fill="none" stroke="#fff" stroke-width="3" opacity="${press}"/>
+      ${go > 0 && go < 1 ? `<circle cx="${REMOTE.x + (CARD.x - REMOTE.x) * go}" cy="${REMOTE.y - 2 * go}" r="7" fill="#fff"/>` : ""}
+      <g opacity="${set}">${badge(1194, GROUP.y - 10, GROUP.value)}${LIGHTS.map(([y, value]) => badge(1424, y - 20, value)).join("")}</g>`;
+  }
+  document.querySelector("#stage").innerHTML = text + scene;
+};
+await Promise.all(["400", "500"].map((w) => document.fonts.load(`${w} 24px Roboto`)));
+window.ready = true;
+</script></body></html>

@@ -23,6 +23,8 @@ It runs on one real Home Assistant installation, with deCONZ, Matter, IKEA BILRE
 
 ## Main features
 
+<img src="https://raw.githubusercontent.com/tuct/group-manager-ha/main/images/main-features.webp" width="830" alt="A short animation. The left side shows an example home, and the right side shows its connections. Each new lamp adds links. One lamp is replaced, and links break. Group Manager puts a group in between, and the lines become clean. Lights are replaced, and the rest continues to work. Then one press activates the scene Movie in the living room: the dining lights go off, and the lights at the couch are dim. The kitchen does not change">
+
 - **[See everything on one page](#all-your-lights-on-one-page).** Remotes, automations, dashboards, touch screens, groups, scenes and lights. Lines show what controls what.
 - **[Replace a light or switch without broken links](#correct-a-light-or-switch-that-you-replaced-or-added-again).** Group Manager finds what is gone and proposes the new device. It corrects groups, automations, scenes and dashboards.
 - **[Put all your lights in one group](#combine-zigbee-matter-and-the-others-in-one-group).** Zigbee, Matter and Wi-Fi lights work together, also with smart plugs. The Zigbee part still needs only one command.
